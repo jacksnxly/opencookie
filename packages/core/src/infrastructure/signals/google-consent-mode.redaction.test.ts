@@ -4,10 +4,7 @@ import {
   createGoogleConsentModeBroadcaster,
   type GoogleConsentModeBroadcasterOptions,
   type GoogleConsentModeCommand,
-  type GoogleConsentModeRedactingBroadcasterOptions,
   type GoogleConsentModeState,
-  type GoogleTagSetCall,
-  type GoogleTagSetCommand,
 } from "../../infrastructure.js";
 
 // Google redacts ad click identifiers in Google Ads and Floodlight requests
@@ -42,7 +39,7 @@ function recorder(fails: (call: readonly unknown[]) => boolean = () => false) {
 
 // The shapes Google's tag is typed with: one generic signature keyed by the
 // command, as @types/gtag.js 0.0.20 declares it, and the older one overload
-// per command. Both must be accepted as a command that can redact.
+// per command. Both must be accepted, with the option and without it.
 interface TagConsentParams {
   ad_personalization?: "denied" | "granted";
   ad_storage?: "denied" | "granted";
@@ -84,44 +81,45 @@ type Accepts<Options> = [Options] extends [
   ? true
   : false;
 
-// Both option shapes stay interfaces, so a site's own options, and an adapter
+// The options stay one interface, so a site's own options, and an adapter
 // published against an earlier core, can still extend them.
 interface SiteOptions extends GoogleConsentModeBroadcasterOptions {
   readonly label?: string;
 }
-interface SiteRedactingOptions extends GoogleConsentModeRedactingBroadcasterOptions {
-  readonly label?: string;
-}
 
 const TYPE_CHECKS = {
-  aConsentOnlyCommandStillWorks: true as Accepts<{
+  aConsentOnlyCommandStillWorks: true satisfies Accepts<{
     readonly command: GoogleConsentModeCommand;
   }>,
-  aConsentOnlyCommandCannotRedact: false as Accepts<{
+  // The option never narrows the command's type: one options type keeps an
+  // inline forwarder's inferred parameters under every tsconfig. The command
+  // also receives the set call at run time, so it must forward every call.
+  aConsentOnlyCommandCanRedact: true satisfies Accepts<{
     readonly adsDataRedaction: true;
     readonly command: GoogleConsentModeCommand;
   }>,
-  aConsentOnlyCommandCannotMaybeRedact: false as Accepts<{
+  aConsentOnlyCommandCanMaybeRedact: true satisfies Accepts<{
     readonly adsDataRedaction: boolean;
     readonly command: GoogleConsentModeCommand;
   }>,
-  aGenericTagCanRedact: true as Accepts<{
+  aStringIsNotAnOption: false satisfies Accepts<{
+    readonly adsDataRedaction: "true";
+    readonly command: GoogleConsentModeCommand;
+  }>,
+  aGenericTagCanRedact: true satisfies Accepts<{
     readonly adsDataRedaction: true;
     readonly command: GenericTag;
   }>,
-  anOverloadedTagCanRedact: true as Accepts<{
+  anOverloadedTagCanRedact: true satisfies Accepts<{
     readonly adsDataRedaction: true;
     readonly command: OverloadedTag;
   }>,
-  aLooseCommandCanRedact: true as Accepts<{
+  aLooseCommandCanRedact: true satisfies Accepts<{
     readonly adsDataRedaction: true;
     readonly command: (...call: unknown[]) => void;
   }>,
-  aSiteInterfaceStillWorks: true as Accepts<SiteOptions>,
-  aSiteRedactingInterfaceWorks: true as Accepts<SiteRedactingOptions>,
-  theSetCall: ["set", "ads_data_redaction", true] satisfies GoogleTagSetCall,
+  aSiteInterfaceStillWorks: true satisfies Accepts<SiteOptions>,
 } as const;
-const SET_COMMAND: GoogleTagSetCommand = () => undefined;
 
 describe("ads_data_redaction on the Consent Mode broadcaster", () => {
   it("sends the setting right after the denied default", () => {
@@ -243,18 +241,16 @@ describe("ads_data_redaction on the Consent Mode broadcaster", () => {
     },
   );
 
-  it("types a command that can redact as one that also takes the set call", () => {
+  it("accepts the same commands with the option as without it", () => {
     expect(TYPE_CHECKS).toEqual({
       aConsentOnlyCommandStillWorks: true,
-      aConsentOnlyCommandCannotRedact: false,
-      aConsentOnlyCommandCannotMaybeRedact: false,
+      aConsentOnlyCommandCanRedact: true,
+      aConsentOnlyCommandCanMaybeRedact: true,
+      aStringIsNotAnOption: false,
       aGenericTagCanRedact: true,
       anOverloadedTagCanRedact: true,
       aLooseCommandCanRedact: true,
       aSiteInterfaceStillWorks: true,
-      aSiteRedactingInterfaceWorks: true,
-      theSetCall: ["set", "ads_data_redaction", true],
     });
-    expect(typeof SET_COMMAND).toBe("function");
   });
 });
