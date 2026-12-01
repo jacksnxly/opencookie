@@ -9,7 +9,7 @@ import { chromium } from "@playwright/test";
 import {
   CDN_BUILD_COMMAND,
   assertCdnScriptMarkup,
-  canonicalCdnUrl,
+  cdnSriPassLines,
   proveCrossOriginSri,
   sha384Integrity,
   validateCdnIntegrityMetadata,
@@ -166,8 +166,7 @@ try {
   ) {
     throw new Error(`Cross-origin SRI proof failed: ${JSON.stringify(proof)}.`);
   }
-  console.log(`CDN SRI PASS: ${canonicalCdnUrl(metadata)}`);
-  console.log(`Packed integrity: ${metadata.integrity}`);
+  for (const line of cdnSriPassLines(metadata)) console.log(line);
   console.log("Browser proof: genuine loaded; tampered bytes rejected.");
 } catch (error) {
   console.error(
