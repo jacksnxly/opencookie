@@ -188,7 +188,7 @@ export type VanillaPolicyTextResolver = (
   locale: string,
 ) => PolicyText;
 
-const DEFAULT_COPY: Readonly<VanillaOpenCookieCopy> = Object.freeze({
+const DEFAULT_COPY: VanillaOpenCookieCopy = Object.freeze({
   lang: "en",
   acceptAll: "Accept all",
   close: "Close preferences",
@@ -222,7 +222,7 @@ const DEFAULT_COPY: Readonly<VanillaOpenCookieCopy> = Object.freeze({
  *
  * @public
  */
-export const VANILLA_COPY_EN: Readonly<VanillaOpenCookieCopy> = DEFAULT_COPY;
+export const VANILLA_COPY_EN: VanillaOpenCookieCopy = DEFAULT_COPY;
 
 /**
  * The copy with the defaults filled in. A locale usually arrives as JSON,
