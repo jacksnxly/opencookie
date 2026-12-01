@@ -13,6 +13,7 @@ import {
   createCookieDecisionStore,
   type CookieJarLike,
 } from "@opencookie-dev/core/infrastructure";
+import { Window } from "happy-dom";
 
 // docs:consumer-path: src/server-consent.ts
 // docs:display:start
@@ -63,6 +64,21 @@ export function createRequestConsent(
 export function mayMeasure(consent: ConsentCookieReadResult): boolean {
   return consent.permittedPurposeIds.includes("analytics");
 }
+
+// The tag in its blocked form: inert until the browser starts it.
+const ANALYTICS_TAG = `<script
+  type="text/plain"
+  data-src="/metrics.js"
+  data-oc-resource="aggregate-metrics"
+  data-oc-category="analytics"
+></script>`;
+
+// Render the tag only while analytics is permitted, and blocked, so the
+// browser starts it once it has confirmed analytics, and blocks it again
+// when the visitor turns analytics off.
+export function analyticsTag(consent: ConsentCookieReadResult): string {
+  return mayMeasure(consent) ? ANALYTICS_TAG : "";
+}
 // docs:display:end
 
 const purpose = (id: string, disclosure: string, operationId: string) => ({
@@ -100,6 +116,26 @@ const policyDefinition: PolicyDefinition = {
 
 function check(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
+}
+
+// The tag a server renders for a permitting read, as one element of a page.
+function renderedTag(consent: ConsentCookieReadResult) {
+  const page = new Window();
+  page.document.body.innerHTML = analyticsTag(consent);
+  const elements = [...page.document.body.children];
+  const script = page.document.querySelector("script");
+  const tag = {
+    blocked:
+      elements.length === 1 &&
+      script !== null &&
+      script.getAttribute("type") === "text/plain" &&
+      !script.hasAttribute("src") &&
+      Boolean(script.dataset["src"]) &&
+      Boolean(script.dataset["ocResource"]) &&
+      script.dataset["ocCategory"] === "analytics",
+  };
+  page.close();
+  return tag;
 }
 
 export async function run(): Promise<void> {
@@ -176,6 +212,10 @@ export async function run(): Promise<void> {
     firstVisit.status === "first-visit" && !mayMeasure(firstVisit),
     "A request without a decision must permit nothing.",
   );
+  check(
+    analyticsTag(firstVisit) === "",
+    "A request without a decision must render no tag.",
+  );
 
   await browser.acceptAll();
   const accepted = consent.fromFetch(fetchRequest({}));
@@ -183,6 +223,10 @@ export async function run(): Promise<void> {
     accepted.status === "active" &&
       accepted.permittedPurposeIds.join() === "advertising,analytics",
     "Accept all must permit every purpose on the server.",
+  );
+  check(
+    renderedTag(accepted).blocked,
+    'A permitted tag must render blocked: type="text/plain", data-src, data-oc-resource, data-oc-category="analytics", and no src.',
   );
   const withGpc = consent.fromFetch(fetchRequest({ "sec-gpc": "1" }));
   check(
@@ -208,5 +252,9 @@ export async function run(): Promise<void> {
     withdrawn.status === "withdrawn" &&
       withdrawn.permittedPurposeIds.length === 0,
     "A withdrawn decision must permit nothing.",
+  );
+  check(
+    analyticsTag(withdrawn) === "",
+    "A withdrawn decision must render no tag.",
   );
 }

@@ -6,7 +6,7 @@ description: Read the consent decision a visitor's browser stored in its cookie,
 import { Aside } from '@astrojs/starlight/components';
 import RunnableSample from '../../../components/RunnableSample.astro';
 
-Some decisions belong on the server. A page can leave a tag loader out of the HTML it renders, and a server can send an event of its own, only while the visitor permits that purpose. `createConsentCookieReader` from `@opencookie-dev/core/server` reads the decision the browser stored in its consent cookie and applies the browser's rules to it: anything it cannot confirm permits nothing.
+Some decisions belong on the server. A server can include a tag in the HTML it renders, in its [blocked form](#let-the-browser-stop-what-the-server-rendered), and send an event of its own, only while the visitor permits that purpose. `createConsentCookieReader` from `@opencookie-dev/core/server` reads the decision the browser stored in its consent cookie and applies the browser's rules to it: anything it cannot confirm permits nothing.
 
 The entry has no runtime dependencies and uses no Node.js API, so the same reader runs on a Node.js server, in an edge runtime, or anywhere else a request carries a Cookie header.
 
@@ -23,6 +23,12 @@ Create the reader once, when the server starts, then call `read` with each reque
 Every result carries `status`, `permittedPurposeIds` and `prompt`. Decide each optional step from `permittedPurposeIds`, not from `status` alone: a decision made with Reject all is `active` and permits nothing. `prompt` says whether the browser asks the visitor again, for a server that renders the consent surface itself. A decided result also carries the record's `decidedAt`, `expiresAt`, `method` and `policyVersion`. Results and their lists are frozen.
 
 A visitor's clock can run ahead of the server's. As the browser does, the reader takes the latest time the stored state carries, including a choice the browser is still saving and its receipt, as the earliest possible now. A decision is never read as made in the future, and a decision that has expired by that time permits nothing. The reader judges expiry on the server's clock, because a request does not carry the visitor's. The browser judges it on the visitor's clock and leaves an expired decision in the cookie, so while a visitor's clock runs ahead of the server's, the reader keeps reading the decision as active for that long after the browser has asked again and permits nothing.
+
+## Let the browser stop what the server rendered
+
+The reader decides what a response may include. Once the page is open, only the browser can stop a tag when the visitor withdraws or narrows their choice. It blocks a declared resource again, and reloads the tab when a script it ran is now blocked, in [this tab](/recipes/decision-lifecycle/#this-tab) and in the site's [other open tabs](/recipes/decision-lifecycle/#other-open-tabs).
+
+So render a permitted tag in its blocked form, as `analyticsTag` in the sample does and [block before consent](/recipes/pre-consent-blocking/) declares it. The browser starts it once it has confirmed the purpose. A tag rendered as a plain `<script src>` keeps running after a withdrawal until the page loads new HTML.
 
 ## Keep the response out of caches
 
