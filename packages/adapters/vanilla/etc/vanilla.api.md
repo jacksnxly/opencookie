@@ -221,38 +221,38 @@ export interface VanillaGoogleConsentModeOptions extends GoogleConsentModeBroadc
 // @public
 export interface VanillaOpenCookieCopy {
     // (undocumented)
-    acceptAll: string;
+    readonly acceptAll: string;
     // (undocumented)
-    close: string;
+    readonly close: string;
     // (undocumented)
-    description: string;
+    readonly description: string;
     // (undocumented)
-    dismiss: string;
+    readonly dismiss: string;
     // (undocumented)
-    eyebrow: string;
-    lang: string;
+    readonly eyebrow: string;
+    readonly lang: string;
     // (undocumented)
-    manage: string;
+    readonly manage: string;
     // (undocumented)
-    notControlled: string;
+    readonly notControlled: string;
     // (undocumented)
-    open: string;
+    readonly open: string;
     // (undocumented)
-    persistenceFailure: string;
+    readonly persistenceFailure: string;
     // (undocumented)
-    rejectAll: string;
+    readonly rejectAll: string;
     // (undocumented)
-    requires: string;
+    readonly requires: string;
     // (undocumented)
-    restricted: string;
+    readonly restricted: string;
     // (undocumented)
-    retryPersistence: string;
+    readonly retryPersistence: string;
     // (undocumented)
-    save: string;
+    readonly save: string;
     // (undocumented)
-    title: string;
+    readonly title: string;
     // (undocumented)
-    withdrawConsent: string;
+    readonly withdrawConsent: string;
 }
 
 // @public
