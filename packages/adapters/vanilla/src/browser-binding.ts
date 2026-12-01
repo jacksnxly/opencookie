@@ -41,6 +41,7 @@ import {
 } from "./product-composition.js";
 import { projectPolicyPresentation } from "./policy-presentation.js";
 import { resolveDocument } from "./runtime-guards.js";
+import { assertDelayedStart } from "./script-blocking.js";
 import { parsePurposeStores } from "./storage-cleanup.js";
 
 const NOT_MOUNTED_MESSAGE = "OpenCookie browser binding is not mounted.";
@@ -168,6 +169,7 @@ function validateDocumentResources(
           `Declarative resource ${resourceId} category`,
         ),
       );
+    assertDelayedStart(source, resourceId);
     const resource = resources.get(resourceId);
     if (resource === undefined) {
       invalidPhysicalResource(

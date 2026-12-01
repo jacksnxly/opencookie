@@ -11,7 +11,12 @@ import {
   type VanillaPolicyTextResolver,
   type VanillaPurposeDependencyResolver,
 } from "./mount.js";
-import { createBlockedScriptController } from "./script-blocking.js";
+import {
+  assertDelayedStart,
+  createBlockedScriptController,
+  VANILLA_INTERACTIONS,
+  type VanillaScriptStart,
+} from "./script-blocking.js";
 import { enforcementResult, requiredIdentifier } from "./runtime-guards.js";
 import {
   deleteDeclaredStorage,
@@ -194,6 +199,7 @@ function discoverDeclarativeResources(
           `Declarative resource ${resourceId} lists several purposes only with data-oc-match="any".`,
         );
       }
+      assertDelayedStart(source, resourceId);
       const existing = resources.get(resourceId);
       if (
         existing !== undefined &&
@@ -341,12 +347,52 @@ export function createVanillaBrowserRuntime(
   const AbortControllerConstructor =
     document.defaultView?.AbortController ?? AbortController;
   const resourceLifecycle = new AbortControllerConstructor();
+  // Whether the visitor has pressed, typed, touched or turned the wheel since
+  // this runtime started, so a script that waits for an interaction starts at
+  // once after a grant that followed one, such as a press on Accept all.
+  let interacted = false;
+  for (const type of VANILLA_INTERACTIONS) {
+    document.defaultView?.addEventListener(
+      type,
+      () => {
+        interacted = true;
+      },
+      { capture: true, passive: true, signal: resourceLifecycle.signal },
+    );
+  }
   // Scripts this page ran. Stopping one cannot unload what it already did.
   const startedScripts = new Set<string>();
   // Every element's cleanup keeps what this runtime keeps.
   const keepOption: VanillaControllerKeep = {
     keepStorageName: options.keepStorageName,
   };
+  // A script that waits with data-oc-start starts only while its resource is
+  // still allowed, and then counts as a script this page ran.
+  const startOption = (resourceId: string): VanillaScriptStart => ({
+    interacted: () => interacted,
+    signal: resourceLifecycle.signal,
+    startLate: () => {
+      try {
+        options.assertResourceStartAllowed?.(resourceId);
+        if (
+          destroyed ||
+          !client
+            .getSnapshot()
+            .runtime.effectiveAccess.resources.some(
+              (resource) =>
+                resource.resourceId === resourceId &&
+                resource.access === "allowed",
+            )
+        ) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+      startedScripts.add(resourceId);
+      return true;
+    },
+  });
   const controllers = Object.fromEntries(
     declarativeResources.map((resource) => {
       const categoryOption =
@@ -360,6 +406,7 @@ export function createVanillaBrowserRuntime(
             createBlockedScriptController({
               ...categoryOption,
               ...keepOption,
+              ...startOption(resource.resourceId),
               document,
               ...(nonce === undefined ? {} : { nonce }),
               resourceId: resource.resourceId,
