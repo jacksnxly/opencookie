@@ -12,7 +12,6 @@ import {
   MOUNT_DOCUMENT_REQUIRED,
   mountOpenCookieHost,
   type MountedOpenCookie,
-  type VanillaOpenCookieHostOptions,
   type VanillaOpenCookieMountOptions,
 } from "./mount.js";
 import { projectPolicyPresentation } from "./policy-presentation.js";
@@ -38,15 +37,13 @@ export function mountOpenCookie(
 ): MountedOpenCookie {
   assertBannerLinks(options.links);
   const document = resolveDocument(options.document, MOUNT_DOCUMENT_REQUIRED);
+  // The caller's own object goes to the host, not a copy or a wrapper of it,
+  // so the options a class holds as getters or in #private fields, and those
+  // an object inherits, are read through it. The host takes the copy and the
+  // document from the last argument instead.
+  const asGiven: Omit<VanillaOpenCookieMountOptions, "copy"> = options;
   return mountOpenCookieHost(
-    // The copy for the page's language, chosen before anything is inserted,
-    // and the resolved document, on an object whose prototype is the
-    // caller's options. Not a spread: a spread drops the options a class
-    // holds as getters and those an object inherits.
-    Object.create(options, {
-      copy: { value: chooseCopy(options.copy, document) },
-      document: { value: document },
-    }) as VanillaOpenCookieHostOptions,
+    asGiven,
     (policy, purposeId) =>
       resolvePurposeDependencies(policy, { [purposeId]: "granted" }),
     resolvePurposeSelection,
@@ -56,5 +53,9 @@ export function mountOpenCookie(
     undefined,
     resolvePolicyText,
     launcherReplacement(options.launcher),
+    // A client the site creates feeds no reconcile effects.
+    undefined,
+    // The copy for the page's language, chosen before anything is inserted.
+    { copy: chooseCopy(options.copy, document), document },
   );
 }

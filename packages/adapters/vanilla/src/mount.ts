@@ -449,6 +449,12 @@ export function mountOpenCookieHost(
   // Without them, as for a client the site creates, no purpose is kept
   // announced while a new choice is stored.
   reconcileFeed?: VanillaReconcileFeed,
+  // The copy chosen for the page's language and the resolved document, so the
+  // caller's own options object goes to the host unchanged.
+  shown?: {
+    readonly copy: Partial<VanillaOpenCookieCopy> | undefined;
+    readonly document: Document;
+  },
 ): MountedOpenCookie {
   assertBannerLinks(options.links);
   const purposeStores =
@@ -460,10 +466,10 @@ export function mountOpenCookieHost(
             .getSnapshot()
             .policySnapshot.policy.purposes.map(({ id }) => id),
         );
-  const resolvedDocument = resolveDocument(
-    options.document,
-    MOUNT_DOCUMENT_REQUIRED,
-  );
+  const resolvedDocument =
+    shown === undefined
+      ? resolveDocument(options.document, MOUNT_DOCUMENT_REQUIRED)
+      : shown.document;
   const element = <Tag extends keyof HTMLElementTagNameMap>(
     tagName: Tag,
     properties?: Partial<HTMLElementTagNameMap[Tag]>,
@@ -492,7 +498,7 @@ export function mountOpenCookieHost(
   const titleId = `${instanceId}-title`;
   const descriptionId = `${instanceId}-description`;
   const exceptionsTitleId = `${instanceId}-exceptions-title`;
-  const copy = resolveCopy(options.copy);
+  const copy = resolveCopy(shown === undefined ? options.copy : shown.copy);
   let selectedPurposes = new Set<string>();
   const root = element("div", { className: "oc-root", lang: copy.lang });
   root.dataset["ocRoot"] = instanceId;
