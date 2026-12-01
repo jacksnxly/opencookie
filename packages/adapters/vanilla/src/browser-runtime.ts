@@ -367,15 +367,19 @@ export function createVanillaBrowserRuntime(
     keepStorageName: options.keepStorageName,
   };
   // A script that waits with data-oc-start starts only while its resource is
-  // still allowed, and then counts as a script this page ran.
+  // still allowed, and then counts as a script this page ran. A withdrawal
+  // shows in the client's snapshot before its stop runs; a product that
+  // checks each start itself, as the browser binding does, decides instead.
   const startOption = (resourceId: string): VanillaScriptStart => ({
     interacted: () => interacted,
     signal: resourceLifecycle.signal,
     startLate: () => {
+      const assertAllowed = options.assertResourceStartAllowed;
       try {
-        options.assertResourceStartAllowed?.(resourceId);
-        if (
-          destroyed ||
+        if (destroyed) return false;
+        if (assertAllowed !== undefined) {
+          assertAllowed(resourceId);
+        } else if (
           !client
             .getSnapshot()
             .runtime.effectiveAccess.resources.some(
