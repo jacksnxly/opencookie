@@ -209,6 +209,7 @@ export function createOpenCookieBrowserBinding(
   // The keys the client's store uses, so a mount can notice another tab
   // changing them.
   const decisionKeys = new Set<string>();
+  let firstReadSettled = false;
   const availableStorage = (): OpenCookieBrowserStorage | undefined =>
     activeMount?.storage ?? recoveryStorage;
   const requireAvailableStorage = (): OpenCookieBrowserStorage => {
@@ -402,6 +403,13 @@ export function createOpenCookieBrowserBinding(
         storage,
       };
       activeMount = mount;
+      // The client's first read, memoized, so the host's own call shares it.
+      // The keep-everything window ends when it settles, either way: a page
+      // that cannot read its decision permits nothing and deletes as usual.
+      const settleFirstRead = (): void => {
+        firstReadSettled = true;
+      };
+      void client.initialize().then(settleFirstRead, settleFirstRead);
       const readStoredDecision = (): Promise<string> =>
         Promise.resolve().then(() =>
           JSON.stringify(
@@ -453,7 +461,8 @@ export function createOpenCookieBrowserBinding(
           // still unpermitted. A client whose decision is a cookie leaves
           // "uninitialized" too, so its window ends all the same.
           keepStorageName: (name) =>
-            client.getSnapshot().readiness === "uninitialized" ||
+            (!firstReadSettled &&
+              client.getSnapshot().readiness === "uninitialized") ||
             decisionKeys.has(name),
           ...(ownEntryPoint === undefined ? {} : { ownEntryPoint }),
           beforeResourceReconciliation: () => precedingRuntimeCleanup,
