@@ -1,5 +1,5 @@
 ---
-"@opencookie-dev/core": minor
+"@opencookie-dev/core": patch
 "@opencookie-dev/vanilla": minor
 ---
 
