@@ -14,6 +14,7 @@ import {
   createVanillaBrowserRuntime,
   type VanillaBrowserRuntime,
 } from "./browser-runtime.js";
+import { trimCookieSpace } from "./cookie-trim.js";
 import { VANILLA_COPY_DE } from "./locale-de.js";
 import {
   composeVanillaProduct,
@@ -69,7 +70,7 @@ export function storedDecisionReader(
     const values = persistence
       .read()
       .split(";")
-      .map((entry) => entry.trim())
+      .map(trimCookieSpace)
       .filter((entry) => entry.startsWith(`${key}=`));
     return values.length === 0 ? undefined : values.join(";");
   };

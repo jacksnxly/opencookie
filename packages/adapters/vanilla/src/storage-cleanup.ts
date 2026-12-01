@@ -1,3 +1,5 @@
+import { trimCookieSpace } from "./cookie-trim.js";
+
 /** One store an optional resource or a purpose declares it writes. */
 export interface DeclaredStore {
   readonly kind: "cookie" | "local" | "session";
@@ -192,7 +194,7 @@ function matches(store: DeclaredStore, name: string): boolean {
 const cookieNames = (document: Document): readonly string[] =>
   document.cookie
     .split(";")
-    .map((pair) => pair.split("=")[0]?.trim() ?? "")
+    .map((pair) => trimCookieSpace(pair.split("=")[0] ?? ""))
     .filter((name) => name !== "");
 
 // A cookie is deleted by rewriting its exact identity, name, domain and
