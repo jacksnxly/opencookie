@@ -11,10 +11,11 @@ import { bootstrapOpenCookie } from "./index.js";
 
 // The stored decision survives the cleanup paths the other decision-key-guard
 // files leave out: the cleanup that runs when one purpose of a container
-// serving several is turned off, and the drop-in's cleanups when its
-// data-oc-storage-key matches what an element declares. The helpers are
-// copied from decision-key-guard.test.ts, the policy from
-// any-of-withdrawal.test.ts and the drop-in harness from bootstrap.test.ts.
+// serving several is turned off, the drop-in's cleanups when its
+// data-oc-storage-key matches what an element declares, and an iframe
+// placeholder's cleanup. The helpers are copied from
+// decision-key-guard.test.ts, the policy from any-of-withdrawal.test.ts and
+// the drop-in harness from bootstrap.test.ts.
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -191,6 +192,45 @@ it("the drop-in's data-oc-storage-key as a cookie survives a declaration that ma
     idGenerator: idGenerator(),
     now: () => 1_700_000_000_001,
   });
+  try {
+    await second.ready;
+    await settle();
+
+    expect(second.client.getSnapshot()).toMatchObject({
+      record: { method: "reject-all" },
+    });
+    expect(document.querySelector(".oc-bar")).toBeNull();
+  } finally {
+    second.destroy();
+    window.close();
+  }
+});
+
+it("an iframe placeholder's declaration that matches the bootstrap's storageKey never deletes the decision", async () => {
+  // A blocked video whose placeholder declares every key starting with
+  // "site", which the decision's storageKey does too.
+  const { document, window } = page(
+    [
+      '<template data-oc-iframe data-src="https://video.example.test/embed"',
+      ' data-oc-resource="video" data-oc-category="analytics"',
+      ' data-oc-stores="local:site*"></template>',
+    ].join(""),
+  );
+  const start = () =>
+    bootstrapOpenCookie({ document, storageKey: "site.consent" });
+
+  // Load 1: the visitor rejects all, and the page ends by destroying
+  // OpenCookie, which cleans up what every blocked resource declares.
+  const first = start();
+  await first.ready;
+  await first.client.rejectAll();
+  await settle();
+  expect(window.localStorage.getItem("site.consent")).not.toBeNull();
+  first.destroy();
+  await settle();
+
+  // Load 2: a new bootstrap on the same window restores the refusal.
+  const second = start();
   try {
     await second.ready;
     await settle();
