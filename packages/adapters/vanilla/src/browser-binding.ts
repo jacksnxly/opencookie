@@ -447,7 +447,14 @@ export function createOpenCookieBrowserBinding(
           // The client's store keeps its decision under Web Storage keys of
           // its own, which a declared pattern can match; they are never
           // deleted. A cookie store's name does not pass through the port.
-          keepStorageName: (name) => decisionKeys.has(name),
+          // Until the client's first read has completed the keys it will
+          // touch are not known, so every name is kept: nothing optional runs
+          // before the first reconcile, and the next cleanup deletes what is
+          // still unpermitted. A client whose decision is a cookie leaves
+          // "uninitialized" too, so its window ends all the same.
+          keepStorageName: (name) =>
+            client.getSnapshot().readiness === "uninitialized" ||
+            decisionKeys.has(name),
           ...(ownEntryPoint === undefined ? {} : { ownEntryPoint }),
           beforeResourceReconciliation: () => precedingRuntimeCleanup,
           prepareProduct:
