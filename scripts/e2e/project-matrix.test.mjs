@@ -112,7 +112,10 @@ describe("Playwright project matrix", () => {
   });
 
   it("runs the plain-cdn-only contract files in the plain-cdn projects alone, in both tiers", () => {
-    assert.deepEqual(PLAIN_CDN_ONLY_SPECS, ["**/purpose-stores.spec.ts"]);
+    assert.deepEqual(PLAIN_CDN_ONLY_SPECS, [
+      "**/purpose-stores.spec.ts",
+      "**/delayed-start.spec.ts",
+    ]);
     for (const tier of E2E_TIERS) {
       const projects = createPlaywrightProjects({ tier });
       assert.equal(

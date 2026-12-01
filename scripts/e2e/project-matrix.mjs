@@ -47,10 +47,12 @@ const BINDING_ENGINE = "chromium";
 
 /**
  * Contract files that use a route only the plain-cdn fixture serves, such as
- * /__purpose-stores. Every other fixture's projects ignore them in both tiers.
+ * /__purpose-stores or /__delayed-start. Every other fixture's projects ignore
+ * them in both tiers.
  */
 export const PLAIN_CDN_ONLY_SPECS = Object.freeze([
   "**/purpose-stores.spec.ts",
+  "**/delayed-start.spec.ts",
 ]);
 
 /** Produces the exact 8 by 3 by 2 Playwright project matrix. */
