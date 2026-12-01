@@ -86,6 +86,16 @@ export function parsePurposeStores(
   purposeIds: readonly string[],
   decisionKey?: string,
 ): ReadonlyMap<string, readonly DeclaredStore[]> {
+  // Only a plain object is keyed by purpose: a Map, an array or a primitive
+  // would be read by its indexes, or not at all.
+  const shape: unknown = purposeStores;
+  const prototype: unknown =
+    typeof shape === "object" && shape !== null
+      ? Object.getPrototypeOf(shape)
+      : undefined;
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new TypeError("purposeStores must be an object keyed by purpose.");
+  }
   const parsed = new Map<string, readonly DeclaredStore[]>();
   for (const [purposeId, tokens] of Object.entries(purposeStores)) {
     if (!purposeIds.includes(purposeId)) {
