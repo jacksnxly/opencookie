@@ -76,8 +76,14 @@ A vendor the site starts from its own code, such as an analytics library install
 
 <RunnableSample id="purpose-stores" title="purpose-stores.ts" />
 
-OpenCookie deletes a purpose's stores whenever the purpose is not permitted: on each page load that does not permit it, such as a first visit or a restored denial, and whenever the permitted purposes narrow to leave it out, such as a withdrawal, Reject all, a save without it, or such a decision adopted from another tab. The stores are deleted before `opencookie:change` is dispatched, so a bridge that hears the purpose revoked finds them already gone.
+OpenCookie deletes a purpose's stores whenever the purpose is not permitted:
 
-The option is checked before anything mounts. An ID that is not a purpose of the policy, an empty list, a token with a `purpose=` prefix, or a malformed token throws a `TypeError`. A declared cookie that is still visible afterwards is reported to `onError`, and the change is still announced.
+- on each page load that does not permit it, such as a first visit, a restored denial, or a page that cannot read its stored decision;
+- whenever the permitted purposes narrow to leave it out, such as a withdrawal, Reject all, a save without it, or such a decision adopted from another tab, before `opencookie:change` is dispatched, so a bridge that hears the purpose revoked finds them already gone;
+- once more when a decision that leaves it out is stored, for what a vendor wrote while it stopped.
 
-The same limits apply as above. Script cannot delete an HttpOnly cookie, and a cookie scoped to another subdomain stays until a page on that subdomain loads with the purpose not permitted. Stop the vendor as well: one that keeps running writes its storage again. Never declare OpenCookie's own decision key here either.
+It never deletes them while the purpose is permitted, nor while the visitor's grant of it is being stored.
+
+The option is checked before anything mounts. An ID that is not a purpose of the policy, an empty list, a token with a `purpose=` prefix, a malformed token, or a name that could match OpenCookie's own stored decision throws a `TypeError`. That last one is any name that starts with `opencookie` or a pattern such as `open*` that could match one, and any name or pattern that matches the `storageKey` given to the bootstrap. A declared cookie that is still visible afterwards is reported to `onError`, or to the console when the site passes none, and the change is still announced.
+
+The same limits apply as above. Script cannot delete an HttpOnly cookie, and a cookie scoped to another subdomain stays until a page on that subdomain loads with the purpose not permitted. Stop the vendor as well: one that keeps running writes its storage again. A decision kept in a `store` the site passes itself, to the bootstrap or to a client it creates, lives under a key OpenCookie cannot check, so never declare that key.
