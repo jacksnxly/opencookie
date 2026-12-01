@@ -7,8 +7,11 @@ import type { VanillaBrowserRuntime } from "./browser-runtime.js";
 // The drop-in under a region profile (owner's rule, 2026-12-01). The site's
 // server writes the visitor's region into data-oc-region and names its
 // opt-out regions in data-oc-opt-out-regions; the drop-in's opt-out purpose
-// is its single configured purpose. Core decides the default; a bad region
-// attribute fails as the drop-in's other bad attributes fail.
+// is its single configured purpose. Core decides the default. A malformed
+// opt-out list fails as the drop-in's other bad attributes fail. A region that
+// is missing, empty, malformed or not listed is an unknown region, so the page
+// is today's (invariant 1): a server that cannot place a visitor may leave the
+// region out or empty.
 //
 // The list syntax follows the drop-in's existing list attributes,
 // data-oc-category and data-oc-stores: tokens separated by whitespace.
@@ -219,20 +222,18 @@ describe("the drop-in with data-oc-region and data-oc-opt-out-regions", () => {
     },
   );
 
-  it("fails like the drop-in's other bad attributes for data-oc-opt-out-regions without data-oc-region, and nothing optional runs", async () => {
-    expect(await failure({ "data-oc-opt-out-regions": "US" })).toEqual(
-      await failure({ "data-oc-locale": "fr" }),
-    );
-  });
-
   it.each([
     ["no region attributes", {}],
     [
-      // Chosen here, as the plan names only the list without a region: a
-      // region alone names no opt-out region, so there is no profile.
+      // A region alone names no opt-out region, so there is no profile.
       'data-oc-region="US-CA" without data-oc-opt-out-regions',
       { "data-oc-region": "US-CA" },
     ],
+    [
+      'data-oc-opt-out-regions="US" without data-oc-region',
+      { "data-oc-opt-out-regions": "US" },
+    ],
+    ["an empty data-oc-region", { ...LISTED, "data-oc-region": "" }],
     [
       'a data-oc-region that is not a region code ("USA")',
       { ...LISTED, "data-oc-region": "USA" },
