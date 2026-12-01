@@ -55,7 +55,7 @@ The one-line drop-in controls one purpose and takes no such container; use the p
 A blocked script or frame can declare the cookies and Web Storage entries its vendor writes, with whitespace-separated `kind:name` tokens in `data-oc-stores`:
 
 - `kind` is `cookie`, `local` (localStorage) or `session` (sessionStorage);
-- a trailing `*` matches every name that starts with the rest.
+- a `*` anywhere after the name's first character matches any run of characters, including none, and the whole name must match: `ph_*_posthog` matches `ph_phc1_posthog` but not `ph_phc1_posthog_x`, and `ph_*` matches every name that starts with `ph_`. A name cannot start with `*`.
 
 <RunnableSample
   id="declared-storage-markup"
@@ -69,3 +69,15 @@ Whenever the resource is blocked, OpenCookie deletes the declared entries it can
 Script can delete only what it can reach. HttpOnly cookies, third-party and partitioned cookies, cookies scoped to another path or subdomain, Secure cookies seen from an `http:` page, IndexedDB, Cache Storage and service workers are out of its reach; expire those on the server or in the vendor's own settings. Nothing can recall data that was already sent. Never declare OpenCookie's own decision key.
 
 When the site uses a nonce-based CSP, pass the same response nonce through the bootstrap so an activated clone receives it. See [strict CSP and nonce](/recipes/csp-nonce/).
+
+### Storage a vendor started from code writes
+
+A vendor the site starts from its own code, such as an analytics library installed from npm and started by a [vendor bridge](/recipes/decision-lifecycle/#a-settings-link-and-vendor-bridges), has no blocked element to carry `data-oc-stores`. Declare what it writes with `purposeStores` instead: the same tokens without a `purpose=` prefix, keyed by purpose ID. `bootstrapOpenCookie()`, `bootstrapOpenCookieFromHead()`, `mountOpenCookie()` and the browser binding's `mount()`, the `binding.mount()` call that `opencookie init` generates, all take it.
+
+<RunnableSample id="purpose-stores" title="purpose-stores.ts" />
+
+OpenCookie deletes a purpose's stores whenever the purpose is not permitted: on each page load that does not permit it, such as a first visit or a restored denial, and whenever the permitted purposes narrow to leave it out, such as a withdrawal, Reject all, a save without it, or such a decision adopted from another tab. The stores are deleted before `opencookie:change` is dispatched, so a bridge that hears the purpose revoked finds them already gone.
+
+The option is checked before anything mounts. An ID that is not a purpose of the policy, an empty list, a token with a `purpose=` prefix, or a malformed token throws a `TypeError`. A declared cookie that is still visible afterwards is reported to `onError`, and the change is still announced.
+
+The same limits apply as above. Script cannot delete an HttpOnly cookie, and a cookie scoped to another subdomain stays until a page on that subdomain loads with the purpose not permitted. Stop the vendor as well: one that keeps running writes its storage again. Never declare OpenCookie's own decision key here either.
