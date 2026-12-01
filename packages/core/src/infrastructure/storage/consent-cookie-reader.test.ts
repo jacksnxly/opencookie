@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { createPolicySnapshot, definePolicy } from "../../domain.js";
+import {
+  createPolicySnapshot,
+  definePolicy,
+  type PolicyDefinition,
+  type PolicyPurposeDefinition,
+} from "../../domain.js";
 import { createConsentCookieReader } from "../../server.js";
 
 // A server reads the decision the browser stored in its consent cookie, for
@@ -11,7 +16,7 @@ import { createConsentCookieReader } from "../../server.js";
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
 
-const purpose = (id: string, label: string) => ({
+const purpose = (id: string, label: string): PolicyPurposeDefinition => ({
   dataCategoryIds: ["usage-event"],
   disclosure: `${label} disclosure.`,
   id,
@@ -22,7 +27,7 @@ const purpose = (id: string, label: string) => ({
   retentionIds: ["session"],
 });
 
-const POLICY = {
+const POLICY: PolicyDefinition = {
   dataCategories: [{ id: "usage-event" }],
   operations: [{ id: "aggregate-measurement" }],
   providers: [{ id: "site-operator" }],

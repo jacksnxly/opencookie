@@ -2,6 +2,8 @@ import {
   CONSENT_RECORD_SCHEMA_VERSION,
   createPolicySnapshot,
   definePolicy,
+  type PolicyDefinition,
+  type PolicyPurposeDefinition,
 } from "@opencookie-dev/core";
 import { createCookieDecisionStore } from "@opencookie-dev/core/infrastructure";
 import { createConsentCookieReader } from "@opencookie-dev/core/server";
@@ -15,7 +17,7 @@ import { bootstrapOpenCookie } from "./index.js";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-const purpose = (id: string, label: string) => ({
+const purpose = (id: string, label: string): PolicyPurposeDefinition => ({
   dataCategoryIds: ["usage-event"],
   disclosure: `${label} disclosure.`,
   id,
@@ -26,7 +28,7 @@ const purpose = (id: string, label: string) => ({
   retentionIds: ["session"],
 });
 
-const POLICY = {
+const POLICY: PolicyDefinition = {
   dataCategories: [{ id: "usage-event" }],
   operations: [{ id: "aggregate-measurement" }],
   providers: [{ id: "site-operator" }],
