@@ -54,7 +54,11 @@ export interface ConsentCookieReaderOptions {
 export interface ConsentCookieReadOptions {
   /** The current time, in epoch milliseconds. */
   readonly now: number;
-  /** The request's `Sec-GPC` header. Only exactly `1` is the signal. */
+  /**
+   * The request's `Sec-GPC` header. Only exactly `1` is the signal. A request
+   * that repeats the header, joined with commas, carries it when any copy is
+   * exactly `1`.
+   */
   readonly secGpc?: string | null | undefined;
 }
 
@@ -227,6 +231,19 @@ function invalid(reason: InvalidReason): ConsentCookieReadResult {
 }
 
 /**
+ * W3C GPC §3.3: a request with several `Sec-GPC` headers carries the signal
+ * when at least one is exactly `1`. Node.js and Fetch join repeated headers
+ * with commas, so each comma-separated copy counts. Any other value, a
+ * non-string included, carries no signal.
+ */
+function carriesGpcSignal(secGpc: unknown): boolean {
+  return (
+    typeof secGpc === "string" &&
+    secGpc.split(",").some((copy) => copy.trim() === "1")
+  );
+}
+
+/**
  * Creates a reader for the consent decision the browser stores in its cookie,
  * so a server can act on the same decision under the same installed policy.
  * It permits no more than the browser would; whatever it cannot trust
@@ -316,7 +333,7 @@ export function createConsentCookieReader(
         // as a decision from the future.
         now: Math.max(now, record.withdrawnAt ?? record.decidedAt),
         policySnapshot,
-        ...(restrictedByGpc !== undefined && secGpc === "1"
+        ...(restrictedByGpc !== undefined && carriesGpcSignal(secGpc)
           ? {
               privacyRestrictions: resolveGpcRestrictions({
                 resolution: resolveGpcSignal({
