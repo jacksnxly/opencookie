@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   bootstrapOpenCookie,
+  type BlockedScriptControllerOptions,
   createBlockedScriptController,
   createOpenCookieBrowserBinding,
 } from "./index.js";
@@ -270,12 +271,16 @@ describe("the browser binding's strict mount and data-oc-start", () => {
 });
 
 describe("a script controller's waiting start", () => {
+  // The runtime passes its internal start hooks, as browser-runtime.ts does;
+  // only with them does a controller wait for data-oc-start.
   const controller = (page: Awaited<ReturnType<typeof openPage>>) =>
     createBlockedScriptController({
       category: "analytics",
       document: page.document,
+      interacted: () => false,
       resourceId: "tag-manager",
-    });
+      startLate: () => true,
+    } as unknown as BlockedScriptControllerOptions);
 
   it("starts once at its first trigger when nothing cancels it", async () => {
     const page = await openPage(tagManager("load interaction"));
@@ -320,6 +325,41 @@ describe("a script controller's waiting start", () => {
 
     expect(page.inserted()).toBe(1);
     expect(await tags.discover()).toBe("partial");
+  });
+});
+
+describe("a script controller created without the runtime's hooks", () => {
+  const bare = (page: Awaited<ReturnType<typeof openPage>>) =>
+    createBlockedScriptController({
+      category: "analytics",
+      document: page.document,
+      resourceId: "tag-manager",
+    });
+
+  it("starts a data-oc-start source when start() runs and reports it", async () => {
+    const page = await openPage(tagManager("interaction"));
+    const tags = bare(page);
+
+    const result = await tags.start();
+
+    expect(page.inserted()).toBe(1);
+    expect(result.irreversibleEffects).toEqual(["script-effects-may-persist"]);
+    expect(await tags.discover()).toBe("active");
+    page.interactEveryWay();
+    expect(page.inserted()).toBe(1);
+  });
+
+  it("inserts nothing for a malformed value", async () => {
+    const page = await openPage(tagManager("soon"));
+    const tags = bare(page);
+
+    const result = await tags.start();
+    page.finishLoading();
+    page.interactEveryWay();
+    await settle();
+
+    expect(page.inserted()).toBe(0);
+    expect(result.irreversibleEffects).toEqual([]);
   });
 });
 

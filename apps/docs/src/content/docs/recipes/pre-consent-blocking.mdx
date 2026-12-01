@@ -25,7 +25,7 @@ Despite the attribute name, `data-oc-category` identifies the purpose that contr
 
 <RunnableSample id="pre-consent-blocking" title="blocking.ts" />
 
-`bootstrapOpenCookie()` discovers this markup and creates its controllers automatically. Use `createBlockedScriptController()` directly only when a headless application owns the wider reconciliation lifecycle. The controller discovers matching nodes again on each lifecycle pass, so scripts inserted after a SPA route change can still be reconciled. Starting creates an executable clone. Stopping removes the clone and re-blocks future discovery, but it cannot reverse code execution or data already sent by a vendor.
+`bootstrapOpenCookie()` discovers this markup and creates its controllers automatically. Use `createBlockedScriptController()` directly only when a headless application owns the wider reconciliation lifecycle. `data-oc-start` takes effect through the bootstrap, the drop-in and the browser binding; a controller created directly starts such a source when `start()` runs. The controller discovers matching nodes again on each lifecycle pass, so scripts inserted after a SPA route change can still be reconciled. Starting creates an executable clone. Stopping removes the clone and re-blocks future discovery, but it cannot reverse code execution or data already sent by a vendor.
 
 <Aside type="caution" title="Do not auto-classify production scripts">
 Heuristic scanners can miss routes and can break checkout or application boot. Treat scanner output as evidence for operator review, then declare each resource explicitly.
