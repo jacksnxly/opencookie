@@ -35,6 +35,7 @@ import {
   type GoogleConsentModeBroadcaster,
   type GoogleConsentModeBroadcasterOptions,
   type GoogleConsentModePurposeMapping,
+  type GoogleConsentModeRedactingBroadcasterOptions,
   type GoogleConsentModeResourceMapping,
   type GoogleConsentModeState,
 } from "@opencookie-dev/core/infrastructure";
@@ -270,11 +271,13 @@ export function singlePurposePolicy(
  *
  * @public
  */
-export type VanillaGoogleConsentModeOptions =
-  GoogleConsentModeBroadcasterOptions & {
-    readonly mapping?: GoogleConsentModeResourceMapping;
-    readonly purposeMapping?: GoogleConsentModePurposeMapping;
-  };
+export type VanillaGoogleConsentModeOptions = (
+  | GoogleConsentModeBroadcasterOptions
+  | GoogleConsentModeRedactingBroadcasterOptions
+) & {
+  readonly mapping?: GoogleConsentModeResourceMapping;
+  readonly purposeMapping?: GoogleConsentModePurposeMapping;
+};
 
 /** A captured mapping of the Consent Mode signals, by resource or purpose. */
 type GoogleSignalMapping =
