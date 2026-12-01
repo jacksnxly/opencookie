@@ -74,7 +74,7 @@ The drop-in builds its one-purpose policy from its `data-oc-*` attributes, and `
 | `expired` | The decision is past its `expiresAt`. |
 | `withdrawn` | The visitor withdrew consent. |
 
-While the browser is still storing a new choice, the reader permits what the browser keeps if saving that choice fails: the purposes that both the stored decision and the new choice grant, and of those only the ones whose dependencies are kept too. A purpose the visitor just turned off is no longer permitted, and one just turned on is permitted only once the browser confirms the choice. An `active` decision permits the purposes it grants whose dependencies it grants too.
+While the browser is still storing a new choice, the reader permits what the browser keeps if saving that choice fails: the purposes that both the stored decision and the new choice grant, and of those only the ones whose dependencies are kept too. A purpose the visitor just turned off is no longer permitted, and one just turned on is permitted only once the browser confirms the choice. While a page loads, the browser permits nothing until it has confirmed the stored decision, and the reader reads that decision. A decision whose confirmation keeps failing stays in the cookie, so the reader keeps reading it while the browser permits nothing. An `active` decision permits the purposes it grants whose dependencies it grants too.
 
 ## Global Privacy Control
 

@@ -10,8 +10,8 @@ import { createConsentCookieReader } from "../../server.js";
 
 // A server reads the decision the browser stored in its consent cookie, for
 // example to leave a tag manager out of the page until analytics is allowed.
-// It permits no more than the browser would, and whatever it cannot trust
-// permits nothing.
+// It never permits a purpose the stored decision does not grant, and whatever
+// it cannot trust permits nothing.
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
