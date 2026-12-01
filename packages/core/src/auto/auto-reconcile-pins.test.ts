@@ -223,12 +223,24 @@ describe("the auto factory and the caller's reconcile", () => {
   );
 
   it("passes a grant whose script cannot start once its enforcement has settled, and reports it", async () => {
-    const { client, decided, heard, log, start } = autoClient();
+    const { caller, client, decided, heard, log, start } = autoClient();
     await client.initialize();
     start.fails = true;
+    const held = deferred();
+    caller.held = held.promise;
 
-    const result = await decided(client.acceptAll());
+    const grant = decided(client.acceptAll());
+    await waitUntil(() => log.includes("reconcile transition-1: analytics"));
+    for (let turn = 0; turn < 5; turn += 1) await settle();
 
+    // The enforcement failed, and the decision still waits for the caller.
+    expect(log).toEqual([
+      "discover dormant",
+      "start failed",
+      "reconcile transition-1: analytics",
+    ]);
+    held.resolve();
+    const result = await grant;
     expect(log).toEqual([
       "discover dormant",
       "start failed",
