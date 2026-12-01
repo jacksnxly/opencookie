@@ -94,6 +94,9 @@ export interface VanillaBrowserRuntimeOptions {
    */
   readonly presentationTurn?: Promise<unknown> | undefined;
   readonly purposeResolver: VanillaPurposeDependencyResolver;
+  /** Storage each purpose's vendors write, deleted while it is not permitted. */
+  readonly purposeStores?:
+    VanillaOpenCookieMountOptions["purposeStores"] | undefined;
   /**
    * Reads the stored decision, to notice another tab changing it. Two reads of
    * an unchanged decision must give the same string.
@@ -415,6 +418,9 @@ export function createVanillaBrowserRuntime(
         ...(options.links === undefined ? {} : { links: options.links }),
         ...(nonce === undefined ? {} : { nonce }),
         ...(onError === undefined ? {} : { onError }),
+        ...(options.purposeStores === undefined
+          ? {}
+          : { purposeStores: options.purposeStores }),
       },
       options.purposeResolver,
       options.categoryDependencyResolver,

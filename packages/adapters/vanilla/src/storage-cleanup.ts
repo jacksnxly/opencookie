@@ -1,8 +1,15 @@
-/** One store an optional resource declares it writes. */
+/** One store an optional resource or a purpose declares it writes. */
 export interface DeclaredStore {
   readonly kind: "cookie" | "local" | "session";
+  /**
+   * The declared name without a trailing `*`. Each `*` left inside it matches
+   * any run of characters, including none.
+   */
   readonly name: string;
-  /** A trailing `*` in the declaration: every name that starts with `name`. */
+  /**
+   * A trailing `*` in the declaration: every name that starts with a match
+   * of `name`.
+   */
   readonly prefix: boolean;
   /**
    * The purpose whose tags write it, for a resource that serves several:
@@ -11,35 +18,108 @@ export interface DeclaredStore {
   readonly purposeId?: string;
 }
 
-const STORE_TOKEN = /^(?:([^=\s]+)=)?(cookie|local|session):([^*\s]+)(\*?)$/u;
+// An optional purpose and `=`, a kind, and a name whose first character is
+// not `*`, so no declaration can match every name.
+const STORE_TOKEN = /^(?:([^=\s]+)=)?(cookie|local|session):([^*\s]\S*)$/u;
+
+/** One `kind:name` token, after an optional `purpose=`, or undefined. */
+function parseStoreToken(token: string): DeclaredStore | undefined {
+  const match = STORE_TOKEN.exec(token);
+  if (match === null) return undefined;
+  const declared = match[3] as string;
+  const prefix = declared.endsWith("*");
+  return {
+    kind: match[2] as DeclaredStore["kind"],
+    name: prefix ? declared.slice(0, -1) : declared,
+    prefix,
+    ...(match[1] === undefined ? {} : { purposeId: match[1] }),
+  };
+}
 
 /**
  * Reads a `data-oc-stores` declaration: whitespace-separated `kind:name`
- * tokens, where a trailing `*` matches every name with that prefix and a
- * leading `purpose=` scopes the token to one purpose.
+ * tokens, where each `*` after the name's first character matches any run of
+ * characters and a leading `purpose=` scopes the token to one purpose.
  */
 export function parseDeclaredStores(value: string): readonly DeclaredStore[] {
   return value
     .split(/\s+/u)
     .filter((token) => token !== "")
     .map((token) => {
-      const match = STORE_TOKEN.exec(token);
-      if (match === null) {
+      const store = parseStoreToken(token);
+      if (store === undefined) {
         throw new TypeError(
-          `data-oc-stores cannot declare "${token}": use cookie:, local: or session: and a name, which may end in *, optionally after a purpose and =.`,
+          `data-oc-stores cannot declare "${token}": use cookie:, local: or session: and a name that does not start with *, optionally after a purpose and =.`,
         );
       }
-      return {
-        kind: match[2] as DeclaredStore["kind"],
-        name: match[3] as string,
-        prefix: match[4] === "*",
-        ...(match[1] === undefined ? {} : { purposeId: match[1] }),
-      };
+      return store;
     });
 }
 
-const matches = (store: DeclaredStore, name: string): boolean =>
-  store.prefix ? name.startsWith(store.name) : name === store.name;
+/**
+ * Reads a `purposeStores` option against the policy's purposes: each key is a
+ * purpose, and each of its tokens a `kind:name` as `data-oc-stores` takes it,
+ * without a `purpose=` prefix. Anything else is refused with a TypeError.
+ */
+export function parsePurposeStores(
+  purposeStores: Readonly<Record<string, readonly string[]>>,
+  purposeIds: readonly string[],
+): ReadonlyMap<string, readonly DeclaredStore[]> {
+  const parsed = new Map<string, readonly DeclaredStore[]>();
+  for (const [purposeId, tokens] of Object.entries(purposeStores)) {
+    if (!purposeIds.includes(purposeId)) {
+      throw new TypeError("purposeStores must name purposes of the policy.");
+    }
+    if (!Array.isArray(tokens) || tokens.length === 0) {
+      throw new TypeError(
+        "purposeStores must declare at least one store for each purpose it names.",
+      );
+    }
+    const stores = tokens.map((token: unknown) => {
+      const store =
+        typeof token === "string" ? parseStoreToken(token) : undefined;
+      if (store === undefined) {
+        throw new TypeError(
+          `purposeStores cannot declare "${String(token)}": use cookie:, local: or session: and a name that does not start with *.`,
+        );
+      }
+      if (store.purposeId !== undefined) {
+        throw new TypeError(
+          "purposeStores declares a store without a purpose= prefix; the key names the purpose.",
+        );
+      }
+      return store;
+    });
+    parsed.set(purposeId, stores);
+  }
+  return parsed;
+}
+
+// Each `*` matches any run of characters, including none, and the match is
+// against the whole name: it starts with the text before the first `*`, ends
+// with the text after the last, and holds the runs between them in order.
+// Taking each run at its first fit leaves the most room for the next ones.
+function matches(store: DeclaredStore, name: string): boolean {
+  const [first = "", ...runs] = store.name.split("*");
+  if (store.prefix) runs.push("");
+  const last = runs.pop();
+  if (last === undefined) return name === first;
+  if (
+    name.length < first.length + last.length ||
+    !name.startsWith(first) ||
+    !name.endsWith(last)
+  ) {
+    return false;
+  }
+  const end = name.length - last.length;
+  let position = first.length;
+  for (const run of runs) {
+    const index = name.indexOf(run, position);
+    if (index < 0 || index + run.length > end) return false;
+    position = index + run.length;
+  }
+  return true;
+}
 
 const cookieNames = (document: Document): readonly string[] =>
   document.cookie
@@ -108,27 +188,16 @@ function deleteStorage(
 }
 
 /**
- * Deletes the storage that `elements` of one resource declare with
- * `data-oc-stores`, or with `purposeIds`, only what is scoped to one of those
- * purposes. It deletes only what script can reach: not HttpOnly or
- * third-party cookies, and not data already sent. A declared cookie still
- * visible afterwards is reported by throwing.
+ * Deletes `stores`, which the resource or purpose named by `label` declares.
+ * It deletes only what script can reach: not HttpOnly or third-party
+ * cookies, and not data already sent. A declared cookie still visible
+ * afterwards is reported by throwing.
  */
-export function deleteDeclaredStorage(
+export function deleteStores(
   document: Document,
-  elements: readonly HTMLElement[],
-  resourceId: string,
-  purposeIds?: readonly string[],
+  stores: readonly DeclaredStore[],
+  label: string,
 ): void {
-  const stores = elements
-    .flatMap((element) =>
-      parseDeclaredStores(element.dataset["ocStores"] ?? ""),
-    )
-    .filter(
-      ({ purposeId }) =>
-        purposeIds === undefined ||
-        (purposeId !== undefined && purposeIds.includes(purposeId)),
-    );
   const ofKind = (kind: DeclaredStore["kind"]) =>
     stores.filter((store) => store.kind === kind);
   const cookies = ofKind("cookie");
@@ -145,7 +214,33 @@ export function deleteDeclaredStorage(
   const remaining = declaredCookies();
   if (remaining.length > 0) {
     throw new Error(
-      `Declared cookies for ${resourceId} could not be deleted: ${remaining.join(", ")}.`,
+      `Declared cookies for ${label} could not be deleted: ${remaining.join(", ")}.`,
     );
   }
+}
+
+/**
+ * Deletes the storage that `elements` of one resource declare with
+ * `data-oc-stores`, or with `purposeIds`, only what is scoped to one of those
+ * purposes, as {@link deleteStores} does.
+ */
+export function deleteDeclaredStorage(
+  document: Document,
+  elements: readonly HTMLElement[],
+  resourceId: string,
+  purposeIds?: readonly string[],
+): void {
+  deleteStores(
+    document,
+    elements
+      .flatMap((element) =>
+        parseDeclaredStores(element.dataset["ocStores"] ?? ""),
+      )
+      .filter(
+        ({ purposeId }) =>
+          purposeIds === undefined ||
+          (purposeId !== undefined && purposeIds.includes(purposeId)),
+      ),
+    resourceId,
+  );
 }

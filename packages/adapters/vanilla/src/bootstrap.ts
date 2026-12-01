@@ -60,6 +60,7 @@ import {
 } from "./product-composition.js";
 import { projectPolicyPresentation } from "./policy-presentation.js";
 import { requiredIdentifier, resolveDocument } from "./runtime-guards.js";
+import { parsePurposeStores } from "./storage-cleanup.js";
 
 export { DEFAULT_CONSENT_DURATION_MS } from "./product-composition.js";
 
@@ -369,6 +370,13 @@ export interface BootstrapOpenCookieOptions {
   readonly policyVersion?: string;
   readonly privacyRestrictions?: ProcessingRestrictionSet;
   /**
+   * The cookies and Web Storage entries each purpose's vendors write, as
+   * `data-oc-stores` tokens without a `purpose=` prefix, keyed by purpose:
+   * `{ analytics: ["cookie:ph_*_posthog"] }`. Whenever a purpose is not
+   * permitted, its stores are deleted before `opencookie:change` reports it.
+   */
+  readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
+  /**
    * Receives each consent receipt the runtime projects. OpenCookie does not
    * queue or send it; this function is where a site keeps that evidence.
    */
@@ -531,6 +539,10 @@ export function prepareVanillaBrowserRuntime(
       }
     }
   }
+  // A store declared under a purpose the policy lacks is refused here too.
+  if (options.purposeStores !== undefined) {
+    parsePurposeStores(options.purposeStores, [...knownPurposeIds]);
+  }
 
   // Another tab's decision is noticed by reading the store. The default store
   // is read through its storage, so the reads never permit a write.
@@ -569,6 +581,9 @@ export function prepareVanillaBrowserRuntime(
     },
     purposeResolver: (policy, purposeId) =>
       resolvePurposeDependencies(policy, { [purposeId]: "granted" }),
+    get purposeStores() {
+      return options.purposeStores;
+    },
     readStoredDecision,
     sectionResolver: projectPolicyPresentation,
     textResolver: resolvePolicyText,

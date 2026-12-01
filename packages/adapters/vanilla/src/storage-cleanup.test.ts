@@ -123,7 +123,6 @@ describe("parseDeclaredStores", () => {
   it.each([
     "cookie:*",
     "cookie:",
-    "cookie:a*b",
     "cookie:*a",
     "idb:x",
     "_trk",
