@@ -17,6 +17,7 @@ import { OpenCookiePortContext } from '@opencookie-dev/core';
 import { PolicyDefinition } from '@opencookie-dev/core';
 import { PolicySnapshot } from '@opencookie-dev/core';
 import { ProcessingRestrictionSet } from '@opencookie-dev/core';
+import { RegionProfileOptions } from '@opencookie-dev/core';
 import { StorageLike } from '@opencookie-dev/core';
 
 // @public (undocumented)
@@ -95,6 +96,7 @@ export interface BootstrapOpenCookieOptions {
     readonly privacyRestrictions?: ProcessingRestrictionSet;
     readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
     readonly receipt?: (receipt: ConsentReceipt, context?: OpenCookiePortContext) => Promise<void>;
+    readonly regionProfile?: RegionProfileOptions;
     // (undocumented)
     readonly storage?: StorageLike;
     // (undocumented)
