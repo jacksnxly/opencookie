@@ -60,7 +60,8 @@ export interface ConsentCookieReadOptions {
 
 /**
  * The stored decision as a server may act on it. Only an `active` decision
- * permits a purpose; every other status permits nothing.
+ * permits a purpose; every other status permits nothing. A new choice the
+ * browser is still storing only removes purposes: it never adds one.
  *
  * @public
  */
@@ -291,9 +292,12 @@ export function createConsentCookieReader(
     }
     if (stored.status !== "stored") return invalid("invalid-record");
 
-    // A grant counts only after it is read back: a pending grant is never
-    // read, and with a confirmed record it is ignored.
-    const record = stored.state.record;
+    // A grant counts only after it is read back, so a pending grant never adds
+    // a purpose. Alone, it permits nothing. Next to the confirmed record, a new
+    // choice the browser is still storing keeps only the record's purposes it
+    // grants too: the tab can close before the choice is confirmed. A restore
+    // marker carries no new choice, so the record is read as it is.
+    const { pendingGrant, record } = stored.state;
     if (record === undefined) return permitsNothing("pending");
     if (
       record.policyVersion !== policySnapshot.policyVersion ||
@@ -343,11 +347,18 @@ export function createConsentCookieReader(
     ) {
       return invalid("invalid-record");
     }
+    const choice =
+      pendingGrant?.kind === "decision" ? pendingGrant.candidate : undefined;
     return Object.freeze({
       decidedAt: record.decidedAt,
       expiresAt: record.expiresAt,
       method: record.method,
-      permittedPurposeIds: Object.freeze([...runtime.permittedPurposeIds]),
+      permittedPurposeIds: Object.freeze(
+        runtime.permittedPurposeIds.filter(
+          (purposeId) =>
+            choice === undefined || choice.decisions[purposeId] === "granted",
+        ),
+      ),
       policyVersion: record.policyVersion,
       prompt:
         runtime.policyReconciliation?.prompt ??
