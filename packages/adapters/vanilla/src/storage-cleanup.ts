@@ -39,7 +39,9 @@ function parseStoreToken(token: string): DeclaredStore | undefined {
 /**
  * Reads a `data-oc-stores` declaration: whitespace-separated `kind:name`
  * tokens, where each `*` after the name's first character matches any run of
- * characters and a leading `purpose=` scopes the token to one purpose.
+ * characters and a leading `purpose=` scopes the token to one purpose. A
+ * token that could match OpenCookie's own stored decision is refused, as a
+ * malformed one is.
  */
 export function parseDeclaredStores(value: string): readonly DeclaredStore[] {
   return value
@@ -52,24 +54,55 @@ export function parseDeclaredStores(value: string): readonly DeclaredStore[] {
           `data-oc-stores cannot declare "${token}": use cookie:, local: or session: and a name that does not start with *, optionally after a purpose and =.`,
         );
       }
+      if (couldMatchDecision(store, undefined)) {
+        throw decisionRefusal("data-oc-stores", token);
+      }
       return store;
     });
 }
 
-// OpenCookie keeps its decision under a name that starts with `opencookie`,
-// or under the key a bootstrap's `storageKey` names. Deleting it would erase
-// a refusal and ask the visitor again. A name could match it when it starts
-// with `opencookie`, when the text before its first `*` could start such a
-// name, or when it matches `decisionKey`, whatever its kind.
+// A cookie name can start with one prefix a browser enforces, `__Host-` or
+// `__Secure-`.
+const COOKIE_PREFIX = /^__(?:Host|Secure)-/u;
+
+/** `name` without one leading `__Host-` or `__Secure-`. */
+function withoutCookiePrefix(name: string): string {
+  return name.replace(COOKIE_PREFIX, "");
+}
+
+// OpenCookie keeps its decision under names of its own: `opencookie.consent`
+// in Web Storage by default, the drop-in's cookie `opencookie-consent`, and
+// a secure cookie such as `__Host-opencookie-consent`. Any name that starts
+// with `opencookie`, itself or after one leading `__Host-` or `__Secure-`,
+// is taken as one of them.
+function isOwnName(name: string): boolean {
+  return withoutCookiePrefix(name).startsWith("opencookie");
+}
+
+function decisionRefusal(option: string, token: unknown): TypeError {
+  return new TypeError(
+    `${option} cannot declare "${String(token)}": it could match OpenCookie's own stored decision.`,
+  );
+}
+
+// Deleting the stored decision would erase a refusal and ask the visitor
+// again. A declaration could match it when its name is one of OpenCookie's
+// own, when the text before its first `*`, itself or after one leading
+// `__Host-` or `__Secure-`, could start `opencookie`, or when it matches
+// `decisionKey`, the key a bootstrap's `storageKey` names, whatever its kind.
+// A broad pattern such as `_*` is not refused: no cleanup deletes
+// OpenCookie's own names.
 function couldMatchDecision(
   store: DeclaredStore,
   decisionKey: string | undefined,
 ): boolean {
   const [first = ""] = store.name.split("*");
   return (
-    first.startsWith("opencookie") ||
+    isOwnName(first) ||
     ((store.prefix || first !== store.name) &&
-      "opencookie".startsWith(first)) ||
+      [first, withoutCookiePrefix(first)].some((head) =>
+        "opencookie".startsWith(head),
+      )) ||
     (decisionKey !== undefined && matches(store, decisionKey))
   );
 }
@@ -120,9 +153,7 @@ export function parsePurposeStores(
         );
       }
       if (couldMatchDecision(store, decisionKey)) {
-        throw new TypeError(
-          `purposeStores cannot declare "${String(token)}": it could match OpenCookie's own stored decision.`,
-        );
+        throw decisionRefusal("purposeStores", token);
       }
       return store;
     });
@@ -230,10 +261,11 @@ function deleteStorage(
 
 /**
  * Deletes `stores`, which the resource or purpose named by `label` declares,
- * except a cookie name or Web Storage key that `keep` holds. It deletes only
- * what script can reach: not HttpOnly or third-party cookies, and not data
- * already sent. A declared cookie still visible afterwards, other than one
- * `keep` holds, is reported by throwing.
+ * except OpenCookie's own names, where it keeps its decision, and a cookie
+ * name or Web Storage key that `keep` holds: whatever pattern matches those,
+ * they are kept. It deletes only what script can reach: not HttpOnly or
+ * third-party cookies, and not data already sent. A declared cookie still
+ * visible afterwards, other than one it keeps, is reported by throwing.
  */
 export function deleteStores(
   document: Document,
@@ -241,6 +273,7 @@ export function deleteStores(
   label: string,
   keep: (name: string) => boolean = () => false,
 ): void {
+  const kept = (name: string): boolean => isOwnName(name) || keep(name);
   const ofKind = (kind: DeclaredStore["kind"]) =>
     stores.filter((store) => store.kind === kind);
   const cookies = ofKind("cookie");
@@ -249,12 +282,12 @@ export function deleteStores(
       ? []
       : cookieNames(document).filter(
           (name) =>
-            !keep(name) && cookies.some((store) => matches(store, name)),
+            !kept(name) && cookies.some((store) => matches(store, name)),
         );
   for (const name of declaredCookies()) deleteCookie(document, name);
   const view = document.defaultView;
-  deleteStorage(() => view?.localStorage, ofKind("local"), keep);
-  deleteStorage(() => view?.sessionStorage, ofKind("session"), keep);
+  deleteStorage(() => view?.localStorage, ofKind("local"), kept);
+  deleteStorage(() => view?.sessionStorage, ofKind("session"), kept);
   const remaining = declaredCookies();
   if (remaining.length > 0) {
     throw new Error(
@@ -266,13 +299,14 @@ export function deleteStores(
 /**
  * Deletes the storage that `elements` of one resource declare with
  * `data-oc-stores`, or with `purposeIds`, only what is scoped to one of those
- * purposes, as {@link deleteStores} does.
+ * purposes, as {@link deleteStores} does, keeping what `keep` holds.
  */
 export function deleteDeclaredStorage(
   document: Document,
   elements: readonly HTMLElement[],
   resourceId: string,
   purposeIds?: readonly string[],
+  keep?: (name: string) => boolean,
 ): void {
   deleteStores(
     document,
@@ -286,5 +320,6 @@ export function deleteDeclaredStorage(
           (purposeId !== undefined && purposeIds.includes(purposeId)),
       ),
     resourceId,
+    keep,
   );
 }
