@@ -452,7 +452,7 @@ export function createOpenCookieBrowserBinding(
           beforeResourceReconciliation: () => precedingRuntimeCleanup,
           prepareProduct:
             () =>
-            ({ controllers, runWhileActive }) => {
+            ({ controllers, reconciled, runWhileActive }) => {
               const accessReconciler = createAccessEnforcementReconciler({
                 resources: controllers,
               });
@@ -493,8 +493,12 @@ export function createOpenCookieBrowserBinding(
                     );
                   }
                 });
-              mount.reconcile = (effect) =>
-                enforce(effect.runtime.effectiveAccess);
+              // The host hears each effect before it is enforced, so a failed
+              // enforcement still ends what the host keeps announced.
+              mount.reconcile = (effect) => {
+                reconciled(effect);
+                return enforce(effect.runtime.effectiveAccess);
+              };
               mount.enforceAccess = enforce;
               return composeVanillaProduct({
                 client,

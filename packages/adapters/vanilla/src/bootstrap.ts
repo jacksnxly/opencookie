@@ -705,7 +705,7 @@ export function prepareVanillaBrowserRuntime(
           storage,
         });
 
-      return ({ controllers, runWhileActive }) => {
+      return ({ controllers, reconciled, runWhileActive }) => {
         const accessReconciler = createAccessEnforcementReconciler({
           resources: controllers,
         });
@@ -773,7 +773,12 @@ export function prepareVanillaBrowserRuntime(
               ? [policySnapshot]
               : configuredPolicyHistory,
           policySnapshot,
-          reconcile: (effect) => enforce(effect.runtime.effectiveAccess),
+          // The host hears each effect before it is enforced, so a failed
+          // enforcement still ends what the host keeps announced.
+          reconcile: (effect) => {
+            reconciled(effect);
+            return enforce(effect.runtime.effectiveAccess);
+          },
           ...(privacyRestrictions === undefined ? {} : { privacyRestrictions }),
           ...(options.receipt === undefined
             ? {}

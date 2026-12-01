@@ -54,6 +54,12 @@ export type VanillaResourceController = ReturnType<
 /** Destruction-aware operations made available to product composition. @internal */
 export interface VanillaBrowserProductContext {
   readonly controllers: Readonly<Record<string, VanillaResourceController>>;
+  /**
+   * Hands the mounted host one reconcile effect of the client. A product that
+   * creates the client passes every effect, before it enforces the effect
+   * where it orders the two.
+   */
+  readonly reconciled: (effect: { readonly transitionId: string }) => void;
   readonly runWhileActive: (operation: () => Promise<void>) => Promise<void>;
 }
 
@@ -418,8 +424,19 @@ export function createVanillaBrowserRuntime(
       .catch(() => undefined);
     return activeOperation;
   };
+  // The mounted host hears the client's reconcile effects. A failure there is
+  // reported and never stops the enforcement that follows.
+  let hearReconcile:
+    ((effect: { readonly transitionId: string }) => void) | undefined;
   const [client, reconcileCurrent, refreshLifecycle] = finishProduct({
     controllers,
+    reconciled: (effect) => {
+      try {
+        hearReconcile?.(effect);
+      } catch (error) {
+        reportError(error);
+      }
+    },
     runWhileActive,
   });
   const { presentationTurn } = options;
@@ -501,6 +518,9 @@ export function createVanillaBrowserRuntime(
       },
       options.textResolver,
       options.ownEntryPoint,
+      (listener) => {
+        hearReconcile = listener;
+      },
     );
     return mounted;
   };
