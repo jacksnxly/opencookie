@@ -17,12 +17,16 @@ Create the reader once, when the server starts, then call `read` with each reque
 <RunnableSample id="server-side-consent" title="server-consent.ts" />
 
 - A Fetch API `Request` gives the header as `request.headers.get("cookie")`, which is `null` when the request carries no cookie.
-- A `node:http` request gives it as `request.headers.cookie`. Node.js joins repeated Cookie headers into one value with `;`, and the reader finds the decision in it as the browser does.
+- A `node:http` request gives it as `request.headers.cookie`. Node.js joins repeated Cookie headers into one value with `;`, and the reader looks for the decision in the whole value. Like the Fetch header, it carries every cookie the request sends, HttpOnly ones included, which the browser's script cannot read, so the reader can find a decision the browser runtime never sees; see [Who can write the cookie](#who-can-write-the-cookie).
 - `now` is the server's time in epoch milliseconds, usually `Date.now()`. `read` throws a `TypeError` when it is not a safe integer, or when it is below `1000000000000` (September 2001) and so not epoch milliseconds. The reader reads a decision dated ahead of `now` as made now, so a time in seconds, zero or a negative number would read an expired decision as active. Nothing else makes `read` throw: every problem with the cookie returns a result that permits nothing.
 
 Every result carries `status`, `permittedPurposeIds` and `prompt`. Decide each optional step from `permittedPurposeIds`, not from `status` alone: a decision made with Reject all is `active` and permits nothing. `prompt` says whether the browser asks the visitor again, for a server that renders the consent surface itself. A decided result also carries the record's `decidedAt`, `expiresAt`, `method` and `policyVersion`. Results and their lists are frozen.
 
 A decision dated ahead of the server's clock, because the visitor's clock runs fast, is read as made now, as the browser reads it.
+
+## Keep the response private
+
+A response that depends on the decision is meant for one visitor. It must carry `Cache-Control: private`, or `no-store`, so a shared cache or CDN never serves one visitor's page to another: a shared cache must not store a `private` response, and no cache may store a `no-store` one.
 
 ## Store the decision where the server can read it
 
@@ -33,6 +37,16 @@ The cookie is named `opencookie-consent` unless the browser names another, with 
 The cookie is written for the path `/` with `SameSite=Lax`, and only for the page's own host unless you [share it across subdomains](/recipes/subdomain-scope/). A request to another host does not carry it, nor does a request another site starts in the background, and the reader then reads a first visit.
 
 Its value is the URI-encoded JSON of an envelope that holds the confirmed `record`, any `pendingGrant` and a `schemaVersion`. The format belongs to OpenCookie and changes with `schemaVersion`, so read it with the reader instead of parsing it yourself.
+
+## Who can write the cookie
+
+Any response the browser accepts for the site's host or a parent domain can set a cookie under the key: another subdomain of the same parent domain, for example, or a plain-HTTP response on a site without HSTS. A cookie set that way with `HttpOnly` is invisible to the browser runtime, which shows the banner while the server reads that cookie.
+
+For a host-only decision, name the cookie with the `__Host-` prefix, for example `__Host-opencookie-consent`, create the store with `secure: true`, and give the reader the same `key`. Browsers then accept that cookie only from a secure response of the page's own host, with `Path=/` and no Domain. The store writes such a cookie: `Path=/` always, no Domain unless the decision is shared, and `Secure` with `secure: true`.
+
+A shared decision cannot use `__Host-`, which forbids a Domain, so every host under the shared domain can write it. `__Secure-` with `secure: true` still keeps plain-HTTP responses from writing it.
+
+The store and the reader accept these names but do not check the prefix rules. Without `secure: true`, or with a Domain on a `__Host-` cookie, the browser refuses the cookie, the store cannot read it back, and the choice is not saved. The drop-in has no such option: it adds `Secure` whenever the page is served over HTTPS.
 
 ## Give both sides the same policy
 
@@ -60,7 +74,7 @@ The drop-in builds its one-purpose policy from its `data-oc-*` attributes, and `
 | `expired` | The decision is past its `expiresAt`. |
 | `withdrawn` | The visitor withdrew consent. |
 
-While the browser is still storing a new choice, the reader permits only the purposes that both the stored decision and the new choice grant, so a purpose the visitor just turned off is no longer permitted, and one just turned on is permitted only once the browser confirms the choice. An `active` decision permits exactly the purposes it grants.
+While the browser is still storing a new choice, the reader permits what the browser keeps if saving that choice fails: the purposes that both the stored decision and the new choice grant, and of those only the ones whose dependencies are kept too. A purpose the visitor just turned off is no longer permitted, and one just turned on is permitted only once the browser confirms the choice. An `active` decision permits the purposes it grants whose dependencies it grants too.
 
 ## Global Privacy Control
 
@@ -72,4 +86,4 @@ The cookie lives in the visitor's browser, where the visitor or any script on th
 
 ## Primary references
 
-Accessed 2026-12-01: the [W3C GPC Working Draft](https://www.w3.org/TR/gpc/) of 24 September 2026 defines the `Sec-GPC` header and its one value, `1`, and its §3.3 tells a server to treat a request that repeats the header as one `Sec-GPC: 1` when any copy is exactly `1`; [RFC 6265](https://www.rfc-editor.org/rfc/rfc6265#section-5.4) says a user agent sends at most one Cookie header and that servers should not rely on the order of cookies in it; the [Node.js HTTP documentation](https://nodejs.org/docs/latest-v24.x/api/http.html#messageheaders) describes how repeated request headers are joined; and [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Headers/get) describes `Headers.get()`.
+Accessed 2026-12-01: the [W3C GPC Working Draft](https://www.w3.org/TR/gpc/) of 24 September 2026 defines the `Sec-GPC` header and its one value, `1`, and its §3.3 tells a server to treat a request that repeats the header as one `Sec-GPC: 1` when any copy is exactly `1`; [RFC 6265](https://www.rfc-editor.org/rfc/rfc6265#section-5.4) says a user agent sends at most one Cookie header and that servers should not rely on the order of cookies in it; the [Node.js HTTP documentation](https://nodejs.org/docs/latest-v24.x/api/http.html#messageheaders) describes how repeated request headers are joined; [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Headers/get) describes `Headers.get()`, and its [Set-Cookie reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie) describes `HttpOnly`, which keeps a cookie out of `document.cookie`, and says an `http:` page cannot set a `Secure` cookie; [revision 22 of the RFC 6265bis draft](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-4.1.3), not yet an RFC, defines the `__Secure-` and `__Host-` prefixes; and [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.5) says no cache may store a `no-store` response and a shared cache must not store a `private` one.

@@ -52,7 +52,7 @@ The decision is persisted under a single key. Web Storage is the default; the co
 | Web Storage | `opencookie.consent` | `storageKey`, or `data-oc-storage-key` on the CDN tag |
 | Cookie | `opencookie-consent` | `data-oc-storage-key` with `data-oc-storage="cookie"` |
 
-With the cookie transport, a server can read the decision from each request with the browser's rules; see [Read the decision on the server](/recipes/server-side-consent/).
+A site that bundles its own integration and stores the decision in a cookie can read it on the server from each request with the browser's rules; see [Read the decision on the server](/recipes/server-side-consent/). A drop-in page cannot yet, since it has no policy file to give the server.
 
 The `oc_consent` and `site_consent` values shown in the CDN and subdomain recipes are custom overrides chosen to illustrate the attribute. They are not the defaults.
 
