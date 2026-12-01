@@ -35,6 +35,9 @@ export function createRequestConsent(
     // The purposes an exact `Sec-GPC: 1` restricts, as in the browser.
     globalPrivacyControl: { purposeIds: ["advertising"] },
     installedPolicy,
+    // The name the browser's cookie store writes, with `secure: true`: the
+    // `__Host-` prefix keeps other hosts from setting it.
+    key: "__Host-opencookie-consent",
   });
 
   return {
@@ -155,7 +158,7 @@ export async function run(): Promise<void> {
     store: createCookieDecisionStore({
       hostname: "shop.example.com",
       jar,
-      key: "opencookie-consent",
+      key: "__Host-opencookie-consent",
       schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
       secure: true,
     }),
