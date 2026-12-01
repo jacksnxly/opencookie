@@ -436,6 +436,9 @@ export function createOpenCookieBrowserBinding(
           ...(mountOptions.purposeStores === undefined
             ? {}
             : { purposeStores: mountOptions.purposeStores }),
+          // The client's store keeps its decision under keys of its own,
+          // which a declared pattern can match; they are never deleted.
+          keepStorageName: (name) => decisionKeys.has(name),
           ...(ownEntryPoint === undefined ? {} : { ownEntryPoint }),
           beforeResourceReconciliation: () => precedingRuntimeCleanup,
           prepareProduct:

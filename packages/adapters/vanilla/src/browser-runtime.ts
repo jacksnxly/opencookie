@@ -85,6 +85,11 @@ export interface VanillaBrowserRuntimeOptions {
     readonly VanillaDeclarativeResource[] | undefined;
   readonly document: Document;
   readonly categoryResolver: VanillaCategorySelectionResolver;
+  /**
+   * A cookie name or Web Storage key the `purposeStores` pass never deletes,
+   * such as a key the client's own store keeps its decision under.
+   */
+  readonly keepStorageName?: ((name: string) => boolean) | undefined;
   readonly knownPurposeIds: ReadonlySet<string>;
   readonly nonce?: string | undefined;
   readonly onError?: ((error: unknown) => void) | undefined;
@@ -421,6 +426,9 @@ export function createVanillaBrowserRuntime(
         ...(options.purposeStores === undefined
           ? {}
           : { purposeStores: options.purposeStores }),
+        ...(options.keepStorageName === undefined
+          ? {}
+          : { keepStorageName: options.keepStorageName }),
       },
       options.purposeResolver,
       options.categoryDependencyResolver,
