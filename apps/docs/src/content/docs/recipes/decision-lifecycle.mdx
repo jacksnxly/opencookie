@@ -68,6 +68,8 @@ A bridge starts or stops a vendor that OpenCookie does not load itself:
 - **Apply the state on every event.** Treat the first event like any other, not only changes.
 - **What it cannot do.** Stopping a vendor with its own opt-out cannot recall what it already sent.
 
+To delete the cookies and Web Storage entries the bridged vendor writes whenever its purpose is not permitted, declare them with `purposeStores`, as [storage a vendor started from code writes](/recipes/pre-consent-blocking/#storage-a-vendor-started-from-code-writes) shows.
+
 A changed `policyVersion` or decision-surface digest is reconciled against verified policy history. With matching history, only affected grants and new purposes become unresolved while unaffected decisions carry forward. Without matching history, the runtime fails closed and keeps optional resources blocked. Use [policy versioning](/recipes/policy-versioning/) to configure the history contract.
 
 <Aside type="note" title="Withdrawal preserves evidence">
