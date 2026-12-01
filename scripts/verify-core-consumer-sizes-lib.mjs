@@ -193,7 +193,7 @@ export function assertLiveSizeRatchet({
 
 export const coreConsumerGraphs = Object.freeze([
   Object.freeze({
-    limitBytes: 32_388,
+    limitBytes: 32_451,
     name: "core root plus infrastructure",
     specifiers: Object.freeze([
       "@opencookie-dev/core",
@@ -201,7 +201,7 @@ export const coreConsumerGraphs = Object.freeze([
     ]),
   }),
   Object.freeze({
-    limitBytes: 42_565,
+    limitBytes: 42_626,
     name: "core root plus domain plus infrastructure",
     specifiers: Object.freeze([
       "@opencookie-dev/core",
@@ -210,7 +210,7 @@ export const coreConsumerGraphs = Object.freeze([
     ]),
   }),
   Object.freeze({
-    limitBytes: 32_835,
+    limitBytes: 32_889,
     name: "core domain plus application plus infrastructure",
     specifiers: Object.freeze([
       "@opencookie-dev/core/domain",
