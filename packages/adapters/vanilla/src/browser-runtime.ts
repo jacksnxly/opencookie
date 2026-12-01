@@ -13,7 +13,10 @@ import {
 } from "./mount.js";
 import { createBlockedScriptController } from "./script-blocking.js";
 import { enforcementResult, requiredIdentifier } from "./runtime-guards.js";
-import { deleteDeclaredStorage } from "./storage-cleanup.js";
+import {
+  deleteDeclaredStorage,
+  type VanillaControllerKeep,
+} from "./storage-cleanup.js";
 
 /** Selector shared with strict static browser bindings. @internal */
 export const VANILLA_DECLARATIVE_RESOURCE_SELECTOR =
@@ -86,8 +89,9 @@ export interface VanillaBrowserRuntimeOptions {
   readonly document: Document;
   readonly categoryResolver: VanillaCategorySelectionResolver;
   /**
-   * A cookie name or Web Storage key the `purposeStores` pass never deletes,
-   * such as a key the client's own store keeps its decision under.
+   * A cookie name or Web Storage key that no cleanup deletes, neither the
+   * `purposeStores` pass nor a resource's `data-oc-stores`, such as a key the
+   * client's own store keeps its decision under.
    */
   readonly keepStorageName?: ((name: string) => boolean) | undefined;
   readonly knownPurposeIds: ReadonlySet<string>;
@@ -333,6 +337,10 @@ export function createVanillaBrowserRuntime(
   const resourceLifecycle = new AbortControllerConstructor();
   // Scripts this page ran. Stopping one cannot unload what it already did.
   const startedScripts = new Set<string>();
+  // Every element's cleanup keeps what this runtime keeps.
+  const keepOption: VanillaControllerKeep = {
+    keepStorageName: options.keepStorageName,
+  };
   const controllers = Object.fromEntries(
     declarativeResources.map((resource) => {
       const categoryOption =
@@ -345,12 +353,14 @@ export function createVanillaBrowserRuntime(
           [
             createBlockedScriptController({
               ...categoryOption,
+              ...keepOption,
               document,
               ...(nonce === undefined ? {} : { nonce }),
               resourceId: resource.resourceId,
             }),
             createBlockedIframeController({
               ...categoryOption,
+              ...keepOption,
               document,
               resourceId: resource.resourceId,
               signal: resourceLifecycle.signal,
@@ -463,6 +473,7 @@ export function createVanillaBrowserRuntime(
                 ),
                 resourceId,
                 revokedPurposeIds,
+                options.keepStorageName,
               );
             } catch (error) {
               reportError(error);

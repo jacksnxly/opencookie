@@ -297,6 +297,16 @@ export function deleteStores(
 }
 
 /**
+ * What the browser runtime adds to the options of each script and iframe
+ * controller it creates: a cookie name or Web Storage key their cleanup
+ * keeps, such as a key the client's own store keeps its decision under. The
+ * public option types leave it out. @internal
+ */
+export interface VanillaControllerKeep {
+  readonly keepStorageName?: ((name: string) => boolean) | undefined;
+}
+
+/**
  * Deletes the storage that `elements` of one resource declare with
  * `data-oc-stores`, or with `purposeIds`, only what is scoped to one of those
  * purposes, as {@link deleteStores} does, keeping what `keep` holds.
