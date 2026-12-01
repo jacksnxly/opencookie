@@ -6,6 +6,7 @@ import {
   definePolicy,
   defineResourcePolicy,
   type ConsentRuntimeTransitionEffect,
+  type OpenCookie,
 } from "@opencookie-dev/core";
 import { Window } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -126,8 +127,14 @@ async function openPage(
   };
 }
 
-/** A site whose static resource policy declares the tag manager and video. */
-function bindingSite() {
+/** A signal port, such as Consent Mode's. */
+type Broadcast = (effect: ConsentRuntimeTransitionEffect) => Promise<void>;
+
+/**
+ * A site whose static resource policy declares the tag manager and video,
+ * and whose client signals each decision through `broadcast` when given.
+ */
+function bindingSite(broadcast?: Broadcast) {
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
     operations: [{ id: "measure" }],
@@ -167,6 +174,7 @@ function bindingSite() {
   return createOpenCookieBrowserBinding({
     createClient: (ports) =>
       createOpenCookie({
+        ...(broadcast === undefined ? {} : { broadcast }),
         consentDurationMs: 86_400_000,
         idGenerator: ports.idGenerator,
         now: ports.now,
@@ -315,15 +323,51 @@ describe("a script controller's waiting start", () => {
   });
 });
 
-describe("a trigger during a withdrawal", () => {
+interface Started {
+  readonly client: OpenCookie;
+  readonly destroy: () => void;
+  readonly ready: Promise<void>;
+}
+
+/** One way a site starts OpenCookie on a page, with its signal port. */
+type Entry = (
+  page: Awaited<ReturnType<typeof openPage>>,
+  broadcast: Broadcast,
+  errors: unknown[],
+) => Started;
+
+const viaBootstrap: Entry = (page, broadcast, errors) =>
+  bootstrapOpenCookie({
+    broadcast,
+    document: page.document,
+    now: () => NOW,
+    onError: (error) => errors.push(error),
+  });
+
+const viaBinding: Entry = (page, broadcast, errors) => {
+  const site = bindingSite(broadcast);
+  const mounted = site.mount({
+    document: page.document,
+    onError: (error) => errors.push(error),
+  });
+  return {
+    client: site.client,
+    destroy: () => {
+      mounted.destroy();
+    },
+    ready: mounted.ready,
+  };
+};
+
+describe.each([
+  ["bootstrapOpenCookie", viaBootstrap],
+  ["createOpenCookieBrowserBinding", viaBinding],
+] as const)("a trigger during a withdrawal through %s", (_route, entry) => {
   it("does not start a waiting script once the withdrawal is decided, though its stop has not run yet, and reloads nothing", async () => {
     // An earlier visit on which the visitor accepted everything.
     const earlier = await openPage(tagManager("load"));
     earlier.finishLoading();
-    const first = bootstrapOpenCookie({
-      document: earlier.document,
-      now: () => NOW,
-    });
+    const first = entry(earlier, () => Promise.resolve(), []);
     cleanups.push(() => {
       first.destroy();
     });
@@ -352,9 +396,10 @@ describe("a trigger during a withdrawal", () => {
       held = resolve;
     });
     const errors: unknown[] = [];
-    const started = bootstrapOpenCookie({
-      // The withdrawal's signal is slow, so its reconcile waits behind it.
-      broadcast: async (effect: ConsentRuntimeTransitionEffect) => {
+    // The withdrawal's signal is slow, so its reconcile waits behind it.
+    const started = entry(
+      page,
+      async (effect) => {
         if (!holdNext || effect.runtime.permittedPurposeIds.length > 0) return;
         holdNext = false;
         held();
@@ -362,10 +407,8 @@ describe("a trigger during a withdrawal", () => {
           release = resolve;
         });
       },
-      document: page.document,
-      now: () => NOW,
-      onError: (error) => errors.push(error),
-    });
+      errors,
+    );
     cleanups.push(() => {
       started.destroy();
     });
