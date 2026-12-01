@@ -19,7 +19,7 @@ stack) and `tests/e2e` (Playwright contracts).
 | `pnpm install` | once, with Node.js 24.19.0 and pnpm 11.22.0 |
 | `pnpm verify:fast` | after every change: types, lint, format, codegen, build, unit tests |
 | `pnpm typecheck` | after editing tests; Vitest does not type-check |
-| `pnpm test -- <path>` | one unit test file |
+| `pnpm test <path>` | one unit test file; builds the packages it imports first. `pnpm verify:fast` before a push; CI runs `pnpm verify` |
 | `pnpm e2e --tier=change --project=plain-cdn-chromium-desktop` | one browser project |
 | `pnpm api:update` | after changing an exported type; commit the report diff |
 | `pnpm changeset` | for any change a package user would notice |

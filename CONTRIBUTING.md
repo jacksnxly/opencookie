@@ -21,8 +21,13 @@ version pinned in `package.json`.
 git clone https://github.com/jacksnxly/opencookie.git
 cd opencookie
 pnpm install
-pnpm verify:fast
+pnpm test
 ```
+
+`pnpm test` runs the unit tests. It first builds the workspace packages the
+selected tests import, only when their build is missing or older than their
+source, so a fresh clone needs no manual build step. Local runs use half of
+your CPU cores. `pnpm test path/to/file.test.ts` runs one file.
 
 `pnpm verify:fast` runs types, lint, formatting, code generation, a package
 build and the unit tests in a few minutes. Run it before every push.
@@ -46,8 +51,11 @@ build and the unit tests in a few minutes. Run it before every push.
    fails for the reason the change fixes. Unit tests use Vitest; browser
    behaviour is proved in `tests/e2e`.
 2. **Make it pass** with the smallest change that does.
-3. **Run the checks.** `pnpm verify:fast` locally. Vitest does not type-check,
-   so run `pnpm typecheck` too after editing a test.
+3. **Run the checks.** `pnpm test <file>` while you work, then
+   `pnpm verify:fast` before you push. Vitest does not type-check, so run
+   `pnpm typecheck` too after editing a test. CI runs the heavier `pnpm verify`
+   (coverage, mutation testing, the browser matrix, size budgets and packed
+   installs), so you do not need to run it yourself.
 4. **Add a changeset** for anything a user of a published package would notice:
    `pnpm changeset`. Pick the packages and the semver level, and describe the
    change from the user's side.
