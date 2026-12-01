@@ -21,11 +21,13 @@ import {
 
 // While a changed choice is pending, a purpose that nothing permits any more
 // loses what its vendor wrote before `opencookie:change` reports it revoked:
-// the client corrected the choice because storing it failed, the choice
-// drops a purpose this one requires, or the browser lost the write, which a
-// mount whose client the site created notices without hearing a correction.
-// A purpose the stored choice keeps loses nothing, also on such a mount,
-// which announces the kept purpose revoked while the choice is stored.
+// the choice drops a purpose this one requires, or the browser lost the
+// write, which a mount whose client the site created notices without hearing
+// a correction. A purpose the stored choice keeps loses nothing: not on such
+// a mount, which announces the kept purpose revoked while the choice is
+// stored, and not when the client corrects the choice because confirming it
+// failed, which announces the purpose revoked while the stored choice still
+// grants it and the next page load resumes it.
 
 const NOW = 1_700_000_000_000;
 
@@ -158,46 +160,6 @@ function ownClient(storage: WebStorage): OpenCookie {
 }
 
 describe("a purpose that nothing permits while a changed choice is pending", () => {
-  it("loses its storage before the correction announces it revoked", async () => {
-    const { document, listen, localStorage, seen, window } = page();
-    const writes = failingActivation(localStorage);
-    const started = bootstrapOpenCookie({
-      document,
-      policyDefinition: TWO_PURPOSES,
-      purposeStores: { analytics: ["local:an_*"] },
-      storage: writes.storage,
-    });
-    await started.ready;
-    await started.client.savePreferences(["analytics"]);
-    await settle();
-    expect(started.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
-      "analytics",
-    ]);
-    localStorage.setItem(ANALYTICS_KEY, "visitor-1");
-    writes.arm();
-    listen(started.client, ANALYTICS_KEY);
-
-    const result = await started.client.acceptAll();
-    await settle();
-
-    expect(seen).toEqual([
-      {
-        detail: { permitted: [], restored: false, revoked: ["analytics"] },
-        pending: true,
-        vendorKey: null,
-      },
-    ]);
-    expect(outcomeOf(result)).toEqual({
-      codes: ["grant-activation-unconfirmed"],
-      outcome: "pending",
-    });
-    expect(started.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
-      [],
-    );
-    started.destroy();
-    window.close();
-  });
-
   it("loses its storage before a choice that drops a purpose it requires announces it revoked", async () => {
     const { document, listen, localStorage, seen, window } = page();
     const started = bootstrapOpenCookie({
@@ -317,6 +279,78 @@ describe("a purpose that a pending choice keeps", () => {
     ]);
     expect(localStorage.getItem(ANALYTICS_KEY)).toBe("visitor-1");
     mounted.destroy();
+    window.close();
+  });
+
+  it("keeps its storage when the correction announces it revoked, and the next load resumes the stored choice", async () => {
+    const { document, listen, localStorage, seen, window } = page();
+    const writes = failingActivation(localStorage);
+    const started = bootstrapOpenCookie({
+      document,
+      policyDefinition: TWO_PURPOSES,
+      purposeStores: { analytics: ["local:an_*"] },
+      storage: writes.storage,
+    });
+    await started.ready;
+    await started.client.savePreferences(["analytics"]);
+    await settle();
+    expect(started.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+    localStorage.setItem(ANALYTICS_KEY, "visitor-1");
+    writes.arm();
+    listen(started.client, ANALYTICS_KEY);
+
+    const result = await started.client.acceptAll();
+    await settle();
+
+    expect(seen).toEqual([
+      {
+        detail: { permitted: [], restored: false, revoked: ["analytics"] },
+        pending: true,
+        vendorKey: "visitor-1",
+      },
+    ]);
+    expect(outcomeOf(result)).toEqual({
+      codes: ["grant-activation-unconfirmed"],
+      outcome: "pending",
+    });
+    expect(started.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+      [],
+    );
+    started.destroy();
+
+    // The next page load, with storage that works, resumes the stored choice.
+    const next = page();
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key !== null) {
+        next.localStorage.setItem(key, localStorage.getItem(key) ?? "");
+      }
+    }
+    const again = bootstrapOpenCookie({
+      document: next.document,
+      policyDefinition: TWO_PURPOSES,
+      purposeStores: { analytics: ["local:an_*"] },
+    });
+    next.listen(again.client, ANALYTICS_KEY);
+    await again.ready;
+    await settle();
+
+    expect(next.seen).toEqual([
+      {
+        detail: {
+          permitted: ["advertising", "analytics"],
+          restored: true,
+          revoked: [],
+        },
+        pending: false,
+        vendorKey: "visitor-1",
+      },
+    ]);
+    expect(next.localStorage.getItem(ANALYTICS_KEY)).toBe("visitor-1");
+    again.destroy();
+    next.window.close();
     window.close();
   });
 });
