@@ -1,0 +1,398 @@
+import {
+  CONSENT_RECORD_SCHEMA_VERSION,
+  createLocalStorageDecisionStore,
+  createOpenCookie,
+  createPolicySnapshot,
+  definePolicy,
+  defineResourcePolicy,
+  type ConsentRuntimeTransitionEffect,
+} from "@opencookie-dev/core";
+import { Window } from "happy-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  bootstrapOpenCookie,
+  createBlockedScriptController,
+  createOpenCookieBrowserBinding,
+} from "./index.js";
+
+// The edges of data-oc-start that delayed-start.test.ts leaves to the
+// implementation: the browser binding's strict mount, which throws for a
+// malformed value as it does for any malformed declaration; the script
+// controller's own cancel on each withdrawal step; a malformed value met only
+// after discovery; and a trigger that fires while a withdrawal is still being
+// applied.
+
+const NOW = 1_700_000_000_000;
+const INTERACTIONS = ["pointerdown", "keydown", "touchstart", "wheel"] as const;
+
+const settle = async (turns = 5) => {
+  for (let turn = 0; turn < turns; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+};
+
+const cleanups: (() => void)[] = [];
+
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+  vi.restoreAllMocks();
+});
+
+/** The site's tag manager, with data-oc-start set to `start` when given. */
+function tagManager(start?: string): string {
+  return [
+    '<script type="text/plain" data-src="https://tags.example.test/gtm.js"',
+    ' data-oc-resource="tag-manager" data-oc-category="analytics"',
+    start === undefined ? "" : ` data-oc-start="${start}"`,
+    "></script>",
+  ].join("");
+}
+
+/** A video frame placeholder with data-oc-start, as an iframe or template. */
+function videoFrame(element: "iframe" | "template"): string {
+  return [
+    element === "iframe" ? "<iframe" : "<template data-oc-iframe",
+    ' data-src="https://video.example.test/embed"',
+    ' data-oc-resource="video" data-oc-category="analytics"',
+    ` data-oc-start="load"></${element}>`,
+  ].join("");
+}
+
+/** A page whose readyState the test drives, as delayed-start.test.ts does. */
+async function openPage(
+  markup: string,
+  stored: ReadonlyMap<string, string> = new Map(),
+) {
+  const window = new Window({ url: "https://shop.example.test/" });
+  cleanups.push(() => {
+    window.close();
+  });
+  await window.happyDOM.waitUntilComplete();
+  let state: DocumentReadyState = "loading";
+  Object.defineProperty(window.document, "readyState", {
+    configurable: true,
+    get: () => state,
+  });
+  for (const [key, value] of stored) window.localStorage.setItem(key, value);
+  window.document.body.innerHTML = `<main><h1>Shop</h1></main>${markup}`;
+  const document = window.document as unknown as Document;
+  const reloads: string[] = [];
+  vi.spyOn(window.location, "reload").mockImplementation(() => {
+    reloads.push("reload");
+  });
+  // Every executable copy the page ever held, even one removed again.
+  let inserted = 0;
+  const count = (records: readonly MutationRecord[]) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (
+          (node as Partial<Element>).getAttribute?.("data-oc-active-resource")
+        )
+          inserted += 1;
+      }
+    }
+  };
+  const observer = new window.MutationObserver((records) => {
+    count(records as unknown as readonly MutationRecord[]);
+  });
+  observer.observe(window.document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
+  const heading = document.querySelector("h1") as HTMLElement;
+  return {
+    document,
+    /** Ends loading: readyState "complete", then the window's load. */
+    finishLoading: () => {
+      state = "complete";
+      window.dispatchEvent(new window.Event("load"));
+    },
+    /** How many executable copies the page ever held. */
+    inserted: () => {
+      count(observer.takeRecords() as unknown as readonly MutationRecord[]);
+      return inserted;
+    },
+    /** The visitor presses, types, touches and turns the wheel. */
+    interactEveryWay: () => {
+      for (const type of INTERACTIONS) {
+        heading.dispatchEvent(
+          new window.Event(type, { bubbles: true }) as unknown as Event,
+        );
+      }
+    },
+    reloads,
+    window,
+  };
+}
+
+/** A site whose static resource policy declares the tag manager and video. */
+function bindingSite() {
+  const policy = definePolicy({
+    dataCategories: [{ id: "usage-event" }],
+    operations: [{ id: "measure" }],
+    providers: [{ id: "site-operator" }],
+    purposes: [
+      {
+        dataCategoryIds: ["usage-event"],
+        disclosure: "Measures how the site is used.",
+        id: "analytics",
+        label: "Analytics",
+        operationIds: ["measure"],
+        providerIds: ["site-operator"],
+        recipientIds: ["site-operator"],
+        retentionIds: ["thirteen-months"],
+      },
+    ],
+    recipients: [{ id: "site-operator" }],
+    retentions: [{ id: "thirteen-months" }],
+  });
+  if (!policy.ok) throw new Error("The test policy must be valid.");
+  const resources = defineResourcePolicy({
+    policy: policy.policy,
+    resources: ["tag-manager", "video"].map((id) => ({
+      access: "optional" as const,
+      id,
+      purposeIds: ["analytics"],
+      serviceId: "site-tags",
+    })),
+    services: [{ id: "site-tags" }],
+  });
+  if (!resources.ok) throw new Error("The test resources must be valid.");
+  const snapshot = createPolicySnapshot({
+    catalogueRevision: "catalogue-1",
+    policy: policy.policy,
+    policyVersion: "policy-1",
+  });
+  return createOpenCookieBrowserBinding({
+    createClient: (ports) =>
+      createOpenCookie({
+        consentDurationMs: 86_400_000,
+        idGenerator: ports.idGenerator,
+        now: ports.now,
+        policyHistory: [snapshot],
+        policySnapshot: snapshot,
+        reconcile: async (effect, context) => {
+          await ports.reconcile(effect, context);
+        },
+        resourcePolicy: resources.resourcePolicy,
+        store: createLocalStorageDecisionStore({
+          key: "opencookie.delayed-start-edges",
+          schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+          storage: ports.storage,
+        }),
+      }),
+    now: () => NOW,
+  });
+}
+
+const MALFORMED = [
+  ['an empty data-oc-start=""', "tag-manager", tagManager("")],
+  [
+    'an unknown token, data-oc-start="onload"',
+    "tag-manager",
+    tagManager("onload"),
+  ],
+  [
+    'a repeated token, data-oc-start="load load"',
+    "tag-manager",
+    tagManager("load load"),
+  ],
+  [
+    'a comma list, data-oc-start="load,interaction"',
+    "tag-manager",
+    tagManager("load,interaction"),
+  ],
+  ["data-oc-start on an iframe", "video", videoFrame("iframe")],
+  ["data-oc-start on an iframe template", "video", videoFrame("template")],
+] as const;
+
+describe("the browser binding's strict mount and data-oc-start", () => {
+  it.each(MALFORMED)(
+    "throws a TypeError for %s that names data-oc-start and the resource, before anything mounts",
+    async (_case, resourceId, markup) => {
+      const page = await openPage(markup);
+      const site = bindingSite();
+
+      let refusal: unknown;
+      try {
+        site.mount({ document: page.document }).destroy();
+      } catch (error) {
+        refusal = error;
+      }
+
+      expect(refusal).toBeInstanceOf(TypeError);
+      expect((refusal as Error).message).toContain("data-oc-start");
+      expect((refusal as Error).message).toContain(resourceId);
+      expect(page.document.querySelector("[data-oc-root]")).toBeNull();
+      // The refused mount holds nothing: the page mounts once it is fixed.
+      page.document.querySelector("[data-oc-start]")?.remove();
+      const mounted = site.mount({ document: page.document });
+      await mounted.ready;
+      mounted.destroy();
+    },
+  );
+
+  it("refuses a malformed data-oc-start inserted later, reports it, and keeps the script inert", async () => {
+    const page = await openPage("");
+    page.finishLoading();
+    const site = bindingSite();
+    const errors: unknown[] = [];
+    const mounted = site.mount({
+      document: page.document,
+      onError: (error) => errors.push(error),
+    });
+    cleanups.push(() => {
+      mounted.destroy();
+    });
+    await mounted.ready;
+    await site.client.acceptAll();
+    await settle();
+
+    page.document.body.insertAdjacentHTML("beforeend", tagManager("soon"));
+    await settle();
+    page.interactEveryWay();
+    await settle();
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toBeInstanceOf(TypeError);
+    expect(String(errors[0])).toContain("data-oc-start");
+    expect(page.inserted()).toBe(0);
+  });
+});
+
+describe("a script controller's waiting start", () => {
+  const controller = (page: Awaited<ReturnType<typeof openPage>>) =>
+    createBlockedScriptController({
+      category: "analytics",
+      document: page.document,
+      resourceId: "tag-manager",
+    });
+
+  it("starts once at its first trigger when nothing cancels it", async () => {
+    const page = await openPage(tagManager("load interaction"));
+    const tags = controller(page);
+
+    await tags.start();
+    expect(await tags.discover()).toBe("active");
+    expect(page.inserted()).toBe(0);
+
+    page.interactEveryWay();
+    page.finishLoading();
+    expect(page.inserted()).toBe(1);
+    expect(await tags.discover()).toBe("active");
+  });
+
+  it.each(["stop", "block", "cleanup"] as const)(
+    "never starts after the controller's %s, whatever trigger follows",
+    async (operation) => {
+      const page = await openPage(tagManager("load interaction"));
+      const tags = controller(page);
+      await tags.start();
+      expect(await tags.discover()).toBe("active");
+
+      await tags[operation]();
+      expect(await tags.discover()).toBe("blocked");
+      page.finishLoading();
+      page.interactEveryWay();
+      await settle();
+
+      expect(page.inserted()).toBe(0);
+    },
+  );
+
+  it("never starts a source whose data-oc-start is malformed, which only an element added after discovery can carry, and still starts the others", async () => {
+    const page = await openPage(`${tagManager("soon")}${tagManager()}`);
+    const tags = controller(page);
+
+    await tags.start();
+    page.finishLoading();
+    page.interactEveryWay();
+    await settle();
+
+    expect(page.inserted()).toBe(1);
+    expect(await tags.discover()).toBe("partial");
+  });
+});
+
+describe("a trigger during a withdrawal", () => {
+  it("does not start a waiting script once the withdrawal is decided, though its stop has not run yet, and reloads nothing", async () => {
+    // An earlier visit on which the visitor accepted everything.
+    const earlier = await openPage(tagManager("load"));
+    earlier.finishLoading();
+    const first = bootstrapOpenCookie({
+      document: earlier.document,
+      now: () => NOW,
+    });
+    cleanups.push(() => {
+      first.destroy();
+    });
+    await first.ready;
+    await first.client.acceptAll();
+    await settle();
+    const stored = new Map<string, string>();
+    for (
+      let index = 0;
+      index < earlier.window.localStorage.length;
+      index += 1
+    ) {
+      const key = earlier.window.localStorage.key(index);
+      if (key !== null) {
+        stored.set(key, earlier.window.localStorage.getItem(key) ?? "");
+      }
+    }
+    first.destroy();
+
+    // The visitor comes back; the page is still loading.
+    const page = await openPage(tagManager("load"), stored);
+    let holdNext = false;
+    let release = () => {};
+    let held = () => {};
+    const withdrawalHeld = new Promise<void>((resolve) => {
+      held = resolve;
+    });
+    const errors: unknown[] = [];
+    const started = bootstrapOpenCookie({
+      // The withdrawal's signal is slow, so its reconcile waits behind it.
+      broadcast: async (effect: ConsentRuntimeTransitionEffect) => {
+        if (!holdNext || effect.runtime.permittedPurposeIds.length > 0) return;
+        holdNext = false;
+        held();
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+      document: page.document,
+      now: () => NOW,
+      onError: (error) => errors.push(error),
+    });
+    cleanups.push(() => {
+      started.destroy();
+    });
+    await started.ready;
+    await settle();
+    expect(page.inserted()).toBe(0);
+
+    holdNext = true;
+    const rejected = started.client.rejectAll();
+    await withdrawalHeld;
+    expect(
+      started.client
+        .getSnapshot()
+        .runtime.effectiveAccess.resources.find(
+          ({ resourceId }) => resourceId === "tag-manager",
+        )?.access,
+    ).toBe("blocked");
+    page.finishLoading();
+    page.interactEveryWay();
+    await settle();
+    expect(page.inserted()).toBe(0);
+
+    release();
+    await rejected;
+    await settle();
+    expect(page.inserted()).toBe(0);
+    expect(page.reloads).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
