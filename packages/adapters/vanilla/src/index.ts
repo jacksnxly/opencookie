@@ -31,6 +31,7 @@ export {
 export {
   mountOpenCookie,
   OPENCOOKIE_CHANGE_EVENT,
+  VANILLA_COPY_EN,
   type MountedOpenCookie,
   type OpenCookieChangeDetail,
   type VanillaOpenCookieCopy,
