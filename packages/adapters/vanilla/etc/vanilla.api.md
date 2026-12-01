@@ -66,8 +66,7 @@ export interface BootstrapOpenCookieOptions {
     readonly catalogueRevision?: string;
     // (undocumented)
     readonly consentDurationMs?: number;
-    // (undocumented)
-    readonly copy?: Partial<VanillaOpenCookieCopy>;
+    readonly copy?: Partial<VanillaOpenCookieCopy> | readonly VanillaOpenCookieCopy[];
     readonly declaredExceptions?: readonly BootstrapDeclaredException[];
     // (undocumented)
     readonly document?: Document;
@@ -177,8 +176,7 @@ export interface OpenCookieBrowserClientPorts {
 
 // @public
 export interface OpenCookieBrowserMountOptions {
-    // (undocumented)
-    readonly copy?: Partial<VanillaOpenCookieCopy>;
+    readonly copy?: Partial<VanillaOpenCookieCopy> | readonly VanillaOpenCookieCopy[];
     // (undocumented)
     readonly document?: Document;
     readonly launcher?: boolean;
@@ -204,10 +202,13 @@ export interface OpenCookieChangeDetail {
 }
 
 // @public
-export const VANILLA_COPY_DE: VanillaOpenCookieCopy;
+export const VANILLA_COPY_DE: Readonly<VanillaOpenCookieCopy>;
 
 // @public
-export const VANILLA_COPY_DE_DU: VanillaOpenCookieCopy;
+export const VANILLA_COPY_DE_DU: Readonly<VanillaOpenCookieCopy>;
+
+// @public
+export const VANILLA_COPY_EN: Readonly<VanillaOpenCookieCopy>;
 
 // @public
 export interface VanillaGoogleConsentModeOptions extends GoogleConsentModeBroadcasterOptions {
@@ -217,41 +218,41 @@ export interface VanillaGoogleConsentModeOptions extends GoogleConsentModeBroadc
     readonly purposeMapping?: GoogleConsentModePurposeMapping;
 }
 
-// @public (undocumented)
+// @public
 export interface VanillaOpenCookieCopy {
     // (undocumented)
-    readonly acceptAll: string;
+    acceptAll: string;
     // (undocumented)
-    readonly close: string;
+    close: string;
     // (undocumented)
-    readonly description: string;
+    description: string;
     // (undocumented)
-    readonly dismiss: string;
+    dismiss: string;
     // (undocumented)
-    readonly eyebrow: string;
-    readonly lang: string;
+    eyebrow: string;
+    lang: string;
     // (undocumented)
-    readonly manage: string;
+    manage: string;
     // (undocumented)
-    readonly notControlled: string;
+    notControlled: string;
     // (undocumented)
-    readonly open: string;
+    open: string;
     // (undocumented)
-    readonly persistenceFailure: string;
+    persistenceFailure: string;
     // (undocumented)
-    readonly rejectAll: string;
+    rejectAll: string;
     // (undocumented)
-    readonly requires: string;
+    requires: string;
     // (undocumented)
-    readonly restricted: string;
+    restricted: string;
     // (undocumented)
-    readonly retryPersistence: string;
+    retryPersistence: string;
     // (undocumented)
-    readonly save: string;
+    save: string;
     // (undocumented)
-    readonly title: string;
+    title: string;
     // (undocumented)
-    readonly withdrawConsent: string;
+    withdrawConsent: string;
 }
 
 // @public
@@ -266,8 +267,7 @@ export interface VanillaOpenCookieLink {
 export interface VanillaOpenCookieMountOptions {
     // (undocumented)
     readonly client: OpenCookie;
-    // (undocumented)
-    readonly copy?: Partial<VanillaOpenCookieCopy>;
+    readonly copy?: Partial<VanillaOpenCookieCopy> | readonly VanillaOpenCookieCopy[];
     // (undocumented)
     readonly document?: Document;
     readonly launcher?: boolean;
