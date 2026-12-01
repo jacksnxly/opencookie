@@ -56,6 +56,17 @@ export function canonicalCdnUrl(metadata) {
   return `https://cdn.jsdelivr.net/npm/${valid.package}@${valid.version}/${valid.file}`;
 }
 
+// The verifier checks the packed bytes against the pinned integrity; it never
+// fetches the CDN URL, which serves nothing for a version not yet published.
+export function cdnSriPassLines(metadata) {
+  const valid = validateCdnIntegrityMetadata(metadata);
+  return Object.freeze([
+    `CDN SRI PASS: the packed ${valid.file} of ${valid.package}@${valid.version} matches the pinned integrity.`,
+    `Pinned integrity: ${valid.integrity}`,
+    `Pinned URL (not fetched): ${canonicalCdnUrl(valid)}`,
+  ]);
+}
+
 function parseAttributes(source) {
   const attributes = new Map();
   for (const match of source.matchAll(htmlAttribute)) {
