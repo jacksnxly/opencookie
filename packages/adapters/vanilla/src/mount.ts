@@ -68,6 +68,20 @@ export interface VanillaOpenCookieMountOptions {
 }
 
 /**
+ * The shared host's options: a mount's, and what only a binding's runtime
+ * passes.
+ *
+ * @internal
+ */
+export interface VanillaOpenCookieHostOptions extends VanillaOpenCookieMountOptions {
+  /**
+   * A cookie name or Web Storage key the `purposeStores` pass never deletes,
+   * such as a key the client's own store keeps its decision under.
+   */
+  readonly keepStorageName?: (name: string) => boolean;
+}
+
+/**
  * Finds the page's own entry point, which replaces the launcher under
  * `launcher: false`. Only the programmatic entry points pass it, so the
  * drop-in, which has no such option, does not carry it. @internal
@@ -261,7 +275,7 @@ let mountSequence = 0;
 
 /** Shared browser host with an injected domain-owned dependency resolver. @internal */
 export function mountOpenCookieHost(
-  options: VanillaOpenCookieMountOptions,
+  options: VanillaOpenCookieHostOptions,
   resolveDependencies: VanillaPurposeDependencyResolver,
   resolveCategoryDependencies: VanillaCategoryDependencyResolver,
   expandCategories: VanillaCategorySelectionResolver,
@@ -1026,7 +1040,12 @@ export function mountOpenCookieHost(
         continue;
       }
       try {
-        deleteStores(resolvedDocument, stores, purposeId);
+        deleteStores(
+          resolvedDocument,
+          stores,
+          purposeId,
+          options.keepStorageName,
+        );
       } catch (error: unknown) {
         try {
           if (options.onError === undefined) {

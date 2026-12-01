@@ -201,6 +201,7 @@ function deleteCookie(document: Document, name: string): void {
 function deleteStorage(
   read: () => Storage | undefined,
   stores: readonly DeclaredStore[],
+  keep: (name: string) => boolean,
 ): void {
   // An undeclared kind is never opened: the decision store resolves its own
   // Web Storage handle once, and this must not add reads to it.
@@ -216,7 +217,11 @@ function deleteStorage(
   const keys: string[] = [];
   for (let index = 0; index < storage.length; index += 1) {
     const key = storage.key(index);
-    if (key !== null && stores.some((store) => matches(store, key))) {
+    if (
+      key !== null &&
+      !keep(key) &&
+      stores.some((store) => matches(store, key))
+    ) {
       keys.push(key);
     }
   }
@@ -224,15 +229,17 @@ function deleteStorage(
 }
 
 /**
- * Deletes `stores`, which the resource or purpose named by `label` declares.
- * It deletes only what script can reach: not HttpOnly or third-party
- * cookies, and not data already sent. A declared cookie still visible
- * afterwards is reported by throwing.
+ * Deletes `stores`, which the resource or purpose named by `label` declares,
+ * except a cookie name or Web Storage key that `keep` holds. It deletes only
+ * what script can reach: not HttpOnly or third-party cookies, and not data
+ * already sent. A declared cookie still visible afterwards, other than one
+ * `keep` holds, is reported by throwing.
  */
 export function deleteStores(
   document: Document,
   stores: readonly DeclaredStore[],
   label: string,
+  keep: (name: string) => boolean = () => false,
 ): void {
   const ofKind = (kind: DeclaredStore["kind"]) =>
     stores.filter((store) => store.kind === kind);
@@ -240,13 +247,14 @@ export function deleteStores(
   const declaredCookies = (): readonly string[] =>
     cookies.length === 0
       ? []
-      : cookieNames(document).filter((name) =>
-          cookies.some((store) => matches(store, name)),
+      : cookieNames(document).filter(
+          (name) =>
+            !keep(name) && cookies.some((store) => matches(store, name)),
         );
   for (const name of declaredCookies()) deleteCookie(document, name);
   const view = document.defaultView;
-  deleteStorage(() => view?.localStorage, ofKind("local"));
-  deleteStorage(() => view?.sessionStorage, ofKind("session"));
+  deleteStorage(() => view?.localStorage, ofKind("local"), keep);
+  deleteStorage(() => view?.sessionStorage, ofKind("session"), keep);
   const remaining = declaredCookies();
   if (remaining.length > 0) {
     throw new Error(
