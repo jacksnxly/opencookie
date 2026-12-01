@@ -188,6 +188,22 @@ const DEFAULT_COPY: VanillaOpenCookieCopy = {
 };
 
 /**
+ * English visitor copy for the banner and preferences surface, which it shows
+ * when a site passes no copy.
+ *
+ * It keeps "Accept all" and "Reject all" equally short and equally direct so
+ * neither choice is the easier one to read.
+ *
+ * Pass it in a list with the copies for the site's other languages, such as
+ * `[VANILLA_COPY_EN, VANILLA_COPY_DE]`, and pages in English show it.
+ *
+ * @public
+ */
+export const VANILLA_COPY_EN: Readonly<VanillaOpenCookieCopy> = Object.freeze({
+  ...DEFAULT_COPY,
+});
+
+/**
  * The copy with the defaults filled in. A locale usually arrives as JSON,
  * where a missing string is null rather than an absent key. Spreading it would
  * overwrite the default and paint a coerced "null" into a control, so only

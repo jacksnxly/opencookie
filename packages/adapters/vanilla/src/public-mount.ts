@@ -14,7 +14,7 @@ import {
 } from "./mount.js";
 import { projectPolicyPresentation } from "./policy-presentation.js";
 
-export { OPENCOOKIE_CHANGE_EVENT } from "./mount.js";
+export { OPENCOOKIE_CHANGE_EVENT, VANILLA_COPY_EN } from "./mount.js";
 export type {
   MountedOpenCookie,
   OpenCookieChangeDetail,
