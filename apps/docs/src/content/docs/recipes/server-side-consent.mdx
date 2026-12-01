@@ -32,7 +32,7 @@ A response that depends on the decision is meant for one visitor at one moment. 
 
 The browser keeps the decision in Web Storage by default, and Web Storage never reaches a server: the reader finds no cookie and reads a first visit, which permits nothing. Store the decision in a cookie instead. A site that bundles its own integration passes `createCookieDecisionStore` from `@opencookie-dev/core/infrastructure` to `bootstrapOpenCookie` as its `store`. The drop-in stores the decision in a cookie with `data-oc-storage="cookie"`, but read the caution below about its policy first.
 
-The cookie is named `opencookie-consent` unless the browser names another, with `data-oc-storage-key` or the store's `key`. Give the reader the same name as `key`. Creating a reader with a name that is not a valid cookie name throws a `TypeError`.
+The cookie is named `opencookie-consent` unless the browser names another, with `data-oc-storage-key` or the store's `key`. Give the reader the same name as `key`. The sample above uses `__Host-opencookie-consent`, which only the page's own host can set; see [Who can write the cookie](#who-can-write-the-cookie). Creating a reader with a name that is not a valid cookie name throws a `TypeError`.
 
 The cookie is written for the path `/` with `SameSite=Lax`, and only for the page's own host unless you [share it across subdomains](/recipes/subdomain-scope/). A request to another host does not carry it, nor does a request another site starts in the background, and the reader then reads a first visit.
 
