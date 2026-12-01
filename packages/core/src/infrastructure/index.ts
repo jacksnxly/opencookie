@@ -37,6 +37,8 @@ export {
   type GoogleConsentModeResourceMapping,
   type GoogleConsentModeState,
   type GoogleConsentStatus,
+  type GoogleTagSetCall,
+  type GoogleTagSetCommand,
   projectGoogleConsentModePurposeState,
   projectGoogleConsentModeState,
 } from "./signals/google-consent-mode.js";
