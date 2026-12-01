@@ -19,6 +19,7 @@
       "@opencookie-dev/core/infrastructure": [
         "../../packages/core/src/infrastructure.ts"
       ],
+      "@opencookie-dev/core/server": ["../../packages/core/src/server.ts"],
       "@opencookie-dev/next": ["../../packages/adapters/next/src/index.ts"],
       "@opencookie-dev/nuxt": ["../../packages/adapters/nuxt/src/index.ts"],
       "@opencookie-dev/nuxt/runtime": [

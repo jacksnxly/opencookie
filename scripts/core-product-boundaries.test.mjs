@@ -321,6 +321,7 @@ test("maps every core subpath in the consumer-visible docs compiler", () => {
     "domain",
     "infrastructure",
     "reconciliation",
+    "server",
   ]) {
     assert.equal(verifier.includes(`"@opencookie-dev/core/${subpath}"`), true);
   }

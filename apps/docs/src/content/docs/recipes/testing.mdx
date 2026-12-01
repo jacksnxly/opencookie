@@ -52,6 +52,8 @@ The decision is persisted under a single key. Web Storage is the default; the co
 | Web Storage | `opencookie.consent` | `storageKey`, or `data-oc-storage-key` on the CDN tag |
 | Cookie | `opencookie-consent` | `data-oc-storage-key` with `data-oc-storage="cookie"` |
 
+With the cookie transport, a server can read the decision from each request with the browser's rules; see [Read the decision on the server](/recipes/server-side-consent/).
+
 The `oc_consent` and `site_consent` values shown in the CDN and subdomain recipes are custom overrides chosen to illustrate the attribute. They are not the defaults.
 
 A minimal end-to-end check is therefore: load the page, assert `.oc-bar` is visible, open Settings, select the `optional` category, assert the Analytics purpose becomes selected, save, assert the storage key is populated and the gated resource runs, reload, and assert the decision and resource state persist. Reopen the panel, deselect the category, save, reload, and prove the resource is blocked. Do not assert that every dialog node is detached because the settings panel is deliberately persistent and closed while dormant.
