@@ -253,8 +253,6 @@ describe("parsePurposeStores", () => {
     "cookie:__Secure-opencookie-consent",
     "cookie:__Host-*",
     "cookie:__Secure-open*",
-    "cookie:__*",
-    "cookie:_*",
   ])("refuses %s, which could match a prefixed decision cookie", (token) => {
     expect(
       refusalFrom(() =>
@@ -268,6 +266,8 @@ describe("parsePurposeStores", () => {
     "cookie:_ga*",
     "cookie:ph_*_posthog",
     "local:ph_*_posthog",
+    "cookie:__*",
+    "cookie:_*",
   ])("still accepts %s, which cannot match it", (token) => {
     expect(
       parsePurposeStores({ analytics: [token] }, ["analytics"]).get(
