@@ -193,13 +193,20 @@ describe("a kept purpose after a failed activation write", () => {
     window.close();
   });
 
-  // The drop-in has one purpose, so a second choice that grants it is a new
-  // choice only once the stored one has expired. Here the page's clock moves
-  // past the expiry before the page refreshes, as after the device slept.
+  // The drop-in's policy has one purpose, so a stored ["analytics"] followed
+  // by acceptAll() is "unchanged" and starts no grant. A grant that keeps the
+  // purpose starts only once the stored decision has expired: here the page's
+  // clock moves past that expiry before the page refreshes, as after the
+  // device slept.
   it("is announced revoked through the CDN drop-in", async () => {
-    const { document, events, listen, localStorage, window } = page();
+    const { document, events, localStorage, window } = page();
     const writes = failingActivation(localStorage);
     let elapsed = 0;
+    const beforeArming: OpenCookieChangeDetail[] = [];
+    const hearBeforeArming = (event: Event) => {
+      beforeArming.push((event as CustomEvent<OpenCookieChangeDetail>).detail);
+    };
+    document.addEventListener(OPENCOOKIE_CHANGE_EVENT, hearBeforeArming);
     const script = document.createElement("script");
     script.dataset["ocConsentDurationMs"] = "60000";
     document.head.append(script);
@@ -211,12 +218,26 @@ describe("a kept purpose after a failed activation write", () => {
     await settle();
     await started.client.acceptAll();
     await settle();
-    expect(started.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
-      "analytics",
-    ]);
+    // The premise: the accept-all decision is stored and still announced, so
+    // the page has not refreshed it away before the clock moves.
+    expect(beforeArming.at(-1)?.permitted).toEqual(["analytics"]);
+    const stored = JSON.parse(
+      localStorage.getItem("opencookie.consent") ?? "null",
+    ) as { readonly record?: unknown } | null;
+    expect(stored?.record).toMatchObject({
+      decisions: { analytics: "granted" },
+      method: "accept-all",
+    });
+    document.removeEventListener(OPENCOOKIE_CHANGE_EVENT, hearBeforeArming);
     elapsed = 61_000;
     writes.arm();
-    listen();
+    const pendingAtDispatch: boolean[] = [];
+    document.addEventListener(OPENCOOKIE_CHANGE_EVENT, (event) => {
+      events.push((event as CustomEvent<OpenCookieChangeDetail>).detail);
+      pendingAtDispatch.push(
+        started.client.getSnapshot().pendingGrant !== undefined,
+      );
+    });
 
     const result = await started.client.acceptAll();
     await settle();
@@ -224,6 +245,9 @@ describe("a kept purpose after a failed activation write", () => {
     expect(events).toEqual([
       { permitted: [], restored: false, revoked: ["analytics"] },
     ]);
+    // The correction announces it while the grant is pending; a refresh of
+    // the expired decision would announce it with no grant pending.
+    expect(pendingAtDispatch).toEqual([true]);
     expect(outcomeOf(result)).toEqual({
       codes: ["grant-activation-unconfirmed"],
       outcome: "pending",
