@@ -116,6 +116,8 @@ Optional scripts must be inert in the original HTML:
 ></script>
 ```
 
+A heavy script, such as a tag manager, can wait with `data-oc-start="load"`, `"interaction"` or `"load interaction"`: once its purpose is permitted, it starts when the page has loaded, at the visitor's first press, key, touch or wheel turn, or at whichever comes first, and a withdrawal before then means it never runs.
+
 Optional iframes use a non-navigable template. This prevents browsers from restoring a previously allowed child-frame navigation from session history before expired consent can be evaluated. OpenCookie creates the iframe only after access is allowed:
 
 ```html
