@@ -47,7 +47,7 @@ function nothingInserted(document: Document) {
   };
 }
 
-function binding() {
+function binding({ translated = false } = {}) {
   const defined = definePolicy({
     dataCategories: [{ id: "usage-event" }],
     operations: [{ id: "measure" }],
@@ -62,6 +62,17 @@ function binding() {
         providerIds: ["site-operator"],
         recipientIds: ["site-operator"],
         retentionIds: ["thirteen-months"],
+        ...(translated
+          ? {
+              translations: [
+                {
+                  disclosure: "Misst die Nutzung der Seiten.",
+                  label: "Statistik",
+                  locale: "de",
+                },
+              ],
+            }
+          : {}),
       },
     ],
     recipients: [{ id: "site-operator" }],
@@ -131,6 +142,26 @@ describe("the copy a page in a language is shown", () => {
     window.close();
   });
 
+  it("shows the German purpose text on a de-AT page through the binding's mount", async () => {
+    const { document, window } = page("de-AT");
+    const mounted = binding({ translated: true }).mount({
+      copy: [VANILLA_COPY_EN, VANILLA_COPY_DE],
+      document,
+    });
+    await mounted.ready;
+    const title = document.querySelector(".oc-bar-title")?.textContent;
+    document
+      .querySelector<HTMLButtonElement>('[data-oc-action="settings"]')
+      ?.click();
+
+    expect({
+      purpose: document.querySelector("label.oc-purpose strong")?.textContent,
+      title,
+    }).toEqual({ purpose: "Statistik", title: VANILLA_COPY_DE.title });
+    mounted.destroy();
+    window.close();
+  });
+
   it("follows a new <html lang> only when OpenCookie starts again", async () => {
     const { document, window } = page("en");
     const copy = [VANILLA_COPY_EN, VANILLA_COPY_DE];
@@ -154,6 +185,12 @@ describe("the copy a page in a language is shown", () => {
     );
     german.destroy();
     window.close();
+  });
+});
+
+describe("the English copy OpenCookie ships", () => {
+  it("keeps VANILLA_COPY_EN frozen", () => {
+    expect(Object.isFrozen(VANILLA_COPY_EN)).toBe(true);
   });
 });
 
