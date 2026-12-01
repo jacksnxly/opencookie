@@ -292,7 +292,7 @@ export function createConsentCookieReader(
     if (typeof now !== "number" || !Number.isSafeInteger(now)) {
       throw new TypeError("now must be a finite safe integer.");
     }
-    // A decision is read no earlier than its own latest transition, so a time
+    // A stored state is read no earlier than its latest transition, so a time
     // in seconds, zero or a negative number would read an expired decision as
     // active. Epoch milliseconds passed 10^12 in September 2001.
     if (now < 1_000_000_000_000) {
@@ -355,24 +355,41 @@ export function createConsentCookieReader(
             }),
           }
         : {};
-    // Projects the record as the browser does. Given a new choice the browser
-    // is still storing, it projects what the browser keeps when saving that
-    // choice fails, since the tab can close before it is confirmed: a purpose
-    // the record and the choice both grant, and of those only one whose
-    // dependencies are kept too. `undefined`: the browser cannot use it.
+    // The browser never reads a stored state earlier than its latest
+    // transition: the kernel lifts its clock to the state's `stateTime`, the
+    // latest of the record's time and, for a choice it is still storing, that
+    // choice's time and its receipt. A restore marker adds no time. The reader
+    // takes the same time as the earliest possible now for the record and the
+    // choice alike, so a visitor's clock ahead of this one neither dates a
+    // decision in the future nor keeps one active that expired before the
+    // receipt.
+    const at = Math.max(
+      now,
+      record.withdrawnAt ?? record.decidedAt,
+      pendingGrant?.kind === "decision"
+        ? Math.max(
+            pendingGrant.candidate.withdrawnAt ??
+              pendingGrant.candidate.decidedAt,
+            pendingGrant.receiptOccurredAt,
+          )
+        : 0,
+    );
+    // Projects the record at that time, as the browser does. Given a new
+    // choice the browser is still storing, it projects what the browser keeps
+    // when saving that choice fails, since the tab can close before it is
+    // confirmed: a purpose the record and the choice both grant, and of those
+    // only one whose dependencies are kept too. `undefined`: the browser
+    // cannot use it.
     const project = (choice?: PersistedDecisionRecord) => {
       try {
-        const projected =
-          choice === undefined
-            ? record
-            : projectConservativePersistenceFailure(record, choice)
-                .effectiveRecord;
         const runtime = projectConsentRuntimeState({
-          consentRecord: toConsentRecord(projected),
-          // As in the browser, the latest stored transition is the earliest
-          // possible now, so a visitor's clock ahead of this one is not read
-          // as a decision from the future.
-          now: Math.max(now, projected.withdrawnAt ?? projected.decidedAt),
+          consentRecord: toConsentRecord(
+            choice === undefined
+              ? record
+              : projectConservativePersistenceFailure(record, choice)
+                  .effectiveRecord,
+          ),
+          now: at,
           policySnapshot,
           ...privacy,
           resourcePolicy,
