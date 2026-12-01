@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import http from "node:http";
 import { afterEach, describe, it } from "node:test";
 
+import ts from "typescript";
+
 import { createPlainFixtureServer } from "../../fixtures/plain-cdn/server.mjs";
 
 const fixtureRoot = new URL("../../fixtures/plain-cdn/", import.meta.url);
@@ -180,6 +182,80 @@ describe("plain CDN fixture", () => {
     );
     assert.equal(tracker.statusCode, 200);
     assert.equal(tracker.headers["x-opencookie-resource"], "analytics");
+  });
+
+  it("serves the purposeStores page on the built ESM under a strict nonce CSP", async () => {
+    const server = createPlainFixtureServer();
+    const port = await listen(server);
+    const host = "app.plain-cdn.opencookie.test";
+    const response = await requestFixture(port, "/__purpose-stores", host);
+    const policy = response.headers["content-security-policy"] ?? "";
+    const html = response.body.toString("utf8");
+
+    assert.equal(response.statusCode, 200);
+    assert.match(response.headers["content-type"] ?? "", /^text\/html/u);
+    assert.equal(
+      policy,
+      [
+        "default-src 'self'",
+        "script-src 'self' 'nonce-fixture-nonce'",
+        "style-src 'self' 'nonce-fixture-nonce'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "frame-ancestors 'none'",
+      ].join("; "),
+    );
+    // It starts OpenCookie from a module, never from the drop-in.
+    assert.doesNotMatch(html, /auto[.]iife[.]js|cdn[.]jsdelivr[.]net/u);
+    assert.match(
+      html,
+      /<script\s+type="module"\s+nonce="fixture-nonce"\s+src="\/purpose-stores[.]js"/u,
+    );
+
+    const importMap =
+      /<script type="importmap" nonce="fixture-nonce">([^<]+)<\/script>/u.exec(
+        html,
+      );
+    assert.ok(importMap);
+    const { imports } = JSON.parse(importMap[1]);
+    const builtEntries = {
+      "@opencookie-dev/core": "../../packages/core/dist/index.js",
+      "@opencookie-dev/core/domain": "../../packages/core/dist/domain.js",
+      "@opencookie-dev/core/infrastructure":
+        "../../packages/core/dist/infrastructure.js",
+      "@opencookie-dev/vanilla":
+        "../../packages/adapters/vanilla/dist/index.js",
+    };
+    assert.deepEqual(
+      Object.keys(imports).sort(),
+      Object.keys(builtEntries).sort(),
+    );
+    for (const [specifier, file] of Object.entries(builtEntries)) {
+      const module = await requestFixture(port, imports[specifier], host);
+      assert.equal(module.statusCode, 200, specifier);
+      assert.match(module.headers["content-type"] ?? "", /javascript/u);
+      assert.ok(
+        module.body.equals(await readFile(new URL(file, import.meta.url))),
+        specifier,
+      );
+      // Each module it imports is one the map serves.
+      const { importedFiles } = ts.preProcessFile(
+        module.body.toString("utf8"),
+        true,
+        true,
+      );
+      for (const { fileName } of importedFiles) {
+        assert.ok(Object.hasOwn(imports, fileName), `${specifier} ${fileName}`);
+      }
+    }
+
+    const script = await requestFixture(port, "/purpose-stores.js", host);
+    assert.equal(script.statusCode, 200);
+    assert.match(script.headers["content-type"] ?? "", /javascript/u);
+    assert.match(
+      script.body.toString("utf8"),
+      /analytics: \["cookie:oc_vendor_[*]", "local:oc_vendor_[*]"\]/u,
+    );
   });
 
   it("serves a strict nonce CSP route without unsafe tokens", async () => {
