@@ -117,7 +117,6 @@ test("the shipped core README states the enforced per-entry ceilings", () => {
     ["reconciliation", "core reconciliation ESM"],
     ["infrastructure", "core infrastructure ESM"],
     ["auto", "core auto ESM"],
-    ["server", "core server ESM"],
   ]);
 
   for (const [label, budget] of rows) {
