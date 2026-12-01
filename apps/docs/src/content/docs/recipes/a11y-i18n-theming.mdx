@@ -21,7 +21,8 @@ equally direct, so the translation keeps decision parity rather than quietly
 favouring one choice.
 
 The interface declares the language of its copy with `lang` on its root:
-`de` for `VANILLA_COPY_DE` and `VANILLA_COPY_DE_DU`, `en` for the default copy.
+`de` for `VANILLA_COPY_DE` and `VANILLA_COPY_DE_DU`, `en` for the default copy,
+`VANILLA_COPY_EN`.
 Screen readers therefore read the banner in its own language on any page.
 Custom copy carries its language in the `lang` key.
 
@@ -38,6 +39,42 @@ tag has `data-oc-locale="de"`. The other accepted value is `en`, the default.
 Any other value is refused.
 
 <RunnableSample id="german-copy" title="german.ts" />
+
+## Several languages
+
+`copy` also takes a list of complete copies, one for each language the site
+shows. Every page can pass the same list, such as
+`[VANILLA_COPY_EN, VANILLA_COPY_DE]`, and shows the copy for its own
+`<html lang>`, which OpenCookie reads once, when it starts:
+
+- the copy whose `lang` is the page's language tag, ignoring case;
+- else the copy for that tag without its last subtag, and so on down to its
+  primary language: a page in `de-AT` shows `de`, and a page in `zh-Hant-TW`
+  shows `zh-Hant`, else `zh`;
+- else the first copy, which a page without a `lang` also shows.
+
+List your default language first.
+
+OpenCookie ships English, `VANILLA_COPY_EN`, and German. Write the copy for any
+other language yourself, with every text of `VanillaOpenCookieCopy` and the
+language's tag in `lang`. OpenCookie checks a list before it shows anything and
+refuses it when it is empty, when a copy leaves out or blanks a text, when a
+`lang` is not a language tag, or when two copies share a language. A single
+copy, rather than a list, still shows English for any text it leaves out.
+
+The purpose texts come from the policy's `translations`, as described in
+[one policy in several languages](#one-policy-in-several-languages), and follow
+the copy shown: a page that shows the French copy shows each purpose's `fr`
+translation, and `bootstrapOpenCookie` records `fr` with a decision made there.
+
+OpenCookie does not follow a language change after it starts. To show another
+language without a page load, as a single-page app's language switch does, set
+`<html lang>`, destroy the running instance, and start it again.
+
+The one-line drop-in takes no list. It speaks English, or German with
+`data-oc-locale="de"`.
+
+<RunnableSample id="several-languages" title="several-languages.ts" />
 
 ## One policy in several languages
 
