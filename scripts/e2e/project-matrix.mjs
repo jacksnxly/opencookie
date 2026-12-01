@@ -45,6 +45,14 @@ const ALL_ENGINES_FIXTURE = "plain-cdn";
 /** The engine that the change tier runs each framework fixture in. */
 const BINDING_ENGINE = "chromium";
 
+/**
+ * Contract files that use a route only the plain-cdn fixture serves, such as
+ * /__purpose-stores. Every other fixture's projects ignore them in both tiers.
+ */
+export const PLAIN_CDN_ONLY_SPECS = Object.freeze([
+  "**/purpose-stores.spec.ts",
+]);
+
 /** Produces the exact 8 by 3 by 2 Playwright project matrix. */
 function createReleaseProjects() {
   const projects = [];
@@ -57,6 +65,9 @@ function createReleaseProjects() {
           Object.freeze({
             metadata: Object.freeze({ fixtureId, viewportKind }),
             name: `${fixtureId}-${browserName}-${viewportKind}`,
+            ...(fixtureId === "plain-cdn"
+              ? {}
+              : { testIgnore: PLAIN_CDN_ONLY_SPECS }),
             use: Object.freeze({
               baseURL: `http://app.${fixtureId}.opencookie.test:4400`,
               browserName,

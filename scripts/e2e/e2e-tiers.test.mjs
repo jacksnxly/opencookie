@@ -12,7 +12,10 @@ import {
   BINDING_TAG,
   REQUIRED_E2E_CONTRACTS,
 } from "./contract-catalogue.mjs";
-import { createPlaywrightProjects } from "./project-matrix.mjs";
+import {
+  createPlaywrightProjects,
+  PLAIN_CDN_ONLY_SPECS,
+} from "./project-matrix.mjs";
 import { createE2ERunPolicy } from "./run-policy.mjs";
 import { verifyPlaywrightResults } from "./verify-results.mjs";
 
@@ -158,6 +161,23 @@ test("the release tier is the full 48-project matrix", () => {
     false,
   );
   assert.deepEqual(names(createPlaywrightProjects()), names(release));
+  // Only the plain-cdn projects run the contract files of its own routes.
+  assert.deepEqual(
+    names(release.filter((project) => project.testIgnore === undefined)),
+    [
+      "plain-cdn-chromium-desktop",
+      "plain-cdn-chromium-mobile",
+      "plain-cdn-firefox-desktop",
+      "plain-cdn-firefox-mobile",
+      "plain-cdn-webkit-desktop",
+      "plain-cdn-webkit-mobile",
+    ],
+  );
+  for (const project of release.filter(
+    ({ testIgnore }) => testIgnore !== undefined,
+  )) {
+    assert.deepEqual(project.testIgnore, PLAIN_CDN_ONLY_SPECS, project.name);
+  }
 });
 
 test("the change tier runs plain-cdn everywhere and each framework's bindings in Chromium", () => {
@@ -177,8 +197,10 @@ test("the change tier runs plain-cdn everywhere and each framework's bindings in
   for (const project of change) {
     if (project.name.startsWith("plain-cdn-")) {
       assert.equal(project.grep, undefined, project.name);
+      assert.equal(project.testIgnore, undefined, project.name);
     } else {
       assert.equal(String(project.grep), "/@binding/u", project.name);
+      assert.deepEqual(project.testIgnore, PLAIN_CDN_ONLY_SPECS, project.name);
     }
   }
 });
