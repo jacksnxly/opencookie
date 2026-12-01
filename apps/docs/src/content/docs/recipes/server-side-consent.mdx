@@ -32,7 +32,7 @@ So render a permitted tag in its blocked form, as `analyticsTag` in the sample d
 
 ## Keep the response out of caches
 
-A response that depends on the decision is meant for one visitor at one moment. Send every such response with `Cache-Control: no-store`, which no cache may store. `private` is not enough. It keeps a shared cache or CDN from serving one visitor's page to another, but a browser may show its stored copy on a Back navigation without asking the server, so a page rendered while consent held would load its tags again after a withdrawal.
+A response that depends on the decision is meant for one visitor at one moment. Send every such response with `Cache-Control: no-store`, which no cache may store. `private` is not enough. It keeps a shared cache or CDN from serving one visitor's page to another, but a browser may show its stored copy on a Back navigation without asking the server, with everything the server rendered for the decision that held then, such as content chosen for that visitor or a tag rendered as a plain `<script src>`. A tag in its [blocked form](#let-the-browser-stop-what-the-server-rendered) stays blocked there, because the browser checks the stored decision before it starts the tag.
 
 ## Store the decision where the server can read it
 
