@@ -696,6 +696,12 @@ export function mountOpenCookieHost(
     if (preferencesJustOpened) {
       draftDirty = false;
     }
+    // A region profile's opt-out default is the one first visit core does
+    // not prompt for. Nothing is stored, so the choices start from what it
+    // permits, and the settings offer Reject all while it applies.
+    const optOutDefault =
+      runtime.consentEvaluation.status === "first-visit" &&
+      !runtime.consentEvaluation.prompt;
     if (pendingGrant === undefined) synchronizedPendingGrant = undefined;
     if (
       pendingGrant !== undefined &&
@@ -719,9 +725,11 @@ export function mountOpenCookieHost(
         (!draftDirty && accessConsent !== synchronizedAccessConsent))
     ) {
       selectedPurposes = supported(
-        accessConsent.decisions.flatMap((decision) =>
-          decision.decision === "granted" ? [decision.purposeId] : [],
-        ),
+        optOutDefault
+          ? runtime.permittedPurposeIds
+          : accessConsent.decisions.flatMap((decision) =>
+              decision.decision === "granted" ? [decision.purposeId] : [],
+            ),
       );
       synchronizedAccessConsent = accessConsent;
     }
@@ -1107,6 +1115,15 @@ export function mountOpenCookieHost(
         runDecision(() => client.savePreferences([...selectedPurposes].sort()));
       }),
     );
+
+    // The bar never opens under the default, so here the visitor objects.
+    if (optOutDefault) {
+      actions.append(
+        button(copy.rejectAll, "reject-all", "oc-btn--choice", () => {
+          runDecision(client.rejectAll);
+        }),
+      );
+    }
 
     if (
       snapshot.record !== undefined &&
