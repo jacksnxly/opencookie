@@ -63,7 +63,7 @@ A heavy script, such as a tag manager, can wait until the page has loaded or the
 
 - Consent gates the script exactly as before. It waits only while its purpose is permitted, and only the script waits: the purpose is announced in `opencookie:change` and its declared storage kept at the grant, as for any other script.
 - `load` starts it once the window's `load` event has fired, and `interaction` at the visitor's first `pointerdown`, `keydown`, `touchstart` or `wheel`. When that has already happened at the grant, such as a page that has finished loading or a press on Accept all, it starts at once.
-- A start withdrawn before its trigger never happens. After Reject all, or a save without its purpose, the script never runs and the tab does not reload. Once it has run, turning its purpose off reloads the tab, as for any script.
+- A start withdrawn before its trigger never happens. On a first visit, Reject all, or a save without its purpose, means the script never runs and the tab does not reload. A returning visitor's stored choice already permits it, so their first press or key starts it, including the one that opens the privacy choices. Turning the purpose off after that reloads the tab, as for any script that ran. With `load` alone, a returning visitor who turns the purpose off before the page has loaded keeps the script from ever running.
 - It applies to scripts only. An empty value, an unknown or repeated word, a comma-separated list, or the attribute on an iframe or iframe template is refused and reported like any malformed declaration, and that resource never starts. The rest of the page still mounts, and the browser binding's `mount()` throws instead.
 
 The bootstrap, the drop-in and the browser binding all read it.
