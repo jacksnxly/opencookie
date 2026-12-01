@@ -18,7 +18,7 @@ Create the reader once, when the server starts, then call `read` with each reque
 
 - A Fetch API `Request` gives the header as `request.headers.get("cookie")`, which is `null` when the request carries no cookie.
 - A `node:http` request gives it as `request.headers.cookie`. Node.js joins repeated Cookie headers into one value with `;`, and the reader finds the decision in it as the browser does.
-- `now` is the server's time in epoch milliseconds, usually `Date.now()`. It must be a safe integer, or `read` throws a `TypeError`. Nothing else makes `read` throw: every problem with the cookie returns a result that permits nothing.
+- `now` is the server's time in epoch milliseconds, usually `Date.now()`. `read` throws a `TypeError` when it is not a safe integer, or when it is below `1000000000000` (September 2001) and so not epoch milliseconds. The reader reads a decision dated ahead of `now` as made now, so a time in seconds, zero or a negative number would read an expired decision as active. Nothing else makes `read` throw: every problem with the cookie returns a result that permits nothing.
 
 Every result carries `status`, `permittedPurposeIds` and `prompt`. Decide each optional step from `permittedPurposeIds`, not from `status` alone: a decision made with Reject all is `active` and permits nothing. `prompt` says whether the browser asks the visitor again, for a server that renders the consent surface itself. A decided result also carries the record's `decidedAt`, `expiresAt`, `method` and `policyVersion`. Results and their lists are frozen.
 
