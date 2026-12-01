@@ -15,6 +15,7 @@ import {
   type PolicyDefinition,
   type PolicySnapshot,
   type ProcessingRestrictionSet,
+  type RegionProfileOptions,
   type StorageLike,
 } from "@opencookie-dev/core";
 import {
@@ -398,6 +399,15 @@ export interface BootstrapOpenCookieOptions {
     receipt: ConsentReceipt,
     context?: OpenCookiePortContext,
   ) => Promise<void>;
+  /**
+   * Regions the site names as opt-out, the purposes that run there until the
+   * visitor objects, and the visitor's region as the site's server decided
+   * it. Handed to `createOpenCookie` as it is, which refuses a malformed
+   * profile with a `TypeError` before anything is mounted. While its default
+   * applies, the banner stays closed and the settings show those purposes on,
+   * with Reject all.
+   */
+  readonly regionProfile?: RegionProfileOptions;
   readonly store?: DecisionStore;
   readonly storage?: StorageLike;
   readonly storageKey?: string;
@@ -786,6 +796,9 @@ export function prepareVanillaBrowserRuntime(
           ...(options.receipt === undefined
             ? {}
             : { receipt: options.receipt }),
+          ...(options.regionProfile === undefined
+            ? {}
+            : { regionProfile: options.regionProfile }),
           resourcePolicy: resourceResult.resourcePolicy,
           store,
         });
