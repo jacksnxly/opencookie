@@ -90,6 +90,15 @@ export const BUDGETS = new Map([
     },
   ],
   [
+    "core server ESM",
+    {
+      packageName: "core server",
+      exactBytes: 13_755,
+      expectedPath: "packages/core/dist/server.js",
+      compression: "gzip",
+    },
+  ],
+  [
     "vanilla auto IIFE",
     {
       packageName: "vanilla",
@@ -116,6 +125,7 @@ const CORE_EXPORTS = new Map([
   ["./domain", "packages/core/dist/domain.js"],
   ["./infrastructure", "packages/core/dist/infrastructure.js"],
   ["./reconciliation", "packages/core/dist/reconciliation.js"],
+  ["./server", "packages/core/dist/server.js"],
 ]);
 
 const CORE_API_CONFIGS = [
@@ -124,6 +134,7 @@ const CORE_API_CONFIGS = [
   "api-extractor.domain.json",
   "api-extractor.infrastructure.json",
   "api-extractor.reconciliation.json",
+  "api-extractor.server.json",
   "api-extractor.json",
 ];
 
@@ -133,6 +144,7 @@ const CORE_API_REPORTS = [
   "core-domain.api.md",
   "core-infrastructure.api.md",
   "core-reconciliation.api.md",
+  "core-server.api.md",
   "core.api.md",
 ];
 

@@ -165,6 +165,7 @@ test("publishes only the explicit core product and layer entry points", () => {
     "./domain": dualEntry("domain"),
     "./infrastructure": dualEntry("infrastructure"),
     "./reconciliation": dualEntry("reconciliation"),
+    "./server": dualEntry("server"),
   });
   assert.equal(Object.hasOwn(manifest.exports, "./low-level"), false);
 
@@ -174,6 +175,7 @@ test("publishes only the explicit core product and layer entry points", () => {
     "domain",
     "infrastructure",
     "reconciliation",
+    "server",
   ]) {
     assert.equal(
       existsSync(path.join(coreRoot, `src/${entry}.ts`)),
@@ -234,6 +236,11 @@ test("assigns every public core JavaScript entry its fixed gzip budget", () => {
         name: "core auto ESM",
         path: "packages/core/dist/auto.js",
       },
+      {
+        measured: "gzip",
+        name: "core server ESM",
+        path: "packages/core/dist/server.js",
+      },
     ],
   );
 
@@ -277,6 +284,7 @@ test("discovers one predictably named API contract for every core entry", () => 
     "api-extractor.infrastructure.json",
     "api-extractor.json",
     "api-extractor.reconciliation.json",
+    "api-extractor.server.json",
   ]);
   assert.deepEqual(apiReports, [
     "core-application.api.md",
@@ -284,6 +292,7 @@ test("discovers one predictably named API contract for every core entry", () => 
     "core-domain.api.md",
     "core-infrastructure.api.md",
     "core-reconciliation.api.md",
+    "core-server.api.md",
     "core.api.md",
   ]);
 });
