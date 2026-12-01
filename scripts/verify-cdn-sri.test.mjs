@@ -7,6 +7,7 @@ import {
   CDN_BUILD_COMMAND,
   assertCdnScriptMarkup,
   canonicalCdnUrl,
+  cdnSriPassLines,
   proveCrossOriginSri,
   sha384Integrity,
   validateCdnIntegrityMetadata,
@@ -55,6 +56,18 @@ test("accepts only an exact package version and a SHA-384 digest", () => {
         integrity: metadata.integrity.replace("sha384-", "sha256-"),
       }),
     /SHA-384/iu,
+  );
+});
+
+test("says it checked the packed drop-in, and names the pinned URL as not fetched", () => {
+  assert.deepEqual(cdnSriPassLines(metadata), [
+    "CDN SRI PASS: the packed dist/auto.iife.js of @opencookie-dev/vanilla@0.1.0 matches the pinned integrity.",
+    "Pinned integrity: sha384-569b1nnHrx/UdPqYNZS7A7gdEeRZZaRz8kzyBqO3D2qhLcDvh+iLpo64ZeC78/s3",
+    "Pinned URL (not fetched): https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.1.0/dist/auto.iife.js",
+  ]);
+  assert.throws(
+    () => cdnSriPassLines({ ...metadata, version: "latest" }),
+    /exact semantic version/iu,
   );
 });
 
