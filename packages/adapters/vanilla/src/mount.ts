@@ -84,7 +84,9 @@ export interface VanillaOpenCookieMountOptions {
 
 /**
  * The shared host's options: a mount's, with one copy chosen, and what only a
- * binding's runtime passes.
+ * binding's runtime passes. `mountOpenCookie` hands over the caller's own
+ * object instead, whose `copy` may still be a list, and passes the copy it
+ * chose as the host's last argument; the host then never reads `copy` here.
  *
  * @internal
  */
