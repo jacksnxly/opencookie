@@ -74,32 +74,37 @@ export type GoogleTagSetCommand = (...call: GoogleTagSetCall) => void;
 export type GoogleConsentModeImplementation = "advanced" | "basic";
 
 /**
- * The Consent Mode broadcaster's options. `adsDataRedaction` is off unless set
- * to `true`; then `command` must also take the ads data redaction call.
+ * The Consent Mode broadcaster's options, with ads data redaction off.
  *
  * @public
  */
-export type GoogleConsentModeBroadcasterOptions =
-  | {
-      /** Off: the broadcaster sends Consent Mode calls only. */
-      readonly adsDataRedaction?: false;
-      readonly command: GoogleConsentModeCommand;
-      readonly mode?: GoogleConsentModeImplementation;
-      readonly waitForUpdateMs?: number;
-    }
-  | {
-      /**
-       * Sends `gtag("set", "ads_data_redaction", true)` right after the denied
-       * default. While `ad_storage` is denied, Google then redacts ad click
-       * identifiers in Google Ads and Floodlight requests; it has no effect
-       * once `ad_storage` is granted. `command` must also take this call, as
-       * `gtag` does.
-       */
-      readonly adsDataRedaction: true;
-      readonly command: GoogleConsentModeCommand & GoogleTagSetCommand;
-      readonly mode?: GoogleConsentModeImplementation;
-      readonly waitForUpdateMs?: number;
-    };
+export interface GoogleConsentModeBroadcasterOptions {
+  /** Off: the broadcaster sends Consent Mode calls only. */
+  readonly adsDataRedaction?: false;
+  readonly command: GoogleConsentModeCommand;
+  readonly mode?: GoogleConsentModeImplementation;
+  readonly waitForUpdateMs?: number;
+}
+
+/**
+ * The Consent Mode broadcaster's options with ads data redaction on: `command`
+ * must also take the ads data redaction call.
+ *
+ * @public
+ */
+export interface GoogleConsentModeRedactingBroadcasterOptions {
+  /**
+   * Sends `gtag("set", "ads_data_redaction", true)` right after the denied
+   * default. While `ad_storage` is denied, Google then redacts ad click
+   * identifiers in Google Ads and Floodlight requests; it has no effect once
+   * `ad_storage` is granted. `command` must also take this call, as `gtag`
+   * does.
+   */
+  readonly adsDataRedaction: true;
+  readonly command: GoogleConsentModeCommand & GoogleTagSetCommand;
+  readonly mode?: GoogleConsentModeImplementation;
+  readonly waitForUpdateMs?: number;
+}
 
 /** @public */
 export type GoogleConsentModeBroadcastResult =
@@ -194,7 +199,9 @@ export function projectGoogleConsentModePurposeState(
 
 /** @public */
 export function createGoogleConsentModeBroadcaster(
-  options: GoogleConsentModeBroadcasterOptions,
+  options:
+    | GoogleConsentModeBroadcasterOptions
+    | GoogleConsentModeRedactingBroadcasterOptions,
 ): GoogleConsentModeBroadcaster {
   const mode = options.mode ?? "basic";
   if (
