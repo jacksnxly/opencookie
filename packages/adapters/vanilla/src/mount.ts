@@ -61,6 +61,8 @@ export interface VanillaOpenCookieMountOptions {
    * `data-oc-stores` tokens without a `purpose=` prefix, keyed by purpose:
    * `{ analytics: ["cookie:ph_*_posthog"] }`. Whenever a purpose is not
    * permitted, its stores are deleted before `opencookie:change` reports it.
+   * A name that could match OpenCookie's own stored decision, such as one
+   * starting with `opencookie`, is refused.
    */
   readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
 }
