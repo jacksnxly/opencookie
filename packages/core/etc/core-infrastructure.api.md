@@ -81,8 +81,7 @@ export interface AccessEnforcementResult {
 export interface AllowedResourceAccess {
     // (undocumented)
     readonly access: "allowed";
-    // (undocumented)
-    readonly basis: "declared-exception" | "explicit-consent";
+    readonly basis: "declared-exception" | "explicit-consent" | "opt-out-region";
     // (undocumented)
     readonly blockReasons: readonly [];
     // (undocumented)
