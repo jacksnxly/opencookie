@@ -202,13 +202,13 @@ export interface OpenCookieChangeDetail {
 }
 
 // @public
-export const VANILLA_COPY_DE: Readonly<VanillaOpenCookieCopy>;
+export const VANILLA_COPY_DE: VanillaOpenCookieCopy;
 
 // @public
-export const VANILLA_COPY_DE_DU: Readonly<VanillaOpenCookieCopy>;
+export const VANILLA_COPY_DE_DU: VanillaOpenCookieCopy;
 
 // @public
-export const VANILLA_COPY_EN: Readonly<VanillaOpenCookieCopy>;
+export const VANILLA_COPY_EN: VanillaOpenCookieCopy;
 
 // @public
 export interface VanillaGoogleConsentModeOptions extends GoogleConsentModeBroadcasterOptions {
