@@ -9,6 +9,7 @@ import type {
   DecisionStoreReadResult,
   PersistedConsentState,
 } from "../../application/runtime/initialize-consent.js";
+import { candidates, COOKIE_NAME } from "./cookie-header.js";
 import {
   decodeDecisionRecordEnvelope,
   encodeDecisionRecordEnvelope,
@@ -75,7 +76,6 @@ interface CookieScope {
   readonly secure: boolean;
 }
 
-const COOKIE_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const FORBIDDEN_DNS_HOST_CHARACTERS = "/:;,%=?#@[]\\";
 const FORBIDDEN_IPV6_HOST_CHARACTERS = "/;,%=?#@\\";
@@ -331,17 +331,6 @@ function validateOptions(options: CookieDecisionStoreOptions): CookieScope {
     maxAgeSeconds: options.maxAgeSeconds,
     secure: options.secure ?? false,
   };
-}
-
-function candidates(cookieHeader: string, key: string): string[] {
-  const values: string[] = [];
-  for (const segment of cookieHeader.split(";")) {
-    const candidate = segment.trim();
-    const separator = candidate.indexOf("=");
-    if (separator < 0 || candidate.slice(0, separator) !== key) continue;
-    values.push(candidate.slice(separator + 1));
-  }
-  return values;
 }
 
 function attributes(scope: CookieScope, maxAgeSeconds?: number): string {
