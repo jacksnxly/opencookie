@@ -252,11 +252,14 @@ function carriesGpcSignal(secGpc: unknown): boolean {
 /**
  * Creates a reader for the consent decision the browser stores in its cookie,
  * so a server can act on the same decision under the same installed policy.
- * It permits no more than the browser would at the same moment, except that it
- * judges expiry on the server's clock: while a visitor's clock runs ahead, a
- * decision the browser has let expire still reads as active here. Whatever it
- * cannot trust permits nothing. The options are verified once, and a
- * `TypeError` names the first invalid one.
+ * It never permits a purpose the stored decision does not grant. It reads a
+ * decision the browser is still restoring as that decision, and a choice the
+ * browser is still saving as the purposes both decisions grant, while the
+ * browser permits nothing until it confirms them. It judges expiry on the
+ * server's clock: while a visitor's clock runs ahead, a decision the browser
+ * has let expire still reads as active here. Whatever it cannot trust permits
+ * nothing. The options are verified once, and a `TypeError` names the first
+ * invalid one.
  *
  * @public
  */
