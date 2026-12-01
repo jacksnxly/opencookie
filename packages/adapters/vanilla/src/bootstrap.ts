@@ -552,23 +552,22 @@ export function prepareVanillaBrowserRuntime(
       }
     }
   }
+  // The default store saves under the trimmed key, so the purposeStores
+  // refusal and the cross-tab reader below use the same key. A blank key, or
+  // one that is not a string, is reported by the store.
+  const trimmedKey =
+    typeof options.storageKey === "string"
+      ? options.storageKey.trim()
+      : undefined;
   // A store declared under a purpose the policy lacks, or one that could
-  // match the stored decision under its key, is refused here too. The
-  // default store saves under the trimmed key; a key that is not a string is
-  // reported by the store.
+  // match the stored decision under its key, is refused here too.
   if (options.purposeStores !== undefined) {
-    parsePurposeStores(
-      options.purposeStores,
-      [...knownPurposeIds],
-      typeof options.storageKey === "string"
-        ? options.storageKey.trim()
-        : undefined,
-    );
+    parsePurposeStores(options.purposeStores, [...knownPurposeIds], trimmedKey);
   }
 
   // Another tab's decision is noticed by reading the store. The default store
   // is read through its storage, so the reads never permit a write.
-  const decisionKey = options.storageKey ?? "opencookie.consent";
+  const decisionKey = trimmedKey ?? "opencookie.consent";
   const callerStore = options.store;
   const callerStorage = options.storage;
   const defaultStorage = defaultBrowserStorage(document);
