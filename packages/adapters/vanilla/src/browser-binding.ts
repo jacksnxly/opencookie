@@ -107,8 +107,9 @@ export interface OpenCookieBrowserMountOptions {
    * `{ analytics: ["cookie:ph_*_posthog"] }`. Whenever a purpose is not
    * permitted, its stores are deleted before `opencookie:change` reports it.
    * A name that could match OpenCookie's own stored decision, such as one
-   * starting with `opencookie`, is refused, and the keys the client's store
-   * keeps its decision under are never deleted.
+   * starting with `opencookie`, is refused, and a Web Storage key the
+   * client's store keeps its decision under is never deleted. A decision
+   * cookie's name is not visible here: never declare it.
    */
   readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
 }
@@ -437,8 +438,9 @@ export function createOpenCookieBrowserBinding(
           ...(mountOptions.purposeStores === undefined
             ? {}
             : { purposeStores: mountOptions.purposeStores }),
-          // The client's store keeps its decision under keys of its own,
-          // which a declared pattern can match; they are never deleted.
+          // The client's store keeps its decision under Web Storage keys of
+          // its own, which a declared pattern can match; they are never
+          // deleted. A cookie store's name does not pass through the port.
           keepStorageName: (name) => decisionKeys.has(name),
           ...(ownEntryPoint === undefined ? {} : { ownEntryPoint }),
           beforeResourceReconciliation: () => precedingRuntimeCleanup,
