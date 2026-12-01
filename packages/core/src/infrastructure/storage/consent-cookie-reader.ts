@@ -56,7 +56,7 @@ export interface ConsentCookieReaderOptions {
 
 /** @public */
 export interface ConsentCookieReadOptions {
-  /** The current time, in epoch milliseconds. */
+  /** The current time in epoch milliseconds, such as `Date.now()`. */
   readonly now: number;
   /**
    * The request's `Sec-GPC` header. Only exactly `1` is the signal. A request
@@ -108,8 +108,10 @@ export type ConsentCookieReadResult =
 /** @public */
 export interface ConsentCookieReader {
   /**
-   * Reads the decision in one request's Cookie header. Only an invalid `now`
-   * throws: a missing, duplicated, malformed or foreign cookie reads as a
+   * Reads the decision in one request's Cookie header. Only `now` makes it
+   * throw a `TypeError`: when it is not a safe integer, or is below 10^12
+   * (September 2001) and so not epoch milliseconds, such as a time in
+   * seconds. A missing, duplicated, malformed or foreign cookie reads as a
    * result that permits nothing.
    */
   readonly read: (
@@ -289,6 +291,14 @@ export function createConsentCookieReader(
     }
     if (typeof now !== "number" || !Number.isSafeInteger(now)) {
       throw new TypeError("now must be a finite safe integer.");
+    }
+    // A decision is read no earlier than its own latest transition, so a time
+    // in seconds, zero or a negative number would read an expired decision as
+    // active. Epoch milliseconds passed 10^12 in September 2001.
+    if (now < 1_000_000_000_000) {
+      throw new TypeError(
+        "now must be epoch milliseconds, such as Date.now().",
+      );
     }
 
     const matches =
