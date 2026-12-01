@@ -16,19 +16,28 @@ export interface ConsentCookieReaderOptions {
     };
     readonly installedPolicy: InstalledOpenCookiePolicy;
     readonly key?: string;
+    readonly regionProfile?: {
+        readonly optOutPurposeIds: readonly string[];
+        readonly optOutRegions: readonly string[];
+    };
 }
 
 // @public (undocumented)
 export interface ConsentCookieReadOptions {
     readonly now: number;
+    readonly region?: string | null | undefined;
     readonly secGpc?: string | null | undefined;
 }
 
 // @public
 export type ConsentCookieReadResult = {
     readonly permittedPurposeIds: readonly string[];
+    readonly prompt: boolean;
+    readonly status: "first-visit";
+} | {
+    readonly permittedPurposeIds: readonly string[];
     readonly prompt: true;
-    readonly status: "first-visit" | "pending";
+    readonly status: "pending";
 } | {
     readonly permittedPurposeIds: readonly string[];
     readonly prompt: true;
