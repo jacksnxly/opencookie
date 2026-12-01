@@ -47,7 +47,11 @@ build and the unit tests in a few minutes. Run it before every push.
    behaviour is proved in `tests/e2e`.
 2. **Make it pass** with the smallest change that does.
 3. **Run the checks.** `pnpm verify:fast` locally. Vitest does not type-check,
-   so run `pnpm typecheck` too after editing a test.
+   so run `pnpm typecheck` too after editing a test. A test that imports a
+   workspace package by name, as the adapter and CLI tests import core, loads
+   that package's built `dist`, not its source. After changing a package, run
+   `pnpm build:packages` before running such a test file alone;
+   `pnpm verify:fast` builds before it tests.
 4. **Add a changeset** for anything a user of a published package would notice:
    `pnpm changeset`. Pick the packages and the semver level, and describe the
    change from the user's side.
