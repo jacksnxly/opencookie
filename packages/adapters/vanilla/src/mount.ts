@@ -1210,10 +1210,14 @@ export function mountOpenCookieHost(
   };
   // What the visitor permits is announced as soon as this tab enforces it: a
   // narrowing before it is stored, a grant once it is. While a changed choice
-  // is stored, this tab permits nothing for a moment, so until storing it
-  // fails, a purpose already announced that the choice grants stays in the
-  // list: `revoked` names only what the choice drops. Once storing fails, the
-  // runtime's own list, which keeps only what is safe, is announced.
+  // is stored, this tab permits nothing for a moment. In the broadcast phase,
+  // the only one in which the choice's write has been read back and matched,
+  // a purpose already announced that the choice grants stays in the list, so
+  // `revoked` names only what the choice drops. In the persistence phase,
+  // after a failed write, the runtime's list is already conservative: at most
+  // what both the stored decision and the choice grant, and empty after an
+  // unsafe failure, which can delete the stored decision. That list is
+  // announced as it is.
   let announcedPermitted: readonly string[] | undefined;
   const announcePermitted = (): void => {
     const { pendingGrant, runtime } = client.getSnapshot();
