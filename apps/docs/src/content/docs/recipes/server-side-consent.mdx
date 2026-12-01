@@ -1,0 +1,75 @@
+---
+title: Read the decision on the server
+description: Read the consent decision a visitor's browser stored in its cookie, with the browser's fail-closed rules.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import RunnableSample from '../../../components/RunnableSample.astro';
+
+Some decisions belong on the server. A page can leave a tag loader out of the HTML it renders, and a server can send an event of its own, only while the visitor permits that purpose. `createConsentCookieReader` from `@opencookie-dev/core/server` reads the decision the browser stored in its consent cookie and applies the browser's rules to it: anything it cannot confirm permits nothing.
+
+The entry has no runtime dependencies and uses no Node.js API, so the same reader runs on a Node.js server, in an edge runtime, or anywhere else a request carries a Cookie header.
+
+## Read a request
+
+Create the reader once, when the server starts, then call `read` with each request's Cookie header and the server's clock.
+
+<RunnableSample id="server-side-consent" title="server-consent.ts" />
+
+- A Fetch API `Request` gives the header as `request.headers.get("cookie")`, which is `null` when the request carries no cookie.
+- A `node:http` request gives it as `request.headers.cookie`. Node.js joins repeated Cookie headers into one value with `;`, and the reader finds the decision in it as the browser does.
+- `now` is the server's time in epoch milliseconds, usually `Date.now()`. It must be a safe integer, or `read` throws a `TypeError`. Nothing else makes `read` throw: every problem with the cookie returns a result that permits nothing.
+
+Every result carries `status`, `permittedPurposeIds` and `prompt`. Decide each optional step from `permittedPurposeIds`, not from `status` alone: a decision made with Reject all is `active` and permits nothing. `prompt` says whether the browser asks the visitor again, for a server that renders the consent surface itself. A decided result also carries the record's `decidedAt`, `expiresAt`, `method` and `policyVersion`. Results and their lists are frozen.
+
+A decision dated ahead of the server's clock, because the visitor's clock runs fast, is read as made now, as the browser reads it.
+
+## Store the decision where the server can read it
+
+The browser keeps the decision in Web Storage by default, and Web Storage never reaches a server: the reader finds no cookie and reads a first visit, which permits nothing. Store the decision in a cookie instead. A site that bundles its own integration passes `createCookieDecisionStore` from `@opencookie-dev/core/infrastructure` to `bootstrapOpenCookie` as its `store`. The drop-in stores the decision in a cookie with `data-oc-storage="cookie"`, but read the caution below about its policy first.
+
+The cookie is named `opencookie-consent` unless the browser names another, with `data-oc-storage-key` or the store's `key`. Give the reader the same name as `key`. Creating a reader with a name that is not a valid cookie name throws a `TypeError`.
+
+The cookie is written for the path `/` with `SameSite=Lax`, and only for the page's own host unless you [share it across subdomains](/recipes/subdomain-scope/). A request to another host does not carry it, nor does a request another site starts in the background, and the reader then reads a first visit.
+
+Its value is the URI-encoded JSON of an envelope that holds the confirmed `record`, any `pendingGrant` and a `schemaVersion`. The format belongs to OpenCookie and changes with `schemaVersion`, so read it with the reader instead of parsing it yourself.
+
+## Give both sides the same policy
+
+The reader decides with the policy the browser runs. Install the policy as JSON with `opencookie policy install --out src/opencookie-policy.json`, pass that file to `bootstrapOpenCookie` as `installedPolicy` in the browser, and pass the same file to the reader; see [Install for a site that bundles its own integration](/reference/cli/#install-for-a-site-that-bundles-its-own-integration). The reader checks the file once, when you create it, as the bootstrap does: it derives both digests again from `policy` and throws a `TypeError` when either differs from the recorded one.
+
+Deploy the browser bundle and the server from the same install. A decision recorded under another policy version, catalogue or decision surface reads as `policy-identity-mismatch` and permits nothing.
+
+The reader knows only the installed policy, as a browser given no policy history does. A site that passes `policyHistory` to the browser carries unaffected decisions across a [policy change](/recipes/policy-versioning/). The reader does not yet, so after a policy change the server can permit less than the browser until the visitor decides again. It never permits more.
+
+<Aside type="caution" title="A drop-in page has no policy file">
+The drop-in builds its one-purpose policy from its `data-oc-*` attributes, and `opencookie policy install` cannot write a policy file for a [plain-HTML page](/getting-started/plain-html/) yet. Until it can, there is no installed policy file to give the reader that matches a drop-in page's decisions.
+</Aside>
+
+## What permits nothing
+
+| Result | When |
+| --- | --- |
+| `first-visit` | The request carries no cookie under the key. |
+| `pending` | The browser holds a choice it has not yet confirmed by reading it back, and no earlier decision. |
+| `invalid`, reason `ambiguous-duplicate` | Two or more cookies carry the key, for example one per path or domain. |
+| `invalid`, reason `malformed-json` | The value does not decode as URI-encoded JSON. |
+| `invalid`, reason `future-schema` | A newer version of OpenCookie wrote the value. |
+| `invalid`, reason `invalid-record` | The record fails the browser's own validation. |
+| `invalid`, reason `policy-identity-mismatch` | The decision was made under another policy version, catalogue or decision surface. |
+| `expired` | The decision is past its `expiresAt`. |
+| `withdrawn` | The visitor withdrew consent. |
+
+A choice the browser has not confirmed counts for nothing, even on top of an earlier decision: the reader then returns the earlier decision. An `active` decision permits exactly the purposes it grants.
+
+## Global Privacy Control
+
+Create the reader with `globalPrivacyControl` and the purposes the signal restricts, as you would for the browser bootstrap, and pass each request's `Sec-GPC` header as `secGpc`. When the header is exactly `1`, those purposes leave `permittedPurposeIds` for that request. The signal never adds a purpose and never changes the stored decision. Without `globalPrivacyControl`, the reader ignores the header. The [GPC recipe](/recipes/signals/) explains how OpenCookie resolves the signal in the browser.
+
+## The cookie is a choice, not evidence
+
+The cookie lives in the visitor's browser, where the visitor or any script on the page can change or delete it. The reader checks that the record is well formed and was made under the installed policy. It cannot tell a record the browser wrote from one written by hand. Use what it returns to decide what this response may do for this visitor, not as proof that consent was given: [consent receipts](/operating/run-a-site/#keep-the-evidence) are the record for that. OpenCookie is a technical tool, not legal advice.
+
+## Primary references
+
+Accessed 2026-12-01: the [W3C GPC Working Draft](https://www.w3.org/TR/gpc/) defines the `Sec-GPC` header and its one value, `1`; [RFC 6265](https://www.rfc-editor.org/rfc/rfc6265#section-5.4) says a user agent sends at most one Cookie header and that servers should not rely on the order of cookies in it; the [Node.js HTTP documentation](https://nodejs.org/docs/latest-v24.x/api/http.html#messageheaders) describes how repeated request headers are joined; and [MDN](https://developer.mozilla.org/en-US/docs/Web/API/Headers/get) describes `Headers.get()`.

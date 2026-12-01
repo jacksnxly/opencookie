@@ -105,6 +105,9 @@ async function materializeDisplayedSamples() {
             "@opencookie-dev/core/reconciliation": [
               path.join(repoRoot, "packages/core/src/reconciliation.ts"),
             ],
+            "@opencookie-dev/core/server": [
+              path.join(repoRoot, "packages/core/src/server.ts"),
+            ],
             "@opencookie-dev/next": [
               path.join(repoRoot, "packages/adapters/next/src/index.ts"),
             ],
