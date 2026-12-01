@@ -4,6 +4,8 @@ import {
   type PersistedDecisionRecord,
 } from "../../application/runtime/persisted-consent-record.js";
 import { projectConsentRuntimeState } from "../../application/runtime/project-consent-runtime.js";
+import { projectConsentRuntimeStateWith } from "../../application/runtime/project-consent-runtime-kernel.js";
+import { projectVerifiedConsentPolicy } from "../../application/runtime/verified-consent-runtime-projector.js";
 import { CONSENT_RECORD_SCHEMA_VERSION } from "../../domain/consent-decisioning/index.js";
 import {
   createPolicySnapshot,
@@ -21,6 +23,10 @@ import {
   captureDataArray,
   captureDataProperty,
 } from "../../domain/shared/capture-data-property.js";
+import {
+  resolveOptOutEffectiveAccess,
+  resolveRegionOptOut,
+} from "../../domain/terminal-enforcement/index.js";
 import { candidates, COOKIE_NAME } from "./cookie-header.js";
 import { decodeDecisionRecordEnvelope } from "./decision-record-codec.js";
 
@@ -52,12 +58,38 @@ export interface ConsentCookieReaderOptions {
   readonly installedPolicy: InstalledOpenCookiePolicy;
   /** The consent cookie's name: `opencookie-consent` unless the site chose another. */
   readonly key?: string;
+  /**
+   * Regions the site names as opt-out, and the purposes that run there until
+   * the visitor objects, as the browser's `regionProfile` option names them.
+   * It is checked against the installed policy's purposes as the browser
+   * checks it, and a malformed profile throws a `TypeError` here. Without a
+   * decision cookie, a request from a region it lists permits these
+   * purposes, less those `globalPrivacyControl` restricts for `Sec-GPC: 1`
+   * and every purpose that depends on one, and does not prompt. Every
+   * decision cookie reads as without a profile. Its shape is the browser
+   * option's `RegionProfileOptions` without `region`: the visitor's region
+   * comes with each read, and a region given here is ignored.
+   */
+  readonly regionProfile?: {
+    readonly optOutPurposeIds: readonly string[];
+    readonly optOutRegions: readonly string[];
+  };
 }
 
 /** @public */
 export interface ConsentCookieReadOptions {
   /** The current time in epoch milliseconds, such as `Date.now()`. */
   readonly now: number;
+  /**
+   * The visitor's region for this request, as the site's server decided it,
+   * for example `US` or `US-CA`: an ISO 3166-1 alpha-2 code or an ISO 3166-2
+   * subdivision, compared after ASCII upper-casing. A country the reader's
+   * `regionProfile` lists covers its subdivisions; a listed subdivision does
+   * not cover its country. Only an own data property is read. A region that
+   * is missing, not a string, not a code or not listed reads as without a
+   * profile. OpenCookie never looks a region up itself.
+   */
+  readonly region?: string | null | undefined;
   /**
    * The request's `Sec-GPC` header. Only exactly `1` is the signal. A request
    * that repeats the header, joined with commas, carries it when any copy is
@@ -67,21 +99,30 @@ export interface ConsentCookieReadOptions {
 }
 
 /**
- * The stored decision as a server may act on it. Only an `active` decision
- * permits a purpose; every other status permits nothing. A new choice the
- * browser is still storing only removes purposes: it never adds one.
+ * The stored decision as a server may act on it. An `active` decision permits
+ * the purposes it grants, and a first visit from a region the reader's
+ * `regionProfile` lists permits that profile's purposes; every other status
+ * permits nothing. A new choice the browser is still storing only removes
+ * purposes: it never adds one.
  *
  * @public
  */
 export type ConsentCookieReadResult =
   | {
       readonly permittedPurposeIds: readonly string[];
-      readonly prompt: true;
       /**
-       * `first-visit`: no decision cookie. `pending`: only a grant the browser
-       * has not read back yet.
+       * `false` only from a region the reader's `regionProfile` lists, where
+       * the browser does not prompt either.
        */
-      readonly status: "first-visit" | "pending";
+      readonly prompt: boolean;
+      /** No decision cookie. */
+      readonly status: "first-visit";
+    }
+  | {
+      readonly permittedPurposeIds: readonly string[];
+      readonly prompt: true;
+      /** Only a grant the browser has not read back yet. */
+      readonly status: "pending";
     }
   | {
       readonly permittedPurposeIds: readonly string[];
@@ -111,8 +152,9 @@ export interface ConsentCookieReader {
    * Reads the decision in one request's Cookie header. Only `now` makes it
    * throw a `TypeError`: when it is not a safe integer, or is below 10^12
    * (September 2001) and so not epoch milliseconds, such as a time in
-   * seconds. A missing, duplicated, malformed or foreign cookie reads as a
-   * result that permits nothing.
+   * seconds. A duplicated, malformed or foreign cookie reads as a result
+   * that permits nothing, and so does a missing one, unless the reader's
+   * `regionProfile` lists the request's `region`.
    */
   readonly read: (
     cookieHeader: string | null | undefined,
@@ -221,6 +263,37 @@ function gpcPurposeIds(
   return Object.freeze(checked);
 }
 
+/** A region profile's two lists, captured as data and checked. */
+interface RegionProfileLists {
+  readonly optOutPurposeIds: readonly unknown[] | undefined;
+  readonly optOutRegions: readonly unknown[] | undefined;
+}
+
+/**
+ * Captures the profile's two lists once, as data, and checks them against
+ * the policy's purposes with the browser's own rule, which throws its
+ * `TypeError` for a malformed profile. A region given here is never read.
+ */
+function regionProfileLists(
+  options: unknown,
+  snapshot: PolicySnapshot,
+): RegionProfileLists | undefined {
+  const captured = captureDataProperty(options, "regionProfile");
+  // An accessor or inherited profile is as malformed as a bad list.
+  const profile = captured === undefined ? null : captured?.value;
+  if (profile === undefined) return undefined;
+  const list = (name: string) => {
+    const entries = captureDataArray(captureDataProperty(profile, name)?.value);
+    return entries && Object.freeze(entries);
+  };
+  const lists = Object.freeze({
+    optOutPurposeIds: list("optOutPurposeIds"),
+    optOutRegions: list("optOutRegions"),
+  });
+  resolveRegionOptOut(lists, snapshot.policy.purposes);
+  return lists;
+}
+
 function permitsNothing(
   status: "first-visit" | "pending",
 ): ConsentCookieReadResult {
@@ -252,7 +325,9 @@ function carriesGpcSignal(secGpc: unknown): boolean {
 /**
  * Creates a reader for the consent decision the browser stores in its cookie,
  * so a server can act on the same decision under the same installed policy.
- * It never permits a purpose the stored decision does not grant. It reads a
+ * It never permits a purpose a stored decision does not grant. Without a
+ * decision cookie it permits nothing, except the purposes of a region profile
+ * from a region that profile lists, as the browser does. It reads a
  * decision the browser is still restoring as that decision, and a choice the
  * browser is still saving as the purposes both decisions grant, while the
  * browser can permit less, or nothing, until it confirms them. It judges
@@ -274,6 +349,7 @@ export function createConsentCookieReader(
     ownValue(options, "globalPrivacyControl", noGpcPurpose),
     policySnapshot,
   );
+  const regionProfile = regionProfileLists(options, policySnapshot);
   const defined = defineResourcePolicy({
     policy: policySnapshot.policy,
     resources: [],
@@ -306,9 +382,55 @@ export function createConsentCookieReader(
       );
     }
 
+    const privacy =
+      restrictedByGpc !== undefined && carriesGpcSignal(secGpc)
+        ? {
+            privacyRestrictions: resolveGpcRestrictions({
+              resolution: resolveGpcSignal({
+                navigationId: REQUEST,
+                observations: [
+                  {
+                    navigationId: REQUEST,
+                    observedAtMs: now,
+                    source: "server",
+                    value: "enabled",
+                  },
+                ],
+              }),
+              whenEnabled: { purposeIds: restrictedByGpc },
+            }),
+          }
+        : {};
+
     const matches =
       typeof cookieHeader === "string" ? candidates(cookieHeader, key) : [];
-    if (matches.length === 0) return permitsNothing("first-visit");
+    if (matches.length === 0) {
+      // Without a decision cookie, a region the profile lists has the
+      // browser's opt-out default after its empty read: the browser's own
+      // projection, with the signal's restrictions and their dependants. The
+      // region is read as data only, so reading it never throws.
+      const optOut =
+        regionProfile &&
+        resolveRegionOptOut(
+          {
+            ...regionProfile,
+            region: captureDataProperty(readOptions, "region")?.value,
+          },
+          policySnapshot.policy.purposes,
+        );
+      if (optOut === undefined) return permitsNothing("first-visit");
+      const runtime = projectConsentRuntimeStateWith(
+        { now, policySnapshot, ...privacy, resourcePolicy },
+        projectVerifiedConsentPolicy,
+        resolveOptOutEffectiveAccess,
+        optOut,
+      );
+      return Object.freeze({
+        permittedPurposeIds: runtime.permittedPurposeIds,
+        prompt: runtime.consentEvaluation.prompt,
+        status: "first-visit",
+      });
+    }
     if (matches.length > 1) return invalid("ambiguous-duplicate");
     let stored: ReturnType<typeof decodeDecisionRecordEnvelope>;
     try {
@@ -341,25 +463,6 @@ export function createConsentCookieReader(
       return invalid("policy-identity-mismatch");
     }
 
-    const privacy =
-      restrictedByGpc !== undefined && carriesGpcSignal(secGpc)
-        ? {
-            privacyRestrictions: resolveGpcRestrictions({
-              resolution: resolveGpcSignal({
-                navigationId: REQUEST,
-                observations: [
-                  {
-                    navigationId: REQUEST,
-                    observedAtMs: now,
-                    source: "server",
-                    value: "enabled",
-                  },
-                ],
-              }),
-              whenEnabled: { purposeIds: restrictedByGpc },
-            }),
-          }
-        : {};
     // The browser never reads a stored state earlier than its latest
     // transition: the kernel lifts its clock to the state's `stateTime`, the
     // latest of the record's time and, for a choice it is still storing, that
