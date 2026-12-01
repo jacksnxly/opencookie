@@ -516,6 +516,65 @@ async function returningVisit(markup: string, entry: Entry) {
   return { errors, page, started };
 }
 
+/**
+ * Watches the window's load and interaction listeners from now on. The
+ * function it returns lists the types of those still registered: neither
+ * removed nor aborted.
+ */
+function watchWindowListeners(page: Awaited<ReturnType<typeof openPage>>) {
+  const watched = new Set<string>(["load", ...INTERACTIONS]);
+  interface Registration {
+    readonly capture: boolean;
+    readonly listener: unknown;
+    removed: boolean;
+    readonly signal: AbortSignal | undefined;
+    readonly type: string;
+  }
+  const registrations: Registration[] = [];
+  const view = page.window as unknown as {
+    addEventListener: (...args: unknown[]) => void;
+    removeEventListener: (...args: unknown[]) => void;
+  };
+  const add = view.addEventListener.bind(view);
+  const remove = view.removeEventListener.bind(view);
+  const captureOf = (options: unknown): boolean =>
+    options === true ||
+    (typeof options === "object" &&
+      options !== null &&
+      (options as AddEventListenerOptions).capture === true);
+  view.addEventListener = (type, listener, options) => {
+    if (typeof type === "string" && watched.has(type)) {
+      registrations.push({
+        capture: captureOf(options),
+        listener,
+        removed: false,
+        signal: (options as AddEventListenerOptions | undefined)?.signal,
+        type,
+      });
+    }
+    add(type, listener, options);
+  };
+  view.removeEventListener = (type, listener, options) => {
+    for (const registration of registrations) {
+      if (
+        registration.type === type &&
+        registration.listener === listener &&
+        registration.capture === captureOf(options)
+      ) {
+        registration.removed = true;
+      }
+    }
+    remove(type, listener, options);
+  };
+  return () =>
+    registrations
+      .filter(
+        (registration) =>
+          !registration.removed && registration.signal?.aborted !== true,
+      )
+      .map(({ type }) => type);
+}
+
 describe.each([
   ["bootstrapOpenCookie", viaBootstrap],
   ["createOpenCookieBrowserBinding", viaBinding],
@@ -588,55 +647,7 @@ describe.each([
     const markup = tagManager("load interaction");
     const stored = await earlierAcceptAll(markup, entry);
     const page = await openPage(markup, stored);
-    const watched = new Set<string>(["load", ...INTERACTIONS]);
-    interface Registration {
-      readonly capture: boolean;
-      readonly listener: unknown;
-      removed: boolean;
-      readonly signal: AbortSignal | undefined;
-      readonly type: string;
-    }
-    const registrations: Registration[] = [];
-    const view = page.window as unknown as {
-      addEventListener: (...args: unknown[]) => void;
-      removeEventListener: (...args: unknown[]) => void;
-    };
-    const add = view.addEventListener.bind(view);
-    const remove = view.removeEventListener.bind(view);
-    const captureOf = (options: unknown): boolean =>
-      options === true ||
-      (typeof options === "object" &&
-        options !== null &&
-        (options as AddEventListenerOptions).capture === true);
-    view.addEventListener = (type, listener, options) => {
-      if (typeof type === "string" && watched.has(type)) {
-        registrations.push({
-          capture: captureOf(options),
-          listener,
-          removed: false,
-          signal: (options as AddEventListenerOptions | undefined)?.signal,
-          type,
-        });
-      }
-      add(type, listener, options);
-    };
-    view.removeEventListener = (type, listener, options) => {
-      for (const registration of registrations) {
-        if (
-          registration.type === type &&
-          registration.listener === listener &&
-          registration.capture === captureOf(options)
-        ) {
-          registration.removed = true;
-        }
-      }
-      remove(type, listener, options);
-    };
-    const remaining = () =>
-      registrations.filter(
-        (registration) =>
-          !registration.removed && registration.signal?.aborted !== true,
-      );
+    const remaining = watchWindowListeners(page);
     const started = entry(page, () => Promise.resolve(), []);
     cleanups.push(() => {
       started.destroy();
@@ -649,6 +660,46 @@ describe.each([
     started.destroy();
     await settle();
 
-    expect(remaining().map(({ type }) => type)).toEqual([]);
+    expect(remaining()).toEqual([]);
+  });
+
+  it("counts a press the visitor made before the runtime was ready", async () => {
+    const markup = tagManager("interaction");
+    const stored = await earlierAcceptAll(markup, entry);
+    const page = await openPage(markup, stored);
+    const started = entry(page, () => Promise.resolve(), []);
+    cleanups.push(() => {
+      started.destroy();
+    });
+    page.interactEveryWay();
+    await started.ready;
+    await settle();
+
+    expect(page.inserted()).toBe(1);
+  });
+});
+
+describe("a runtime that fails while it is built", () => {
+  it("leaves no load or interaction listener on the window", async () => {
+    const page = await openPage(tagManager("load interaction"));
+    const remaining = watchWindowListeners(page);
+
+    expect(() =>
+      bootstrapOpenCookie({
+        document: page.document,
+        googleConsentMode: {
+          command: () => {
+            throw new Error("gtag is not ready");
+          },
+          purposeMapping: { analyticsStoragePurposeIds: ["analytics"] },
+        },
+        now: () => NOW,
+      }),
+    ).toThrow(
+      "Google Consent Mode defaults failed with status command-failed.",
+    );
+    await settle();
+
+    expect(remaining()).toEqual([]);
   });
 });
