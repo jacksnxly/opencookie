@@ -740,7 +740,7 @@ describe("createOpenCookieBrowserBinding", () => {
     const denialReconciliationStarted = deferred();
     const fixture = createBindingFixture(undefined, {
       onReconcile: (effect) => {
-        if (effect.record.method !== "reject-all") return;
+        if (effect.record?.method !== "reject-all") return;
         deniedEffect = effect;
         denialReconciliationStarted.resolve();
       },
@@ -806,7 +806,7 @@ describe("createOpenCookieBrowserBinding", () => {
     const releaseDenialPort = deferred();
     const fixture = createBindingFixture(undefined, {
       beforeReconcile: async (effect) => {
-        if (effect.record.method !== "reject-all") return;
+        if (effect.record?.method !== "reject-all") return;
         denialReachedPortBoundary.resolve();
         await releaseDenialPort.promise;
       },
@@ -933,15 +933,15 @@ describe("createOpenCookieBrowserBinding", () => {
     const underlyingStart = vi.fn();
     scriptControllerBoundary.controllerStarts.push(underlyingStart);
     let grantEffect: ConsentRuntimeTransitionEffect | undefined;
-    const reconciledMethods: string[] = [];
+    const reconciledMethods: (string | undefined)[] = [];
     const receipts: ConsentReceipt[] = [];
     const correctionResults: Awaited<
       ReturnType<OpenCookiePortContext["rejectAll"]>
     >[] = [];
     const fixture = createBindingFixture(undefined, {
       onReconcile: (effect) => {
-        reconciledMethods.push(effect.record.method);
-        if (effect.record.method === "accept-all") grantEffect = effect;
+        reconciledMethods.push(effect.record?.method);
+        if (effect.record?.method === "accept-all") grantEffect = effect;
       },
       receipt: (receipt) => {
         receipts.push(receipt);
@@ -1063,11 +1063,11 @@ describe("createOpenCookieBrowserBinding", () => {
     >[] = [];
     const reconcileErrors: {
       readonly error: unknown;
-      readonly method: string;
+      readonly method: string | undefined;
     }[] = [];
     const fixture = createBindingFixture(undefined, {
       onReconcileError: (effect, error) => {
-        reconcileErrors.push({ error, method: effect.record.method });
+        reconcileErrors.push({ error, method: effect.record?.method });
       },
       wrapContext: (context) =>
         context === undefined
