@@ -13,7 +13,7 @@ import type { VanillaOpenCookieCopy } from "./mount.js";
  *
  * @public
  */
-export const VANILLA_COPY_DE: Readonly<VanillaOpenCookieCopy> = Object.freeze({
+export const VANILLA_COPY_DE: VanillaOpenCookieCopy = Object.freeze({
   acceptAll: "Alle akzeptieren",
   close: "Einstellungen schließen",
   description:
