@@ -1236,7 +1236,8 @@ export function mountOpenCookieHost(
   //   the choice failed, leaves the choice stored, so it ends nothing here.
   // A choice made on this page keeps nothing more in its persistence phase:
   // the runtime's list is already what both decisions keep, and it is empty
-  // after a write the browser lost, which can delete the stored decision.
+  // after a write the browser lost, which can delete the stored decision, and
+  // after another tab's write won, when this tab cannot tell what is stored.
   // None of this needs a reconcile feed, so a site's own client keeps the
   // same storage.
   const keptByStoredGrant = (): readonly string[] => {
