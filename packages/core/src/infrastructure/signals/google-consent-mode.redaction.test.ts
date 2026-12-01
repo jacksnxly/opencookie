@@ -4,6 +4,7 @@ import {
   createGoogleConsentModeBroadcaster,
   type GoogleConsentModeBroadcasterOptions,
   type GoogleConsentModeCommand,
+  type GoogleConsentModeRedactingBroadcasterOptions,
   type GoogleConsentModeState,
   type GoogleTagSetCall,
   type GoogleTagSetCommand,
@@ -76,10 +77,21 @@ interface OverloadedTag {
   (command: "event", name: string, params?: { readonly value?: number }): void;
 }
 
-/** Whether the broadcaster's options take this shape. */
-type Accepts<Options> = [Options] extends [GoogleConsentModeBroadcasterOptions]
+/** Whether the broadcaster takes options of this shape. */
+type Accepts<Options> = [Options] extends [
+  Parameters<typeof createGoogleConsentModeBroadcaster>[0],
+]
   ? true
   : false;
+
+// Both option shapes stay interfaces, so a site's own options, and an adapter
+// published against an earlier core, can still extend them.
+interface SiteOptions extends GoogleConsentModeBroadcasterOptions {
+  readonly label?: string;
+}
+interface SiteRedactingOptions extends GoogleConsentModeRedactingBroadcasterOptions {
+  readonly label?: string;
+}
 
 const TYPE_CHECKS = {
   aConsentOnlyCommandStillWorks: true as Accepts<{
@@ -105,6 +117,8 @@ const TYPE_CHECKS = {
     readonly adsDataRedaction: true;
     readonly command: (...call: unknown[]) => void;
   }>,
+  aSiteInterfaceStillWorks: true as Accepts<SiteOptions>,
+  aSiteRedactingInterfaceWorks: true as Accepts<SiteRedactingOptions>,
   theSetCall: ["set", "ads_data_redaction", true] satisfies GoogleTagSetCall,
 } as const;
 const SET_COMMAND: GoogleTagSetCommand = () => undefined;
@@ -237,6 +251,8 @@ describe("ads_data_redaction on the Consent Mode broadcaster", () => {
       aGenericTagCanRedact: true,
       anOverloadedTagCanRedact: true,
       aLooseCommandCanRedact: true,
+      aSiteInterfaceStillWorks: true,
+      aSiteRedactingInterfaceWorks: true,
       theSetCall: ["set", "ads_data_redaction", true],
     });
     expect(typeof SET_COMMAND).toBe("function");
