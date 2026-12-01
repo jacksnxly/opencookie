@@ -20,6 +20,7 @@ export {
   type OpenCookieReadiness,
   type OpenCookieSnapshot,
   type OpenCookieWithdrawalResult,
+  type RegionProfileOptions,
 } from "./application/runtime/create-open-cookie.js";
 export { type OpenCookieExternalStore } from "./application/runtime/external-store.js";
 

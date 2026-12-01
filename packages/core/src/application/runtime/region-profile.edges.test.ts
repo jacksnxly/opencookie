@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 
 import {
   createAutoOpenCookieFactory,
@@ -16,6 +16,7 @@ import {
   type OpenCookieIdKind,
   type OpenCookieOptions,
   type OpenCookieSnapshot,
+  type RegionProfileOptions,
   type StorageLike,
 } from "../../index.js";
 import { completeTestPolicyDefinition } from "../../testing/policy-test-fixtures.test-helper.js";
@@ -160,6 +161,9 @@ interface PageOptions {
     effect: ConsentRuntimeTransitionEffect,
   ) => Promise<void>;
   readonly now?: number;
+  readonly reconcile?: (
+    effect: ConsentRuntimeTransitionEffect,
+  ) => Promise<void>;
   readonly regionProfile?: RegionProfile;
 }
 
@@ -194,7 +198,7 @@ function openPage(browser: TestBrowser, options: PageOptions = {}): Page {
     reconcile: (effect: ConsentRuntimeTransitionEffect) => {
       ports.push(`reconcile:${permitted(effect)}`);
       seen.push(...bases(effect.runtime.effectiveAccess));
-      return Promise.resolve();
+      return options.reconcile?.(effect) ?? Promise.resolve();
     },
     store: createLocalStorageDecisionStore({
       key: STORAGE_KEY,
@@ -325,6 +329,44 @@ describe("the region profile default at its edges", () => {
     });
   });
 
+  describe("a choice attempted before the read", () => {
+    it.each([
+      [
+        "an Accept all",
+        (client: Client) => client.acceptAll(),
+        {
+          "advertising-script": {
+            access: "allowed",
+            basis: "explicit-consent",
+          },
+          "analytics-script": { access: "allowed", basis: "explicit-consent" },
+          "functional-script": { access: "allowed", basis: "explicit-consent" },
+        },
+      ],
+      ["a Reject all", (client: Client) => client.rejectAll(), REJECTED],
+    ] as const)(
+      "keeps the default off for the page after %s, though the read finds the store empty",
+      async (_case, choose, decided) => {
+        const page = openPage(testBrowser(), { regionProfile: PROFILE });
+        const shown: string[] = [];
+        page.client.subscribe(() => {
+          shown.push(
+            ...bases(page.client.getSnapshot().runtime.effectiveAccess),
+          );
+        });
+
+        // The choice comes first; the client reads the store for it.
+        await choose(page.client);
+        await page.client.initialize();
+        await settled();
+
+        expect(shown).not.toContain("opt-out-region");
+        expect(page.bases).not.toContain("opt-out-region");
+        expect(access(page.client.getSnapshot())).toEqual(decided);
+      },
+    );
+  });
+
   describe("the auto product's runtime options", () => {
     const AUTO_PROFILE: RegionProfile = {
       optOutPurposeIds: ["analytics"],
@@ -401,6 +443,12 @@ describe("the region profile default at its edges", () => {
           }),
         ),
       ).toEqual(new TypeError("Invalid auto consent runtime options."));
+    });
+
+    it("types regionProfile exactly as createOpenCookie's RegionProfileOptions", () => {
+      expectTypeOf<
+        NonNullable<AutoOpenCookieRuntimeOptions["regionProfile"]>
+      >().toEqualTypeOf<RegionProfileOptions>();
     });
 
     it("keeps the auto product's own GPC restriction over the default", async () => {
@@ -531,6 +579,65 @@ describe("the region profile default at its edges", () => {
         "reconcile:[advertising,analytics]",
       ]);
       expect(access(page.client.getSnapshot())).toEqual(OPT_OUT_DEFAULT);
+    });
+
+    it("are retried by refresh from a failed reconcile, without another broadcast", async () => {
+      let failing = true;
+      const page = openPage(testBrowser(), {
+        reconcile: () =>
+          failing
+            ? Promise.reject(new Error("A script did not start."))
+            : Promise.resolve(),
+        regionProfile: PROFILE,
+      });
+
+      await page.client.initialize();
+      await settled();
+      expect(page.ports).toEqual([
+        "broadcast:[advertising,analytics]",
+        "reconcile:[advertising,analytics]",
+      ]);
+
+      failing = false;
+      await page.client.refresh();
+
+      expect(page.ports).toEqual([
+        "broadcast:[advertising,analytics]",
+        "reconcile:[advertising,analytics]",
+        "reconcile:[advertising,analytics]",
+      ]);
+      expect(access(page.client.getSnapshot())).toEqual(OPT_OUT_DEFAULT);
+    });
+
+    it("stop at the first choice: a held default broadcast is not followed by the default's reconcile", async () => {
+      let release = (): void => undefined;
+      let started = (): void => undefined;
+      const broadcastStarted = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const page = openPage(testBrowser(), {
+        broadcast: (effect) => {
+          if (effect.record !== undefined) return Promise.resolve();
+          started();
+          return new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        },
+        regionProfile: PROFILE,
+      });
+
+      await page.client.initialize();
+      await broadcastStarted;
+      const accepted = page.client.acceptAll();
+      await settled();
+      release();
+      await accepted;
+      await settled();
+
+      // Only the choice's own reconcile runs; the default's never does.
+      expect(
+        page.ports.filter((port) => port.startsWith("reconcile:")),
+      ).toEqual(["reconcile:[advertising,analytics,functional]"]);
     });
   });
 });

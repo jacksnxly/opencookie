@@ -29,7 +29,7 @@ type RuntimeInputKind =
 
 type CapturedConsentRuntimeProjectionInputs = Omit<
   ConsentRuntimeProjectionContext,
-  "projectPolicy" | "resolveAccess"
+  "optOut" | "projectPolicy" | "resolveAccess"
 >;
 
 interface CaptureBudget {

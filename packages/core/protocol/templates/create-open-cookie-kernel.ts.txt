@@ -65,6 +65,11 @@ const STEPS = Object.freeze({
 } as const);
 const EMPTY: readonly [] = Object.freeze([]);
 
+/** An effect with its decision: every effect but the opt-out default's. */
+type RecordedEffect = ConsentRuntimeTransitionEffect & {
+  readonly record: ConsentRecord;
+};
+
 interface Attempt {
   _: Promise<void> | undefined;
   A: SignalOwner | undefined;
@@ -76,11 +81,11 @@ interface Attempt {
   G: Promise<void> | undefined;
   H: boolean;
   a: PersistedConsentState;
-  b: ConsentRuntimeTransitionEffect;
+  b: RecordedEffect;
   c: PersistedDecisionRecord;
   d: ConsentRuntimeProjectionContext;
-  e: ConsentRuntimeTransitionEffect;
-  f: ConsentRuntimeTransitionEffect;
+  e: RecordedEffect;
+  f: RecordedEffect;
   g: readonly string[];
   h: number;
   i: OpenCookiePortContext | undefined;
@@ -143,12 +148,12 @@ interface ActiveExpiry {
 type Prepared =
   | { i: readonly RecordDecisionIssue[]; k: "bad" }
   | { k: "same" }
-  | { c: PersistedDecisionRecord; e: ConsentRuntimeTransitionEffect; k: "terminal" }
+  | { c: PersistedDecisionRecord; e: RecordedEffect; k: "terminal" }
   | {
       b: ConsentRuntimeProjection;
       c: PersistedDecisionRecord;
       d: ConsentRuntimeProjectionContext;
-      e: ConsentRuntimeTransitionEffect;
+      e: RecordedEffect;
       k: "grant";
     };
 
@@ -185,8 +190,10 @@ interface CommandIntent {
   d?: true;
   e?: Promise<void>;
   f?: () => void;
-  g?: ConsentRuntimeTransitionEffect;
+  g?: RecordedEffect;
   h?: "aftercare" | ExpiryPort;
+  // Made while the region profile's opt-out default showed.
+  i?: boolean;
   j?: readonly PersistedConsentState[];
   k?: readonly PersistedConsentState[];
   l?: true;
@@ -329,7 +336,7 @@ function effect(
   prepared: PreparedRuntimeEffect,
   persistenceStatus: ConsentRuntimeTransitionEffect["persistenceStatus"],
   transitionId: string,
-): ConsentRuntimeTransitionEffect {
+): RecordedEffect {
   return Object.freeze({ ...prepared, persistenceStatus, transitionId });
 }
 
@@ -722,11 +729,16 @@ export function createOpenCookieKernel(
       ? {}
       : { servicePreferences: context.servicePreferences }),
   });
-  const runtimeFor = (record: ConsentRecord | undefined, at: number) =>
+  const runtimeFor = (
+    record: ConsentRecord | undefined,
+    at: number,
+    optOut?: readonly string[],
+  ) =>
     projectConsentRuntimeStateWith(
       { ...(record === undefined ? {} : { consentRecord: record }), ...commandContext(at) },
       context.projectPolicy,
       context.resolveAccess,
+      optOut,
     );
   const reproject = (
     attempt: Attempt,
@@ -761,6 +773,10 @@ export function createOpenCookieKernel(
   let invokingExpiry = false;
   let expiryPreparing = false;
   let initialized = false;
+  // A region profile's purposes, until the first choice on the page. Only a
+  // real empty read applies them; regionRuntime is the default they made.
+  let optOut = context.optOut;
+  let regionRuntime: ConsentRuntimeProjection | undefined;
   let initialization: Promise<OpenCookieSnapshot> | undefined;
   let initializationPending: ConsentRuntimeDecisionResult | undefined;
   let signalGeneration = 0;
@@ -2677,13 +2693,51 @@ export function createOpenCookieKernel(
           snapshot = makeSnapshot("ready", runtime);
           publish();
         } else {
+          const defaults =
+            result.status === "first-visit" ? optOut : undefined;
+          const runtime = runtimeFor(undefined, 0, defaults);
+          // The default reaches the ports as one effect without a record:
+          // broadcast, then reconcile, as a restore does. It runs on the
+          // signal lane, so a stalled port never holds up initialization or
+          // an objection; refresh retries a failed port and those after it.
+          const transition = defaults
+            ? Object.freeze({
+                events: EMPTY,
+                persistenceStatus: "confirmed" as const,
+                runtime,
+                transitionId: identifier(
+                  options.idGenerator("transition"),
+                  "transition",
+                ),
+              })
+            : undefined;
           snapshot = makeSnapshot(
             result.status === "invalid" ? "invalid" : "ready",
-            runtimeFor(undefined, 0),
+            runtime,
             undefined,
             result.diagnostics,
           );
           publish();
+          if (transition) {
+            regionRuntime = runtime;
+            const owner = claimSignal(transition);
+            const captured = ports();
+            void queue(1, async () => {
+              for (const port of ["broadcast", "reconcile"] as const) {
+                if (signalOwner !== owner) return;
+                try {
+                  await ownedPort(owner, captured, port, transition);
+                } catch {
+                  owner.f =
+                    port === "broadcast"
+                      ? { broadcast: true, reconcile: true }
+                      : { reconcile: true };
+                  owner.h = captured;
+                  return;
+                }
+              }
+            });
+          }
         }
         return Object.freeze({});
       });
@@ -2876,6 +2930,10 @@ export function createOpenCookieKernel(
       method === undefined ||
       method === "reject-all" ||
       (method === "granular" && !granted.length);
+    // Any choice ends the opt-out default for the page, even one made
+    // before the read or one that later fails.
+    intent.i ??= snapshot.runtime === regionRuntime;
+    optOut = undefined;
     const superseded = () =>
       method === undefined
         ? currentRecord
@@ -3167,7 +3225,8 @@ export function createOpenCookieKernel(
           currentState?.pendingGrant?.kind === "decision"
             ? currentState.pendingGrant.candidate
             : undefined;
-        if (!durable && !active) {
+        // Under the opt-out default an objection is stored as a reject-all.
+        if (!durable && !active && !intent.i) {
           return completed(noPending());
         }
         if (!intent.a && !reserveTerminal(intent)) {
@@ -3180,7 +3239,24 @@ export function createOpenCookieKernel(
         const source = active
           ? currentRecord ?? toConsentRecord(pendingCandidate ?? active.c)
           : durable;
-        if (!source) throw new TypeError("Withdrawal has no active record.");
+        if (!source) {
+          if (!intent.i) throw new TypeError("Withdrawal has no active record.");
+          const objection = prepare(
+            undefined,
+            decision(
+              at,
+              "reject-all",
+              identifier(options.idGenerator("record"), "record"),
+              EMPTY,
+            ),
+            at,
+            transitionId,
+          );
+          if (objection.k !== "terminal") {
+            throw new TypeError("Objection could not be prepared.");
+          }
+          return terminalProgram(undefined, objection, at, intent);
+        }
         const withdrawal = currentRecord || !active
           ? withdrawConsent(source, at)
           : undefined;

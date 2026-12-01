@@ -135,7 +135,7 @@ describe("createOpenCookie post-correction terminal authority", () => {
     const releaseCorrection = deferred();
     const callbacks: Array<{
       readonly access: "allowed" | "blocked";
-      readonly method: PersistedDecisionRecord["method"];
+      readonly method: PersistedDecisionRecord["method"] | undefined;
       readonly port: "broadcast" | "reconcile";
       readonly transitionId: string;
     }> = [];
@@ -184,7 +184,7 @@ describe("createOpenCookie post-correction terminal authority", () => {
     ): Promise<void> => {
       callbacks.push({
         access: accessOf(effect),
-        method: effect.record.method,
+        method: effect.record?.method,
         port,
         transitionId: effect.transitionId,
       });

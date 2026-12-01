@@ -309,7 +309,7 @@ it("replaces historical policy identity only after a new explicit decision", asy
 
   expect(result.outcome).toBe("committed");
   if (result.outcome !== "committed") return;
-  expect(result.effect.record.policy).toEqual({
+  expect(result.effect.record?.policy).toEqual({
     catalogueDigest: current.catalogueDigest,
     decisionSurfaceDigest: current.decisionSurfaceDigest,
     policyVersion: current.policyVersion,

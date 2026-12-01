@@ -5,7 +5,13 @@ import type {
   PolicySnapshot,
 } from "../../domain/policy-catalogue/index.js";
 import type { ProcessingRestrictionSet } from "../../domain/privacy-preference-resolution/index.js";
-import type { ServicePreferenceRecord } from "../../domain/terminal-enforcement/index.js";
+import {
+  resolveOptOutEffectiveAccess,
+  resolveRegionOptOut,
+  type RegionProfileOptions,
+  type ServicePreferenceRecord,
+} from "../../domain/terminal-enforcement/index.js";
+import { captureDataProperty } from "../../domain/shared/index.js";
 import type { DecisionStore } from "../persistence/persist-grant.js";
 import { consentReceiptAftercare } from "./consent-runtime-receipt-aftercare.js";
 import { createOpenCookieKernel } from "./create-open-cookie-kernel.js";
@@ -16,10 +22,10 @@ import type {
   OpenCookieIdKind,
   OpenCookiePortContext,
 } from "./open-cookie-kernel-contract.js";
-import { resolveEffectiveAccess } from "../../domain/terminal-enforcement/index.js";
 import { snapshotConsentRuntimeProjectionContext } from "./snapshot-consent-runtime-projection-context.js";
 import { projectVerifiedConsentPolicy } from "./verified-consent-runtime-projector.js";
 
+export type { RegionProfileOptions };
 export type {
   OpenCookie,
   OpenCookieAdoptionResult,
@@ -58,6 +64,12 @@ export interface OpenCookieOptions {
     effect: ConsentRuntimeTransitionEffect,
     context?: OpenCookiePortContext,
   ) => Promise<void>;
+  /**
+   * Regions the site names as opt-out. After a successful read of an empty
+   * store, before any choice, the profile's purposes run there until the
+   * visitor objects. A malformed profile throws a TypeError here.
+   */
+  readonly regionProfile?: RegionProfileOptions;
   readonly resourcePolicy: DefinedResourcePolicy;
   readonly servicePreferences?: ServicePreferenceRecord;
   readonly store: DecisionStore;
@@ -81,11 +93,19 @@ export function createOpenCookie(options: OpenCookieOptions): OpenCookie & {
   return createOpenCookieKernel(
     options,
     () => consentReceiptAftercare(options.receipt ?? (() => Promise.resolve())),
-    () =>
-      snapshotConsentRuntimeProjectionContext(
+    () => {
+      const context = snapshotConsentRuntimeProjectionContext(
         options,
         projectVerifiedConsentPolicy,
-        resolveEffectiveAccess,
-      ),
+        resolveOptOutEffectiveAccess,
+      );
+      const profile = captureDataProperty(options, "regionProfile");
+      const optOut = resolveRegionOptOut(
+        // An accessor or inherited profile is as malformed as a bad list.
+        profile === undefined ? null : profile?.value,
+        context.policySnapshot.policy.purposes,
+      );
+      return optOut ? Object.freeze({ ...context, optOut }) : context;
+    },
   );
 }

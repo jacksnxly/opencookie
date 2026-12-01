@@ -325,7 +325,7 @@ describe("createOpenCookie", () => {
     const client = createOpenCookie({
       broadcast: (effect) => {
         broadcasts.push(
-          `${effect.record.method}:${effect.runtime.consentEvaluation.status}`,
+          `${String(effect.record?.method)}:${effect.runtime.consentEvaluation.status}`,
         );
         return Promise.resolve();
       },
@@ -364,7 +364,7 @@ describe("createOpenCookie", () => {
     const generated = ["record-1", "transition-reject"];
     const client = createOpenCookie({
       broadcast: (effect) => {
-        order.push(`signal:${effect.record.method}`);
+        order.push(`signal:${String(effect.record?.method)}`);
         return Promise.resolve();
       },
       consentDurationMs: 86_400_000,
@@ -375,7 +375,7 @@ describe("createOpenCookie", () => {
         return Promise.resolve();
       },
       reconcile: (effect) => {
-        order.push(`reconcile:${effect.record.method}`);
+        order.push(`reconcile:${String(effect.record?.method)}`);
         return Promise.resolve();
       },
       ...runtimePolicy(),

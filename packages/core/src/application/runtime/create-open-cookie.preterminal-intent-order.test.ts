@@ -193,11 +193,11 @@ describe("createOpenCookie pre-terminal intent order", () => {
         effect: ConsentRuntimeTransitionEffect,
       ) => {
         if (!trackAuthority) return;
-        signals.push(`${port}:${effect.record.method}`);
-        if (port === "reconcile" && effect.record.method === "reject-all") {
+        signals.push(`${port}:${String(effect.record?.method)}`);
+        if (port === "reconcile" && effect.record?.method === "reject-all") {
           olderReservationApplied.resolve();
         }
-        if (effect.record.method === expectedMethod) {
+        if (effect.record?.method === expectedMethod) {
           newerSignalStarted.resolve();
         }
       };

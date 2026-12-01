@@ -18,6 +18,7 @@ import {
 import { resolveGpcRestrictions } from "../domain/privacy-preference-resolution/resolve-gpc-restrictions.js";
 import { resolveGpcSignal } from "../domain/privacy-preference-resolution/resolve-gpc-signal.js";
 import type { ProcessingRestrictionSet } from "../domain/shared/processing-restriction.js";
+import { resolveRegionOptOut } from "../domain/terminal-enforcement/region-profile.js";
 import { resolveAllOfEffectiveAccess } from "../domain/terminal-enforcement/resolve-effective-access.js";
 import {
   createAccessEnforcementReconciler,
@@ -148,6 +149,16 @@ export interface AutoOpenCookieRuntimeOptions {
     effect: ConsentRuntimeTransitionEffect,
     context?: OpenCookiePortContext,
   ) => Promise<void>;
+  /**
+   * Opt-out regions for the captured purpose, validated as createOpenCookie
+   * validates its regionProfile. Its shape is that option's
+   * RegionProfileOptions, written out so the auto entry adds no type.
+   */
+  readonly regionProfile?: {
+    readonly optOutPurposeIds: readonly string[];
+    readonly optOutRegions: readonly string[];
+    readonly region?: string;
+  };
   readonly resources?: readonly AutoOpenCookieResourceInput[];
 }
 
@@ -383,11 +394,17 @@ export function createAutoOpenCookieFactory(
       persistence,
       runtimeReconcile,
       resources,
+      regionProfile,
     ] = captureAutoOpenCookieRuntimeValues(options);
+    const optOut = resolveRegionOptOut(
+      regionProfile,
+      policy.snapshot.policy.purposes,
+    );
     const resourcePolicy = defineAutoResourcePolicy(policy, resources);
     const store = autoDecisionStore(persistence, consentDurationMs);
     const privacyRestrictions = autoPrivacyRestrictions(gpc, policy.purposeId);
     const projectionContext: ConsentRuntimeProjectionContext = Object.freeze({
+      ...(optOut === undefined ? {} : { optOut }),
       policyHistory: Object.freeze([policy.snapshot]),
       policySnapshot: policy.snapshot,
       ...(privacyRestrictions === undefined ? {} : { privacyRestrictions }),

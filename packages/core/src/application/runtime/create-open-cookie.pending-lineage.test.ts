@@ -370,7 +370,7 @@ describe("createOpenCookie exact pending state lineage", () => {
     expect(
       reloadEffects
         .filter((effect) => accessOf(effect) === "allowed")
-        .map((effect) => effect.record.method),
+        .map((effect) => effect.record?.method),
     ).toEqual(["granular"]);
     expect(effects.map((effect) => effect.transitionId)).toEqual([
       "transition-a",
@@ -647,7 +647,7 @@ describe("createOpenCookie exact pending state lineage", () => {
     expect(
       reloadEffects
         .filter((effect) => accessOf(effect) === "allowed")
-        .map((effect) => effect.record.method),
+        .map((effect) => effect.record?.method),
     ).toEqual(["granular"]);
   });
 

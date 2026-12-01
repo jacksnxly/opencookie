@@ -193,10 +193,10 @@ async function grantFixture(): Promise<GrantFixture> {
   let generated = 0;
   const client = createOpenCookie({
     broadcast: async (effect) => {
-      if (effect.record.method === "accept-all") broadcasts += 1;
+      if (effect.record?.method === "accept-all") broadcasts += 1;
       if (
         holdSignal &&
-        effect.record.method === "accept-all" &&
+        effect.record?.method === "accept-all" &&
         accessOf(effect) === "allowed"
       ) {
         holdSignal = false;
@@ -212,7 +212,7 @@ async function grantFixture(): Promise<GrantFixture> {
       return Promise.resolve();
     },
     reconcile: (effect) => {
-      if (effect.record.method === "accept-all") reconciles += 1;
+      if (effect.record?.method === "accept-all") reconciles += 1;
       return Promise.resolve();
     },
     ...runtimePolicy(),

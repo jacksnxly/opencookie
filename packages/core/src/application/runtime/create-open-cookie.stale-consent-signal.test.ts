@@ -181,7 +181,7 @@ describe("createOpenCookie stale consent signal filtering", () => {
       if (
         holdFirstGrant &&
         port === "reconcile" &&
-        effect.record.method === "accept-all" &&
+        effect.record?.method === "accept-all" &&
         granted.length > 0
       ) {
         holdFirstGrant = false;
