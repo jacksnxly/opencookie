@@ -5,30 +5,29 @@ import { resolveDocument } from "./runtime-guards.js";
 import { deleteStores, parsePurposeStores } from "./storage-cleanup.js";
 
 /**
- * The banner's text in one language. Its texts are writable, so a site can
- * build a copy one text at a time.
+ * The banner's text in one language.
  *
  * @public
  */
 export interface VanillaOpenCookieCopy {
-  acceptAll: string;
-  close: string;
-  description: string;
-  dismiss: string;
-  eyebrow: string;
+  readonly acceptAll: string;
+  readonly close: string;
+  readonly description: string;
+  readonly dismiss: string;
+  readonly eyebrow: string;
   /** The BCP 47 language of this copy, which the interface declares. */
-  lang: string;
-  manage: string;
-  notControlled: string;
-  open: string;
-  retryPersistence: string;
-  rejectAll: string;
-  requires: string;
-  restricted: string;
-  save: string;
-  persistenceFailure: string;
-  title: string;
-  withdrawConsent: string;
+  readonly lang: string;
+  readonly manage: string;
+  readonly notControlled: string;
+  readonly open: string;
+  readonly retryPersistence: string;
+  readonly rejectAll: string;
+  readonly requires: string;
+  readonly restricted: string;
+  readonly save: string;
+  readonly persistenceFailure: string;
+  readonly title: string;
+  readonly withdrawConsent: string;
 }
 
 /**
@@ -299,7 +298,7 @@ function captureCopies(
         `${name} must be an object with every text of the banner.`,
       );
     }
-    const captured: Partial<VanillaOpenCookieCopy> = {};
+    const captured: Partial<Record<keyof VanillaOpenCookieCopy, string>> = {};
     for (const text of Object.keys(
       DEFAULT_COPY,
     ) as (keyof VanillaOpenCookieCopy)[]) {
