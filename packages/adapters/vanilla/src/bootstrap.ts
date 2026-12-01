@@ -265,13 +265,16 @@ export function singlePurposePolicy(
  * grants a signal while every resource mapped to it is allowed on consent;
  * `purposeMapping`, for tags inside a container that serves several purposes,
  * while every purpose mapped to it is permitted.
+ * `adsDataRedaction: true` sends `gtag("set", "ads_data_redaction", true)`
+ * right after the denied default, and a failure stops the bootstrap.
  *
  * @public
  */
-export interface VanillaGoogleConsentModeOptions extends GoogleConsentModeBroadcasterOptions {
-  readonly mapping?: GoogleConsentModeResourceMapping;
-  readonly purposeMapping?: GoogleConsentModePurposeMapping;
-}
+export type VanillaGoogleConsentModeOptions =
+  GoogleConsentModeBroadcasterOptions & {
+    readonly mapping?: GoogleConsentModeResourceMapping;
+    readonly purposeMapping?: GoogleConsentModePurposeMapping;
+  };
 
 /** A captured mapping of the Consent Mode signals, by resource or purpose. */
 type GoogleSignalMapping =

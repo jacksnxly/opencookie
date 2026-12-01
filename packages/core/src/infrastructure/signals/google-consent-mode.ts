@@ -52,15 +52,54 @@ export type GoogleConsentModeCall = [
 /** @public */
 export type GoogleConsentModeCommand = (...call: GoogleConsentModeCall) => void;
 
+/**
+ * The Google tag call that turns on ads data redaction.
+ *
+ * @public
+ */
+export type GoogleTagSetCall = [
+  command: "set",
+  field: "ads_data_redaction",
+  value: true,
+];
+
+/**
+ * A command that forwards the ads data redaction call to Google's tag.
+ *
+ * @public
+ */
+export type GoogleTagSetCommand = (...call: GoogleTagSetCall) => void;
+
 /** @public */
 export type GoogleConsentModeImplementation = "advanced" | "basic";
 
-/** @public */
-export interface GoogleConsentModeBroadcasterOptions {
-  readonly command: GoogleConsentModeCommand;
-  readonly mode?: GoogleConsentModeImplementation;
-  readonly waitForUpdateMs?: number;
-}
+/**
+ * The Consent Mode broadcaster's options. `adsDataRedaction` is off unless set
+ * to `true`; then `command` must also take the ads data redaction call.
+ *
+ * @public
+ */
+export type GoogleConsentModeBroadcasterOptions =
+  | {
+      /** Off: the broadcaster sends Consent Mode calls only. */
+      readonly adsDataRedaction?: false;
+      readonly command: GoogleConsentModeCommand;
+      readonly mode?: GoogleConsentModeImplementation;
+      readonly waitForUpdateMs?: number;
+    }
+  | {
+      /**
+       * Sends `gtag("set", "ads_data_redaction", true)` right after the denied
+       * default. While `ad_storage` is denied, Google then redacts ad click
+       * identifiers in Google Ads and Floodlight requests; it has no effect
+       * once `ad_storage` is granted. `command` must also take this call, as
+       * `gtag` does.
+       */
+      readonly adsDataRedaction: true;
+      readonly command: GoogleConsentModeCommand & GoogleTagSetCommand;
+      readonly mode?: GoogleConsentModeImplementation;
+      readonly waitForUpdateMs?: number;
+    };
 
 /** @public */
 export type GoogleConsentModeBroadcastResult =
@@ -170,6 +209,12 @@ export function createGoogleConsentModeBroadcaster(
       "Consent Mode wait time is only meaningful in advanced mode.",
     );
   }
+  if (
+    options.adsDataRedaction !== undefined &&
+    typeof options.adsDataRedaction !== "boolean"
+  ) {
+    throw new TypeError("Consent Mode adsDataRedaction must be a boolean.");
+  }
 
   let defaultsEstablished = false;
 
@@ -186,8 +231,13 @@ export function createGoogleConsentModeBroadcaster(
           ? {}
           : { wait_for_update: options.waitForUpdateMs }),
       };
+      // The defaults count as established only once every call returned: a
+      // requested redaction that failed keeps every update refused.
       try {
         options.command("consent", "default", Object.freeze(denied));
+        if (options.adsDataRedaction === true) {
+          options.command("set", "ads_data_redaction", true);
+        }
       } catch {
         return { status: "command-failed" };
       }
