@@ -383,7 +383,8 @@ export interface BootstrapOpenCookieOptions {
    * `{ analytics: ["cookie:ph_*_posthog"] }`. Whenever a purpose is not
    * permitted, its stores are deleted before `opencookie:change` reports it.
    * A name that could match OpenCookie's own stored decision, one starting
-   * with `opencookie` or matching `storageKey`, is refused.
+   * with `opencookie`, `__Host-opencookie` or `__Secure-opencookie`, or
+   * matching `storageKey`, is refused.
    */
   readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
   /**
@@ -591,6 +592,17 @@ export function prepareVanillaBrowserRuntime(
       return options.links;
     },
     document,
+    // The default store keeps the decision under the trimmed key, which no
+    // cleanup deletes. A caller's store keeps it under a key not seen here.
+    ...(options.store === undefined
+      ? {
+          keepStorageName: (name: string) =>
+            name ===
+            ((typeof options.storageKey === "string"
+              ? options.storageKey.trim()
+              : undefined) ?? "opencookie.consent"),
+        }
+      : {}),
     knownPurposeIds,
     get nonce() {
       return options.nonce;
