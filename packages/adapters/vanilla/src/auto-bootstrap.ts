@@ -288,6 +288,27 @@ function configuredGpcInput(
 }
 
 /**
+ * The region profile the site's server wrote: its opt-out regions as
+ * whitespace-separated tokens, like data-oc-category, for the configured
+ * purpose, and the visitor's region as it is. Without a list there is no
+ * profile. Core refuses a malformed list and decides whether the region is
+ * listed; a missing or empty region is unknown, so the page is opt-in.
+ */
+function configuredRegionProfile(
+  script: HTMLScriptElement,
+  purposeId: string,
+): AutoOpenCookieRuntimeOptions["regionProfile"] {
+  const optOutRegions = optionalAttribute(script.dataset["ocOptOutRegions"]);
+  if (optOutRegions === undefined) return undefined;
+  const region = script.dataset["ocRegion"];
+  return {
+    optOutPurposeIds: [purposeId],
+    optOutRegions: optOutRegions.split(/\s+/u),
+    ...(region === undefined ? {} : { region }),
+  };
+}
+
+/**
  * Claims the page for one copy of the drop-in, or refuses because another
  * copy has it. Returns the release.
  */
@@ -435,6 +456,7 @@ function launchAutoBootstrap(
   );
   const google = runtime.google ?? configuredGoogleInput(document, script);
   const gpc = configuredGpcInput(document, script, factory.purposeId, now);
+  const regionProfile = configuredRegionProfile(script, factory.purposeId);
 
   return () => {
     let started: VanillaBrowserRuntime;
@@ -480,6 +502,7 @@ function launchAutoBootstrap(
                 enforceCurrentAccess = enforce;
               },
               persistence,
+              ...(regionProfile === undefined ? {} : { regionProfile }),
               // Post-enforcement destruction aftercare: when the runtime is torn
               // down while an enforcement operation is in flight, the shared
               // owner cleans the browser resources after the operation settles.
