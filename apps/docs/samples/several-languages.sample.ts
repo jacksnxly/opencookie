@@ -71,75 +71,64 @@ export const policyDefinition: PolicyDefinition = {
   retentions: [{ id: "thirteen-months" }],
 };
 
-// Every page passes the same list and shows the copy for its <html lang>:
-// a page in fr-CA shows French, and a page in es, with no copy, English.
+// Every page passes the same list and shows the copy for its <html lang>,
+// which OpenCookie reads once, when it starts: a page in fr-CA shows French,
+// one in de-AT German, and one in es, which has no copy, English.
 export function startOpenCookie(document: Document): BootstrappedOpenCookie {
   return bootstrapOpenCookie({ copy: copies, document, policyDefinition });
 }
-
-// OpenCookie reads the page's language when it starts. A language switch
-// without a page load starts it again, after <html lang> changes.
-export function switchLanguage(
-  document: Document,
-  running: BootstrappedOpenCookie,
-  lang: string,
-): BootstrappedOpenCookie {
-  running.destroy();
-  document.documentElement.lang = lang;
-  return startOpenCookie(document);
-}
 // docs:display:end
 
-async function expectShown(
-  running: BootstrappedOpenCookie,
-  document: Document,
-  expected: { readonly purpose: string; readonly title: string },
-): Promise<void> {
-  await running.ready;
-  const title = document.querySelector(".oc-bar-title")?.textContent;
-  document
-    .querySelector<HTMLButtonElement>('[data-oc-action="settings"]')
-    ?.click();
-  const purpose = document.querySelector(
-    "label.oc-purpose strong",
-  )?.textContent;
-  if (title !== expected.title || purpose !== expected.purpose) {
-    throw new Error(
-      `A page in ${document.documentElement.lang} showed ${String(title)} and ${String(purpose)}.`,
-    );
+interface ShownPage {
+  readonly locale?: string;
+  readonly purpose: string;
+  readonly title: string;
+}
+
+// One window for each page, as each page load starts OpenCookie anew.
+async function expectPage(lang: string, expected: ShownPage): Promise<void> {
+  const window = new Window({ url: "https://www.example.test/" });
+  const document = window.document as unknown as Document;
+  document.documentElement.lang = lang;
+  const running = startOpenCookie(document);
+  try {
+    await running.ready;
+    const title = document.querySelector(".oc-bar-title")?.textContent;
+    document
+      .querySelector<HTMLButtonElement>('[data-oc-action="settings"]')
+      ?.click();
+    const purpose = document.querySelector(
+      "label.oc-purpose strong",
+    )?.textContent;
+    if (title !== expected.title || purpose !== expected.purpose) {
+      throw new Error(
+        `A page in ${lang} showed ${String(title)} and ${String(purpose)}.`,
+      );
+    }
+    if (expected.locale !== undefined) {
+      await running.client.acceptAll();
+      const stored = window.localStorage.getItem("opencookie.consent");
+      if (stored?.includes(`"locale":"${expected.locale}"`) !== true) {
+        throw new Error(
+          `A decision on a page in ${lang} did not record ${expected.locale}.`,
+        );
+      }
+    }
+  } finally {
+    running.destroy();
+    window.close();
   }
 }
 
 export async function run(): Promise<void> {
-  const window = new Window({ url: "https://www.example.test/" });
-  const document = window.document as unknown as Document;
-  document.documentElement.lang = "fr-CA";
-
-  let running = startOpenCookie(document);
-  await expectShown(running, document, {
-    purpose: "Statistiques",
-    title: french.title,
-  });
-
-  running = switchLanguage(document, running, "es");
-  await expectShown(running, document, {
+  await expectPage("fr-CA", { purpose: "Statistiques", title: french.title });
+  await expectPage("es", {
     purpose: "Statistics",
     title: VANILLA_COPY_EN.title,
   });
-
-  running = switchLanguage(document, running, "de-AT");
-  await expectShown(running, document, {
+  await expectPage("de-AT", {
+    locale: "de",
     purpose: "Statistik",
     title: VANILLA_COPY_DE.title,
   });
-  await running.client.acceptAll();
-  if (
-    !window.localStorage
-      .getItem("opencookie.consent")
-      ?.includes('"locale":"de"')
-  ) {
-    throw new Error("The decision did not record the language it was made in.");
-  }
-  running.destroy();
-  window.close();
 }
