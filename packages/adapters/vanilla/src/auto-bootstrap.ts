@@ -46,7 +46,7 @@ export interface AutoBootstrapRuntimeOptions {
 }
 
 /** A reader of the stored decision exactly as stored, or undefined if none. */
-function storedDecisionReader(
+export function storedDecisionReader(
   persistence: AutoOpenCookiePersistenceInput,
 ): () => Promise<string | undefined> {
   if (persistence.kind === "unavailable")
