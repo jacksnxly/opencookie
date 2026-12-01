@@ -189,7 +189,7 @@ export type VanillaPolicyTextResolver = (
   locale: string,
 ) => PolicyText;
 
-const DEFAULT_COPY: VanillaOpenCookieCopy = {
+const DEFAULT_COPY: Readonly<VanillaOpenCookieCopy> = Object.freeze({
   lang: "en",
   acceptAll: "Accept all",
   close: "Close preferences",
@@ -209,7 +209,7 @@ const DEFAULT_COPY: VanillaOpenCookieCopy = {
     "We could not save your choice. No additional optional services were enabled; previously saved choices remain in effect.",
   title: "Your choices, clearly.",
   withdrawConsent: "Withdraw consent",
-};
+});
 
 /**
  * English visitor copy for the banner and preferences surface, which it shows
@@ -223,9 +223,7 @@ const DEFAULT_COPY: VanillaOpenCookieCopy = {
  *
  * @public
  */
-export const VANILLA_COPY_EN: Readonly<VanillaOpenCookieCopy> = Object.freeze({
-  ...DEFAULT_COPY,
-});
+export const VANILLA_COPY_EN: Readonly<VanillaOpenCookieCopy> = DEFAULT_COPY;
 
 /**
  * The copy with the defaults filled in. A locale usually arrives as JSON,
