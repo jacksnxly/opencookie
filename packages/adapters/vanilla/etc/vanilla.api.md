@@ -10,7 +10,6 @@ import { ConsentRuntimeTransitionEffect } from '@opencookie-dev/core';
 import { DecisionStore } from '@opencookie-dev/core';
 import { GoogleConsentModeBroadcasterOptions } from '@opencookie-dev/core/infrastructure';
 import { GoogleConsentModePurposeMapping } from '@opencookie-dev/core/infrastructure';
-import { GoogleConsentModeRedactingBroadcasterOptions } from '@opencookie-dev/core/infrastructure';
 import { GoogleConsentModeResourceMapping } from '@opencookie-dev/core/infrastructure';
 import { OpenCookie } from '@opencookie-dev/core';
 import { OpenCookieIdKind } from '@opencookie-dev/core';
@@ -209,10 +208,12 @@ export const VANILLA_COPY_DE: VanillaOpenCookieCopy;
 export const VANILLA_COPY_DE_DU: VanillaOpenCookieCopy;
 
 // @public
-export type VanillaGoogleConsentModeOptions = (GoogleConsentModeBroadcasterOptions | GoogleConsentModeRedactingBroadcasterOptions) & {
+export interface VanillaGoogleConsentModeOptions extends GoogleConsentModeBroadcasterOptions {
+    // (undocumented)
     readonly mapping?: GoogleConsentModeResourceMapping;
+    // (undocumented)
     readonly purposeMapping?: GoogleConsentModePurposeMapping;
-};
+}
 
 // @public (undocumented)
 export interface VanillaOpenCookieCopy {

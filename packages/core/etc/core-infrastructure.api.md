@@ -161,7 +161,7 @@ export function createAccessEnforcementReconciler(options: AccessEnforcementReco
 export function createCookieDecisionStore(options: CookieDecisionStoreOptions): CookieDecisionStore;
 
 // @public (undocumented)
-export function createGoogleConsentModeBroadcaster(options: GoogleConsentModeBroadcasterOptions | GoogleConsentModeRedactingBroadcasterOptions): GoogleConsentModeBroadcaster;
+export function createGoogleConsentModeBroadcaster(options: GoogleConsentModeBroadcasterOptions): GoogleConsentModeBroadcaster;
 
 // @public (undocumented)
 export function createLocalStorageDecisionStore(options: LocalStorageDecisionStoreOptions): LocalStorageDecisionStore;
@@ -243,9 +243,9 @@ export interface GoogleConsentModeBroadcaster {
     readonly update: (state: GoogleConsentModeState) => GoogleConsentModeBroadcastResult;
 }
 
-// @public
+// @public (undocumented)
 export interface GoogleConsentModeBroadcasterOptions {
-    readonly adsDataRedaction?: false;
+    readonly adsDataRedaction?: boolean;
     // (undocumented)
     readonly command: GoogleConsentModeCommand;
     // (undocumented)
@@ -300,17 +300,6 @@ export interface GoogleConsentModePurposeMapping {
     readonly analyticsStoragePurposeIds?: readonly string[];
 }
 
-// @public
-export interface GoogleConsentModeRedactingBroadcasterOptions {
-    readonly adsDataRedaction: true;
-    // (undocumented)
-    readonly command: GoogleConsentModeCommand & GoogleTagSetCommand;
-    // (undocumented)
-    readonly mode?: GoogleConsentModeImplementation;
-    // (undocumented)
-    readonly waitForUpdateMs?: number;
-}
-
 // @public (undocumented)
 export interface GoogleConsentModeResourceMapping {
     // (undocumented)
@@ -337,12 +326,6 @@ export interface GoogleConsentModeState {
 
 // @public (undocumented)
 export type GoogleConsentStatus = "denied" | "granted";
-
-// @public
-export type GoogleTagSetCall = [command: "set", field: "ads_data_redaction", value: true];
-
-// @public
-export type GoogleTagSetCommand = (...call: GoogleTagSetCall) => void;
 
 // @public (undocumented)
 export interface InfrastructureBinding {
