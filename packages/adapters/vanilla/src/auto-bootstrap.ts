@@ -467,7 +467,7 @@ function launchAutoBootstrap(
         ...(runtime.reload === undefined ? {} : { reload: runtime.reload }),
         prepareProduct:
           (declarativeResources) =>
-          ({ controllers, runWhileActive }) => {
+          ({ controllers, reconciled, runWhileActive }) => {
             let enforceCurrentAccess: (() => Promise<void>) | undefined;
             const client = factory.create({
               controllers,
@@ -482,7 +482,11 @@ function launchAutoBootstrap(
               // Post-enforcement destruction aftercare: when the runtime is torn
               // down while an enforcement operation is in flight, the shared
               // owner cleans the browser resources after the operation settles.
-              reconcile: () => runWhileActive(() => Promise.resolve()),
+              // The host hears each effect here, after core enforced it.
+              reconcile: (effect) => {
+                reconciled(effect);
+                return runWhileActive(() => Promise.resolve());
+              },
               resources: declarativeResources.map((resource) => ({
                 id: resource.resourceId,
                 serviceId: resource.serviceId,
