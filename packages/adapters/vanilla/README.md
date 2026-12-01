@@ -4,6 +4,8 @@ The no-framework browser adapter for OpenCookie. It provides an accessible, them
 
 ## One-line CDN setup
 
+On `main`, this README is ahead of the latest release: its snippets carry the integrity of a drop-in that is not published yet, so browsers refuse to run them from the CDN. Copy the snippets from [the package page on npm](https://www.npmjs.com/package/@opencookie-dev/vanilla), which shows the README of the latest release.
+
 The auto IIFE contains the core client, persistent local storage, and the accessible interface. Add one deferred classic script. No inline JavaScript or build step is required:
 
 ```html
