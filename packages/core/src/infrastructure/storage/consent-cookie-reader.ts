@@ -1,4 +1,8 @@
-import { toConsentRecord } from "../../application/runtime/persisted-consent-record.js";
+import { projectConservativePersistenceFailure } from "../../application/persistence/conservative-projection.js";
+import {
+  toConsentRecord,
+  type PersistedDecisionRecord,
+} from "../../application/runtime/persisted-consent-record.js";
 import { projectConsentRuntimeState } from "../../application/runtime/project-consent-runtime.js";
 import { CONSENT_RECORD_SCHEMA_VERSION } from "../../domain/consent-decisioning/index.js";
 import {
@@ -310,10 +314,8 @@ export function createConsentCookieReader(
     if (stored.status !== "stored") return invalid("invalid-record");
 
     // A grant counts only after it is read back, so a pending grant never adds
-    // a purpose. Alone, it permits nothing. Next to the confirmed record, a new
-    // choice the browser is still storing keeps only the record's purposes it
-    // grants too: the tab can close before the choice is confirmed. A restore
-    // marker carries no new choice, so the record is read as it is.
+    // a purpose. Alone, it permits nothing. A restore marker carries no new
+    // choice, so the record is read as it is.
     const { pendingGrant, record } = stored.state;
     if (record === undefined) return permitsNothing("pending");
     if (
@@ -324,63 +326,78 @@ export function createConsentCookieReader(
       return invalid("policy-identity-mismatch");
     }
 
-    let runtime: ReturnType<typeof projectConsentRuntimeState>;
-    try {
-      runtime = projectConsentRuntimeState({
-        consentRecord: toConsentRecord(record),
-        // As in the browser, the latest stored transition is the earliest
-        // possible now, so a visitor's clock ahead of this one is not read
-        // as a decision from the future.
-        now: Math.max(now, record.withdrawnAt ?? record.decidedAt),
-        policySnapshot,
-        ...(restrictedByGpc !== undefined && carriesGpcSignal(secGpc)
-          ? {
-              privacyRestrictions: resolveGpcRestrictions({
-                resolution: resolveGpcSignal({
-                  navigationId: REQUEST,
-                  observations: [
-                    {
-                      navigationId: REQUEST,
-                      observedAtMs: now,
-                      source: "server",
-                      value: "enabled",
-                    },
-                  ],
-                }),
-                whenEnabled: { purposeIds: restrictedByGpc },
+    const privacy =
+      restrictedByGpc !== undefined && carriesGpcSignal(secGpc)
+        ? {
+            privacyRestrictions: resolveGpcRestrictions({
+              resolution: resolveGpcSignal({
+                navigationId: REQUEST,
+                observations: [
+                  {
+                    navigationId: REQUEST,
+                    observedAtMs: now,
+                    source: "server",
+                    value: "enabled",
+                  },
+                ],
               }),
-            }
-          : {}),
-        resourcePolicy,
-      });
-    } catch {
-      return invalid("invalid-record");
-    }
-    const { status } = runtime.consentEvaluation;
-    if (
-      status === "invalid" ||
-      status === "first-visit" ||
-      runtime.policyReconciliation?.status === "invalid"
-    ) {
-      return invalid("invalid-record");
-    }
-    const choice =
-      pendingGrant?.kind === "decision" ? pendingGrant.candidate : undefined;
+              whenEnabled: { purposeIds: restrictedByGpc },
+            }),
+          }
+        : {};
+    // Projects the record as the browser does. Given a new choice the browser
+    // is still storing, it projects what the browser keeps when saving that
+    // choice fails, since the tab can close before it is confirmed: a purpose
+    // the record and the choice both grant, and of those only one whose
+    // dependencies are kept too. `undefined`: the browser cannot use it.
+    const project = (choice?: PersistedDecisionRecord) => {
+      try {
+        const projected =
+          choice === undefined
+            ? record
+            : projectConservativePersistenceFailure(record, choice)
+                .effectiveRecord;
+        const runtime = projectConsentRuntimeState({
+          consentRecord: toConsentRecord(projected),
+          // As in the browser, the latest stored transition is the earliest
+          // possible now, so a visitor's clock ahead of this one is not read
+          // as a decision from the future.
+          now: Math.max(now, projected.withdrawnAt ?? projected.decidedAt),
+          policySnapshot,
+          ...privacy,
+          resourcePolicy,
+        });
+        const { status } = runtime.consentEvaluation;
+        return status === "invalid" ||
+          status === "first-visit" ||
+          runtime.policyReconciliation?.status === "invalid"
+          ? undefined
+          : {
+              permittedPurposeIds: runtime.permittedPurposeIds,
+              prompt:
+                runtime.policyReconciliation?.prompt ??
+                runtime.consentEvaluation.prompt,
+              status,
+            };
+      } catch {
+        return undefined;
+      }
+    };
+
+    const confirmed = project();
+    if (confirmed === undefined) return invalid("invalid-record");
+    const kept =
+      pendingGrant?.kind === "decision"
+        ? project(pendingGrant.candidate)
+        : confirmed;
     return Object.freeze({
       decidedAt: record.decidedAt,
       expiresAt: record.expiresAt,
       method: record.method,
-      permittedPurposeIds: Object.freeze(
-        runtime.permittedPurposeIds.filter(
-          (purposeId) =>
-            choice === undefined || choice.decisions[purposeId] === "granted",
-        ),
-      ),
+      permittedPurposeIds: kept?.permittedPurposeIds ?? NOTHING,
       policyVersion: record.policyVersion,
-      prompt:
-        runtime.policyReconciliation?.prompt ??
-        runtime.consentEvaluation.prompt,
-      status,
+      prompt: confirmed.prompt,
+      status: confirmed.status,
     });
   }
 
