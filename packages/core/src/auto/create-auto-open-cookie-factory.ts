@@ -282,12 +282,18 @@ function autoReconcile(
   enforcement: AutoAccessEnforcement | undefined,
 ): OpenCookieKernelOptions["reconcile"] {
   if (enforcement === undefined) return reconcile;
+  // The caller hears each effect once enforcement has settled, even when it
+  // failed, so a correction or a denial whose cleanup fails still narrows
+  // what the caller announces. A failed enforcement still fails the reconcile.
   return async (
     effect: ConsentRuntimeTransitionEffect,
     context?: OpenCookiePortContext,
   ): Promise<void> => {
-    await enforcement(effect.runtime.effectiveAccess);
-    await reconcile?.(effect, context);
+    try {
+      await enforcement(effect.runtime.effectiveAccess);
+    } finally {
+      await reconcile?.(effect, context);
+    }
   };
 }
 
