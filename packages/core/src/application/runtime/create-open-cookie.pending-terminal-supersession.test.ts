@@ -238,7 +238,7 @@ describe("createOpenCookie pending terminal supersession", () => {
       broadcast: async (effect) => {
         if (
           holdCancellation &&
-          effect.record.method === "granular" &&
+          effect.record?.method === "granular" &&
           accessOf(effect) === "allowed"
         ) {
           order.push("cancellation broadcast allowed");
@@ -248,7 +248,7 @@ describe("createOpenCookie pending terminal supersession", () => {
           enforced = accessOf(effect);
           return;
         }
-        if (effect.record.method === "reject-all") {
+        if (effect.record?.method === "reject-all") {
           order.push("rejection broadcast blocked");
         }
         enforced = accessOf(effect);
@@ -259,7 +259,7 @@ describe("createOpenCookie pending terminal supersession", () => {
       reconcile: (effect) => {
         enforced = accessOf(effect);
         order.push(
-          effect.record.method === "reject-all"
+          effect.record?.method === "reject-all"
             ? "rejection reconcile blocked"
             : "cancellation reconcile allowed",
         );
@@ -583,7 +583,7 @@ describe("createOpenCookie pending terminal supersession", () => {
         expect(accessOf(firstSignal)).toBe("blocked");
         expect(accessOf(reservationSignal)).toBe("blocked");
         expect(reservationSignal.transitionId).toBe("transition-grant");
-        expect(terminalSignal.record.method).toBe("reject-all");
+        expect(terminalSignal.record?.method).toBe("reject-all");
       }
     },
   );

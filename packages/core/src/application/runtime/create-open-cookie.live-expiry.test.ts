@@ -780,7 +780,7 @@ describe("createOpenCookie live expiry", () => {
         observedSignals.push({ context, effect, port: "broadcast" });
         if (
           grantPort === "broadcast" &&
-          effect.record.method === "accept-all"
+          effect.record?.method === "accept-all"
         ) {
           await startTerminal(context);
         }
@@ -789,7 +789,7 @@ describe("createOpenCookie live expiry", () => {
         observedSignals.push({ context, effect, port: "reconcile" });
         if (
           grantPort === "reconcile" &&
-          effect.record.method === "accept-all"
+          effect.record?.method === "accept-all"
         ) {
           await startTerminal(context);
         }
@@ -832,7 +832,7 @@ describe("createOpenCookie live expiry", () => {
       const terminalStatus = terminalKind === "reject" ? "active" : "withdrawn";
       const grantContexts = [
         ...observedSignals
-          .filter(({ effect }) => effect.record.method === "accept-all")
+          .filter(({ effect }) => effect.record?.method === "accept-all")
           .map(({ context }) => context),
         ...observedReceipts
           .filter(({ receipt }) => receipt.method === "accept-all")
@@ -847,7 +847,7 @@ describe("createOpenCookie live expiry", () => {
       );
       expect(new Set(grantContexts).size).toBe(1);
       const terminalSignals = observedSignals.filter(
-        ({ effect }) => effect.record.method === terminalMethod,
+        ({ effect }) => effect.record?.method === terminalMethod,
       );
       expect(terminalSignals.map(({ port }) => port)).toEqual([
         "broadcast",
@@ -857,13 +857,13 @@ describe("createOpenCookie live expiry", () => {
         terminalSignals.every(({ context }) => context === undefined),
       ).toBe(true);
       const firstTerminalIndex = observedSignals.findIndex(
-        ({ effect }) => effect.record.method === terminalMethod,
+        ({ effect }) => effect.record?.method === terminalMethod,
       );
       expect(firstTerminalIndex).toBeGreaterThan(-1);
       expect(
         observedSignals
           .slice(firstTerminalIndex + 1)
-          .some(({ effect }) => effect.record.method === "accept-all"),
+          .some(({ effect }) => effect.record?.method === "accept-all"),
       ).toBe(false);
       expect(observedReceipts.at(-1)).toMatchObject({
         context: undefined,
@@ -1003,7 +1003,7 @@ describe("createOpenCookie live expiry", () => {
       fixture.broadcast.mockImplementation(async (effect) => {
         if (
           grantPort === "broadcast" &&
-          effect.record.method === "accept-all"
+          effect.record?.method === "accept-all"
         ) {
           await invokeStaleContext();
         }
@@ -1011,7 +1011,7 @@ describe("createOpenCookie live expiry", () => {
       fixture.reconcile.mockImplementation(async (effect) => {
         if (
           grantPort === "reconcile" &&
-          effect.record.method === "accept-all"
+          effect.record?.method === "accept-all"
         ) {
           await invokeStaleContext();
         }
@@ -1055,7 +1055,7 @@ describe("createOpenCookie live expiry", () => {
     }
     const context = staleContext;
     fixture.broadcast.mockImplementation(async (effect) => {
-      if (effect.record.method === "accept-all") await context.rejectAll();
+      if (effect.record?.method === "accept-all") await context.rejectAll();
     });
     fixture.setNow(19_000);
 
@@ -1080,7 +1080,7 @@ describe("createOpenCookie live expiry", () => {
       const releaseExpiry = deferred();
       const order: string[] = [];
       fixture.broadcast.mockImplementation(async (effect) => {
-        const label = `${effect.record.method}:${effect.runtime.consentEvaluation.status}`;
+        const label = `${String(effect.record?.method)}:${effect.runtime.consentEvaluation.status}`;
         order.push(`${label}:broadcast`);
         if (effect.runtime.consentEvaluation.status === "expired") {
           expiryStarted.resolve();
@@ -1088,7 +1088,7 @@ describe("createOpenCookie live expiry", () => {
         }
       });
       fixture.reconcile.mockImplementation((effect) => {
-        const label = `${effect.record.method}:${effect.runtime.consentEvaluation.status}`;
+        const label = `${String(effect.record?.method)}:${effect.runtime.consentEvaluation.status}`;
         order.push(`${label}:reconcile`);
         return Promise.resolve();
       });
@@ -1200,7 +1200,7 @@ describe("createOpenCookie live expiry", () => {
       expect(terminalResult.outcome).toBe("committed");
       expect(terminalResult).not.toHaveProperty("diagnostics");
       expect(
-        "effect" in terminalResult ? terminalResult.effect.record.method : "",
+        "effect" in terminalResult ? terminalResult.effect.record?.method : "",
       ).toBe(terminalMethod);
       expect(refreshed).toBe(terminalSnapshot);
       expect(terminalSnapshot.record?.method).toBe(terminalMethod);
@@ -1211,17 +1211,17 @@ describe("createOpenCookie live expiry", () => {
       });
       expect(
         observed.filter(({ port }) => port === "broadcast").at(-1)?.effect
-          .record.method,
+          .record?.method,
       ).toBe(terminalMethod);
       expect(
         observed.filter(({ port }) => port === "reconcile").at(-1)?.effect
-          .record.method,
+          .record?.method,
       ).toBe(terminalMethod);
 
       const expiryEffectsBefore = observed.filter(
         ({ effect }) =>
           effect.runtime.consentEvaluation.status === "expired" &&
-          effect.record.method === "accept-all",
+          effect.record?.method === "accept-all",
       ).length;
       await expect(
         settleWithin(fixture.client.refresh(), "post-terminal refresh"),
@@ -1230,7 +1230,7 @@ describe("createOpenCookie live expiry", () => {
         observed.filter(
           ({ effect }) =>
             effect.runtime.consentEvaluation.status === "expired" &&
-            effect.record.method === "accept-all",
+            effect.record?.method === "accept-all",
         ),
       ).toHaveLength(expiryEffectsBefore);
       expect(fixture.client.getSnapshot()).toBe(terminalSnapshot);
@@ -1271,7 +1271,7 @@ describe("createOpenCookie live expiry", () => {
         }
         if (
           port === failingPort &&
-          effect.record.method === "reject-all" &&
+          effect.record?.method === "reject-all" &&
           !terminalPortFailed
         ) {
           terminalPortFailed = true;
@@ -1354,7 +1354,7 @@ describe("createOpenCookie live expiry", () => {
           await terminalPromise;
           return;
         }
-        if (port === reentrantPort && effect.record.method === "reject-all") {
+        if (port === reentrantPort && effect.record?.method === "reject-all") {
           terminalTargetCalls += 1;
           if (terminalTargetCalls > 1 && pendingRejections.length > 0) {
             throw pendingRejections.shift();
@@ -1402,7 +1402,7 @@ describe("createOpenCookie live expiry", () => {
       const terminalTargetEffects = observed
         .filter(
           ({ effect, port }) =>
-            port === reentrantPort && effect.record.method === "reject-all",
+            port === reentrantPort && effect.record?.method === "reject-all",
         )
         .map(({ effect }) => effect);
       expect(terminalTargetEffects).toHaveLength(2);
@@ -1423,7 +1423,7 @@ describe("createOpenCookie live expiry", () => {
       const retriedTargetEffects = observed
         .filter(
           ({ effect, port }) =>
-            port === reentrantPort && effect.record.method === "reject-all",
+            port === reentrantPort && effect.record?.method === "reject-all",
         )
         .map(({ effect }) => effect);
       expect(retriedTargetEffects).toHaveLength(rejectionReasons.length + 2);
@@ -1437,12 +1437,12 @@ describe("createOpenCookie live expiry", () => {
         observed.filter(
           ({ effect }) =>
             effect.runtime.consentEvaluation.status === "expired" &&
-            effect.record.method === "accept-all",
+            effect.record?.method === "accept-all",
         ),
       ).toHaveLength(reentrantPort === "broadcast" ? 2 : 1);
       expect(
         observed.filter(({ port }) => port === reentrantPort).at(-1)?.effect
-          .record.method,
+          .record?.method,
       ).toBe("reject-all");
     },
   );
@@ -1468,13 +1468,13 @@ describe("createOpenCookie live expiry", () => {
           await terminalPromise;
           return;
         }
-        if (effect.record.method === "reject-all") {
+        if (effect.record?.method === "reject-all") {
           rejectionBroadcasts += 1;
           if (rejectionBroadcasts === 2) throw correctionFailure;
           return;
         }
         if (
-          effect.record.method === "accept-all" &&
+          effect.record?.method === "accept-all" &&
           effect.record.decidedAt === 10_001
         ) {
           renewalBroadcastStarted.resolve();
@@ -1521,7 +1521,7 @@ describe("createOpenCookie live expiry", () => {
       expect(
         observed
           .slice(observedBeforeRetry)
-          .filter(({ record }) => record.method === "reject-all"),
+          .filter(({ record }) => record?.method === "reject-all"),
       ).toHaveLength(0);
       expect(observed.at(-1)?.record).toMatchObject({
         decidedAt: 10_001,
@@ -1571,7 +1571,7 @@ describe("createOpenCookie live expiry", () => {
     const rejectionBroadcasts = observed
       .filter(
         ({ effect, port }) =>
-          port === "broadcast" && effect.record.method === "reject-all",
+          port === "broadcast" && effect.record?.method === "reject-all",
       )
       .map(({ effect }) => effect);
     expect(rejectionBroadcasts).toHaveLength(2);
@@ -1579,10 +1579,10 @@ describe("createOpenCookie live expiry", () => {
     expect(
       observed.filter(
         ({ effect, port }) =>
-          port === "broadcast" && effect.record.method === "withdrawal",
+          port === "broadcast" && effect.record?.method === "withdrawal",
       ),
     ).toHaveLength(1);
-    expect(observed.at(-1)?.effect.record.method).toBe("reject-all");
+    expect(observed.at(-1)?.effect.record?.method).toBe("reject-all");
     await expect(
       settleWithin(fixture.client.refresh(), "latest terminal refresh"),
     ).resolves.toBe(refreshed);
@@ -1593,8 +1593,8 @@ describe("createOpenCookie live expiry", () => {
     const terminalPairStarted = deferred();
     const withdrawalBroadcastStarted = deferred();
     const releaseWithdrawalBroadcast = deferred();
-    const completedBroadcasts: string[] = [];
-    const completedReconciliations: string[] = [];
+    const completedBroadcasts: (string | undefined)[] = [];
+    const completedReconciliations: (string | undefined)[] = [];
     const completedReceipts: string[] = [];
     let grantRequested = false;
     let withdrawal:
@@ -1610,7 +1610,7 @@ describe("createOpenCookie live expiry", () => {
         return;
       }
       if (
-        effect.record.method === "accept-all" &&
+        effect.record?.method === "accept-all" &&
         effect.record.decidedAt === 10_000
       ) {
         if (context === undefined) {
@@ -1622,14 +1622,14 @@ describe("createOpenCookie live expiry", () => {
         terminalPairStarted.resolve();
         return;
       }
-      if (effect.record.method === "withdrawal") {
+      if (effect.record?.method === "withdrawal") {
         withdrawalBroadcastStarted.resolve();
         await releaseWithdrawalBroadcast.promise;
       }
-      completedBroadcasts.push(effect.record.method);
+      completedBroadcasts.push(effect.record?.method);
     });
     fixture.reconcile.mockImplementation((effect) => {
-      completedReconciliations.push(effect.record.method);
+      completedReconciliations.push(effect.record?.method);
       return Promise.resolve();
     });
     fixture.receipt.mockImplementation((receipt) => {
@@ -1694,7 +1694,7 @@ describe("createOpenCookie live expiry", () => {
         return;
       }
       if (
-        effect.record.method === "accept-all" &&
+        effect.record?.method === "accept-all" &&
         effect.record.decidedAt === 10_000
       ) {
         if (context === undefined) {
@@ -1704,7 +1704,7 @@ describe("createOpenCookie live expiry", () => {
         withdrawal = context.withdrawConsent();
         return;
       }
-      if (effect.record.method === "withdrawal") {
+      if (effect.record?.method === "withdrawal") {
         if (retainedContext === undefined) {
           throw new Error("The grant context must be retained for the probe.");
         }
@@ -1740,8 +1740,8 @@ describe("createOpenCookie live expiry", () => {
 
   it("settles a pre-reserved terminal awaited from older aftercare", async () => {
     const fixture = await activeClient();
-    const completedBroadcasts: string[] = [];
-    const completedReconciliations: string[] = [];
+    const completedBroadcasts: (string | undefined)[] = [];
+    const completedReconciliations: (string | undefined)[] = [];
     const completedReceipts: string[] = [];
     let grantRequested = false;
     let withdrawal:
@@ -1757,7 +1757,7 @@ describe("createOpenCookie live expiry", () => {
         return;
       }
       if (
-        effect.record.method === "accept-all" &&
+        effect.record?.method === "accept-all" &&
         effect.record.decidedAt === 10_000
       ) {
         if (context === undefined) {
@@ -1768,7 +1768,7 @@ describe("createOpenCookie live expiry", () => {
         void rejection.catch(() => undefined);
         return;
       }
-      if (effect.record.method === "withdrawal") {
+      if (effect.record?.method === "withdrawal") {
         if (rejection === undefined) {
           throw new Error("The newer terminal command must be reserved.");
         }
@@ -1776,10 +1776,10 @@ describe("createOpenCookie live expiry", () => {
           "OpenCookie port context is no longer active.",
         );
       }
-      completedBroadcasts.push(effect.record.method);
+      completedBroadcasts.push(effect.record?.method);
     });
     fixture.reconcile.mockImplementation((effect) => {
-      completedReconciliations.push(effect.record.method);
+      completedReconciliations.push(effect.record?.method);
       return Promise.resolve();
     });
     fixture.receipt.mockImplementation((receipt) => {
@@ -1823,7 +1823,7 @@ describe("createOpenCookie live expiry", () => {
     async (originPort) => {
       const fixture = await activeClient();
       const observedEffects: {
-        readonly method: string;
+        readonly method: string | undefined;
         readonly port: "broadcast" | "reconcile";
       }[] = [];
       const observedReceipts: string[] = [];
@@ -1841,7 +1841,7 @@ describe("createOpenCookie live expiry", () => {
       };
       fixture.broadcast.mockImplementation(async (effect) => {
         observedEffects.push({
-          method: effect.record.method,
+          method: effect.record?.method,
           port: "broadcast",
         });
         if (
@@ -1854,13 +1854,13 @@ describe("createOpenCookie live expiry", () => {
         }
         if (
           originPort === "broadcast" &&
-          effect.record.method === "accept-all" &&
+          effect.record?.method === "accept-all" &&
           effect.record.decidedAt === 10_000
         ) {
           startTerminalPair();
           return;
         }
-        if (effect.record.method === "withdrawal") {
+        if (effect.record?.method === "withdrawal") {
           if (rejection === undefined) {
             throw new Error("The second ordinary terminal must be invoked.");
           }
@@ -1871,12 +1871,12 @@ describe("createOpenCookie live expiry", () => {
       });
       fixture.reconcile.mockImplementation((effect) => {
         observedEffects.push({
-          method: effect.record.method,
+          method: effect.record?.method,
           port: "reconcile",
         });
         if (
           originPort === "reconcile" &&
-          effect.record.method === "accept-all" &&
+          effect.record?.method === "accept-all" &&
           effect.record.decidedAt === 10_000
         ) {
           startTerminalPair();
@@ -1952,7 +1952,7 @@ describe("createOpenCookie live expiry", () => {
       let parked = false;
       if (aftercarePort === "reconcile") {
         fixture.reconcile.mockImplementation((effect) => {
-          if (effect.record.method === "accept-all" && !parked) {
+          if (effect.record?.method === "accept-all" && !parked) {
             parked = true;
             aftercareStarted.resolve();
             return releaseAftercare.promise;
@@ -2004,12 +2004,12 @@ describe("createOpenCookie live expiry", () => {
       });
       expect(
         fixture.broadcast.mock.calls.filter(
-          ([effect]) => effect.record.method === terminalMethod,
+          ([effect]) => effect.record?.method === terminalMethod,
         ),
       ).toHaveLength(1);
       expect(
         fixture.reconcile.mock.calls.filter(
-          ([effect]) => effect.record.method === terminalMethod,
+          ([effect]) => effect.record?.method === terminalMethod,
         ),
       ).toHaveLength(1);
       expect(
@@ -2037,10 +2037,10 @@ describe("createOpenCookie live expiry", () => {
       const order: string[] = [];
       let grantParked = false;
       fixture.broadcast.mockImplementation((effect) => {
-        order.push(`broadcast:${effect.record.method}`);
+        order.push(`broadcast:${String(effect.record?.method)}`);
         if (
           grantTiming === "parked broadcast" &&
-          effect.record.method === "accept-all" &&
+          effect.record?.method === "accept-all" &&
           !grantParked
         ) {
           grantParked = true;
@@ -2050,7 +2050,7 @@ describe("createOpenCookie live expiry", () => {
         return Promise.resolve();
       });
       fixture.reconcile.mockImplementation((effect) => {
-        order.push(`reconcile:${effect.record.method}`);
+        order.push(`reconcile:${String(effect.record?.method)}`);
         return Promise.resolve();
       });
       fixture.receipt.mockImplementation((receipt) => {
@@ -2094,12 +2094,12 @@ describe("createOpenCookie live expiry", () => {
         expect(fixture.memory.compareCount() - compareCountBefore).toBe(2);
         expect(
           fixture.broadcast.mock.calls.some(
-            ([effect]) => effect.record.method === "accept-all",
+            ([effect]) => effect.record?.method === "accept-all",
           ),
         ).toBe(false);
         expect(
           fixture.reconcile.mock.calls.some(
-            ([effect]) => effect.record.method === "accept-all",
+            ([effect]) => effect.record?.method === "accept-all",
           ),
         ).toBe(false);
         expect(
@@ -2147,7 +2147,7 @@ describe("createOpenCookie live expiry", () => {
       let correctiveTerminal:
         ReturnType<OpenCookiePortContext["rejectAll"]> | undefined;
       fixture.broadcast.mockImplementation(async (effect, context) => {
-        if (effect.record.method === "withdrawal" && !firstWithdrawalParked) {
+        if (effect.record?.method === "withdrawal" && !firstWithdrawalParked) {
           firstWithdrawalParked = true;
           firstWithdrawalStarted.resolve();
           await releaseFirstWithdrawal.promise;
@@ -2155,7 +2155,7 @@ describe("createOpenCookie live expiry", () => {
         }
         if (
           context !== undefined &&
-          effect.record.method === "accept-all" &&
+          effect.record?.method === "accept-all" &&
           effect.persistenceStatus === "pending" &&
           effect.record.decidedAt === 10_004 &&
           correctiveTerminal === undefined
@@ -2268,7 +2268,7 @@ describe("createOpenCookie live expiry", () => {
         }
         if (
           port === "broadcast" &&
-          effect.record.decidedAt === 10_000 &&
+          effect.record?.decidedAt === 10_000 &&
           effect.runtime.consentEvaluation.status === "active"
         ) {
           queuedGrantStarted.resolve();
@@ -2294,7 +2294,7 @@ describe("createOpenCookie live expiry", () => {
       if (publicGrantResult.outcome !== "pending") {
         throw new Error("Reentrant grant must remain pending.");
       }
-      expect(publicGrantResult.effect.record.method).toBe(grantKind);
+      expect(publicGrantResult.effect.record?.method).toBe(grantKind);
       expect(resourceAccess(fixture.client.getSnapshot())).toBe("blocked");
       expect(fixture.client.getSnapshot()).toMatchObject({
         grantActivation: "pending",
@@ -2347,11 +2347,11 @@ describe("createOpenCookie live expiry", () => {
       expect(fixture.memory.stored()?.pendingGrant).toBeUndefined();
       const grantBroadcasts = observed.filter(
         ({ effect, port }) =>
-          port === "broadcast" && effect.record.decidedAt === 10_000,
+          port === "broadcast" && effect.record?.decidedAt === 10_000,
       );
       const grantReconciliations = observed.filter(
         ({ effect, port }) =>
-          port === "reconcile" && effect.record.decidedAt === 10_000,
+          port === "reconcile" && effect.record?.decidedAt === 10_000,
       );
       expect(grantBroadcasts).toHaveLength(1);
       expect(grantReconciliations).toHaveLength(1);
@@ -2402,7 +2402,7 @@ describe("createOpenCookie live expiry", () => {
         }
         if (
           port === "broadcast" &&
-          effect.record.decidedAt === 10_000 &&
+          effect.record?.decidedAt === 10_000 &&
           effect.runtime.consentEvaluation.status === "active"
         ) {
           grantBroadcastStarted.resolve();
@@ -2451,13 +2451,13 @@ describe("createOpenCookie live expiry", () => {
       expect(
         observed.filter(
           ({ effect, port }) =>
-            port === "broadcast" && effect.record.decidedAt === 10_000,
+            port === "broadcast" && effect.record?.decidedAt === 10_000,
         ),
       ).toHaveLength(1);
       expect(
         observed.filter(
           ({ effect, port }) =>
-            port === "reconcile" && effect.record.decidedAt === 10_000,
+            port === "reconcile" && effect.record?.decidedAt === 10_000,
         ),
       ).toHaveLength(1);
       expect(fixture.receipt).toHaveBeenCalledTimes(1);
@@ -2563,7 +2563,7 @@ describe("createOpenCookie live expiry", () => {
           effect.runtime.consentEvaluation.status === "active",
       ),
     ).toHaveLength(0);
-    expect(observed.at(-1)?.effect.record.method).toBe("reject-all");
+    expect(observed.at(-1)?.effect.record?.method).toBe("reject-all");
     expect(fixture.receipt).toHaveBeenCalledTimes(1);
     expect(fixture.receipt.mock.calls[0]?.[0].method).toBe("reject-all");
     await expect(fixture.client.retryPendingGrant()).resolves.toMatchObject({
@@ -2571,7 +2571,7 @@ describe("createOpenCookie live expiry", () => {
     });
     await Promise.resolve();
     await Promise.resolve();
-    expect(observed.at(-1)?.effect.record.method).toBe("reject-all");
+    expect(observed.at(-1)?.effect.record?.method).toBe("reject-all");
   });
 
   it.each(["reject", "withdraw"] as const)(
@@ -2591,7 +2591,7 @@ describe("createOpenCookie live expiry", () => {
       fixture.broadcast.mockImplementation(async (effect, context) => {
         observedSignals.push({ effect, port: "broadcast" });
         if (
-          effect.record.method === "accept-all" &&
+          effect.record?.method === "accept-all" &&
           terminalPromise === undefined
         ) {
           if (context === undefined) {
@@ -2650,7 +2650,7 @@ describe("createOpenCookie live expiry", () => {
       const terminalStatus = terminalKind === "reject" ? "active" : "withdrawn";
       expect(
         observedSignals.map(({ effect, port }) => [
-          effect.record.method,
+          effect.record?.method,
           port,
           effect.transitionId,
         ]),
@@ -2736,7 +2736,7 @@ describe("createOpenCookie live expiry", () => {
         observedSignals.push({ effect, port: "reconcile" });
         if (
           aftercarePort === "reconcile" &&
-          effect.record.method === "accept-all"
+          effect.record?.method === "accept-all"
         ) {
           await invokeTerminal(context);
         }
@@ -2787,7 +2787,7 @@ describe("createOpenCookie live expiry", () => {
       expect(fixture.memory.stored()?.pendingGrant).toBeUndefined();
 
       const grantSignals = observedSignals.filter(
-        ({ effect }) => effect.record.method === "accept-all",
+        ({ effect }) => effect.record?.method === "accept-all",
       );
       expect(grantSignals.map(({ port }) => port)).toEqual([
         "broadcast",
@@ -2795,13 +2795,15 @@ describe("createOpenCookie live expiry", () => {
       ]);
       expect(
         observedSignals.filter(
-          ({ effect }) => effect.record.method === terminalMethod,
+          ({ effect }) => effect.record?.method === terminalMethod,
         ),
       ).toEqual([
         expect.objectContaining({ port: "broadcast" }),
         expect.objectContaining({ port: "reconcile" }),
       ]);
-      expect(observedSignals.at(-1)?.effect.record.method).toBe(terminalMethod);
+      expect(observedSignals.at(-1)?.effect.record?.method).toBe(
+        terminalMethod,
+      );
       expect(observedReceipts.map(({ method }) => method)).toEqual(
         aftercarePort === "receipt"
           ? ["accept-all", terminalMethod]
@@ -2891,7 +2893,7 @@ describe("createOpenCookie live expiry", () => {
         observedSignals.push({ effect, port: "reconcile" });
         if (
           aftercarePort === "reconcile" &&
-          effect.record.method === "accept-all"
+          effect.record?.method === "accept-all"
         ) {
           if (timing === "after callback microtasks") {
             void startTerminal(context);
@@ -2942,7 +2944,7 @@ describe("createOpenCookie live expiry", () => {
         terminalKind === "reject" ? "reject-all" : "withdrawal";
       const terminalStatus = terminalKind === "reject" ? "active" : "withdrawn";
       const terminalEffects = observedSignals.filter(
-        ({ effect }) => effect.record.method === terminalMethod,
+        ({ effect }) => effect.record?.method === terminalMethod,
       );
       expect(terminalEffects.map(({ port }) => port)).toEqual([
         "broadcast",
@@ -2954,10 +2956,12 @@ describe("createOpenCookie live expiry", () => {
       ]);
       expect(
         observedSignals
-          .filter(({ effect }) => effect.record.method === "accept-all")
+          .filter(({ effect }) => effect.record?.method === "accept-all")
           .map(({ port }) => port),
       ).toEqual(["broadcast", "reconcile"]);
-      expect(observedSignals.at(-1)?.effect.record.method).toBe(terminalMethod);
+      expect(observedSignals.at(-1)?.effect.record?.method).toBe(
+        terminalMethod,
+      );
       expect(observedReceipts.map(({ method }) => method)).toEqual(
         aftercarePort === "receipt"
           ? ["accept-all", terminalMethod]
@@ -3103,7 +3107,7 @@ describe("createOpenCookie live expiry", () => {
       fixture.broadcast.mockImplementation((effect) => {
         observedSignals.push({ effect, port: "broadcast" });
         if (
-          effect.record.method !== "accept-all" &&
+          effect.record?.method !== "accept-all" &&
           failingPort === "broadcast"
         ) {
           return Promise.reject(failure);
@@ -3112,7 +3116,7 @@ describe("createOpenCookie live expiry", () => {
       });
       fixture.reconcile.mockImplementation((effect, context) => {
         observedSignals.push({ effect, port: "reconcile" });
-        if (effect.record.method === "accept-all") {
+        if (effect.record?.method === "accept-all") {
           scheduleTerminal(context);
           return Promise.resolve();
         }
@@ -3167,7 +3171,7 @@ describe("createOpenCookie live expiry", () => {
       const terminalStatus = terminalKind === "reject" ? "active" : "withdrawn";
       expect(
         observedSignals
-          .filter(({ effect }) => effect.record.method === terminalMethod)
+          .filter(({ effect }) => effect.record?.method === terminalMethod)
           .map(({ effect, port }) => [port, effect.transitionId]),
       ).toEqual([
         ["broadcast", terminalResult.effect.transitionId],
@@ -3243,7 +3247,7 @@ describe("createOpenCookie live expiry", () => {
         });
       };
       fixture.reconcile.mockImplementation((effect, context) => {
-        if (effect.record.method === "accept-all") {
+        if (effect.record?.method === "accept-all") {
           invokeInvalidTerminal(context);
         }
         return Promise.resolve();
@@ -3294,7 +3298,7 @@ describe("createOpenCookie live expiry", () => {
         return;
       }
       if (
-        effect.record.decidedAt === 10_000 &&
+        effect.record?.decidedAt === 10_000 &&
         effect.runtime.consentEvaluation.status === "active" &&
         !interrupted
       ) {

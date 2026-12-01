@@ -161,13 +161,13 @@ describe("createOpenCookie superseding terminal publication", () => {
     const client = createOpenCookie({
       broadcast: (effect) => {
         if (
-          effect.record.method === "accept-all" &&
+          effect.record?.method === "accept-all" &&
           accessOf(effect) === "allowed"
         ) {
           grantBroadcastStarted.resolve();
           return releaseGrantBroadcast.promise;
         }
-        if (effect.record.method === "reject-all") {
+        if (effect.record?.method === "reject-all") {
           terminalBroadcastStarted.resolve();
           return releaseTerminalBroadcast.promise;
         }
@@ -184,7 +184,7 @@ describe("createOpenCookie superseding terminal publication", () => {
         return Promise.resolve();
       },
       reconcile: (effect) => {
-        if (effect.record.method === "reject-all") {
+        if (effect.record?.method === "reject-all") {
           terminalReconcileStarted.resolve();
           return releaseTerminalReconcile.promise;
         }

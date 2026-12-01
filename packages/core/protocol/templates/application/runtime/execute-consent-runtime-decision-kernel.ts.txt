@@ -63,7 +63,11 @@ export interface ConsentRuntimeTransitionEffect {
   readonly events: readonly ConsentDomainEvent[];
   readonly persistenceStatus:
     "confirmed" | "failed" | "failed-conservative" | "pending";
-  readonly record: ConsentRecord;
+  /**
+   * The decision the effect carries. Absent only on a region profile's
+   * opt-out default, which no decision made and nothing stored.
+   */
+  readonly record?: ConsentRecord;
   readonly runtime: ConsentRuntimeProjection;
   readonly transitionId: string;
 }

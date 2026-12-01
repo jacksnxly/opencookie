@@ -10,7 +10,8 @@ export interface CapturedConsentRuntimeTransitionEffect {
   readonly events: readonly ConsentDomainEvent[];
   readonly persistenceStatus:
     "confirmed" | "failed" | "failed-conservative" | "pending";
-  readonly record: ConsentRecord;
+  /** Absent only on a region profile's opt-out default. */
+  readonly record?: ConsentRecord;
   readonly runtime: ConsentRuntimeProjection;
   readonly transitionId: string;
 }

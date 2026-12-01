@@ -14,8 +14,13 @@ export {
   type ResolveEffectiveAccessInput,
   type ServicePreferenceRecord,
   resolveEffectiveAccess,
+  resolveOptOutEffectiveAccess,
   resolvePermittedPurposes,
 } from "./resolve-effective-access.js";
+export {
+  type RegionProfileOptions,
+  resolveRegionOptOut,
+} from "./region-profile.js";
 export {
   type DiffEffectiveAccessInput,
   type EffectiveAccessChange,

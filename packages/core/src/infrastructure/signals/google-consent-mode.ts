@@ -107,7 +107,9 @@ function payloadFromState(
 
 /**
  * Projects effective resource access into the four Consent Mode v2 fields.
- * Empty, unknown, blocked, or declared-exception-only mappings remain denied.
+ * A signal is granted while every resource mapped to it is allowed on
+ * explicit consent or by a region profile's opt-out default. Empty, unknown,
+ * blocked, or declared-exception-only mappings remain denied.
  *
  * @public
  */
@@ -125,7 +127,8 @@ export function projectGoogleConsentModeState(
         const resource = resources.get(resourceId);
         return (
           resource?.access === "allowed" &&
-          resource.basis === "explicit-consent"
+          (resource.basis === "explicit-consent" ||
+            resource.basis === "opt-out-region")
         );
       })
       ? "granted"

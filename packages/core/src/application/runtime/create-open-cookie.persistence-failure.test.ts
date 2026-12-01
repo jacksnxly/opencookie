@@ -296,7 +296,7 @@ function recoverableReadStore(initial: PersistedConsentState | null): {
 
 function decisions(effect: ConsentRuntimeTransitionEffect) {
   return Object.fromEntries(
-    effect.record.decisions.map((decision) => [
+    (effect.record?.decisions ?? []).map((decision) => [
       decision.purposeId,
       decision.value,
     ]),
@@ -1039,7 +1039,7 @@ describe("createOpenCookie persistence failure correction", () => {
     });
     const effects: Array<{
       readonly access: ReturnType<typeof access>;
-      readonly method: string;
+      readonly method: string | undefined;
       readonly port: "broadcast" | "reconcile";
       readonly transitionId: string;
     }> = [];
@@ -1057,7 +1057,7 @@ describe("createOpenCookie persistence failure correction", () => {
     ): Promise<void> => {
       effects.push({
         access: access(effect),
-        method: effect.record.method,
+        method: effect.record?.method,
         port,
         transitionId: effect.transitionId,
       });
@@ -2076,7 +2076,7 @@ describe("createOpenCookie persistence failure correction", () => {
         port === "broadcast" &&
         context === undefined &&
         observed["analytics-script"] === "blocked" &&
-        effect.record.method !== "reject-all"
+        effect.record?.method !== "reject-all"
       ) {
         terminal = client.rejectAll();
         await terminal;
@@ -2193,7 +2193,7 @@ describe("createOpenCookie persistence failure correction", () => {
         port === "broadcast" &&
         context === undefined &&
         observed["analytics-script"] === "blocked" &&
-        effect.record.method !== "reject-all"
+        effect.record?.method !== "reject-all"
       ) {
         terminal = client.rejectAll();
         await terminalWriteStarted.promise;

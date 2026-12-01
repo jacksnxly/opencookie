@@ -81,7 +81,11 @@ export interface ResolveEffectiveAccessInput {
 /** @public */
 export interface AllowedResourceAccess {
   readonly access: "allowed";
-  readonly basis: "declared-exception" | "explicit-consent";
+  /**
+   * Why the resource may run: a declared exception, the visitor's stored
+   * consent, or a region profile's opt-out default before any choice.
+   */
+  readonly basis: "declared-exception" | "explicit-consent" | "opt-out-region";
   readonly blockReasons: readonly [];
   readonly resourceId: string;
   readonly serviceId: string;
@@ -212,6 +216,9 @@ function addNarrowingReasons(
 function resolveOptionalReasons(
   input: ResolveEffectiveAccessInput,
   resource: AccessPolicyResource,
+  // A region profile's purposes, which run on a first visit until the
+  // visitor objects. Only the kernel's real empty read passes them.
+  optOut?: readonly string[],
 ): readonly AccessBlockReason[] {
   const reasons = new Set<AccessBlockReason>();
   const purposes = new Map(
@@ -220,9 +227,20 @@ function resolveOptionalReasons(
   const decisions = new Map(
     input.consent.decisions.map((decision) => [decision.purposeId, decision]),
   );
+  const firstVisit = input.consent.status === "first-visit";
+  // Only a first visit takes the profile's purposes as granted.
+  const defaults = firstVisit ? optOut : undefined;
+  defaults?.forEach((purposeId) => {
+    decisions.set(purposeId, { decision: "granted", purposeId });
+  });
 
   if (!input.policy.valid) reasons.add("invalid-policy");
-  if (input.consent.status === "first-visit") reasons.add("first-visit");
+  if (
+    firstVisit &&
+    !(defaults && resource.purposeIds.every((id) => defaults.includes(id)))
+  ) {
+    reasons.add("first-visit");
+  }
   if (input.consent.status === "withdrawn") reasons.add("withdrawn");
   if (input.consent.status === "expired") reasons.add("expired");
 
@@ -267,16 +285,21 @@ function resolveOptionalReasons(
 function resolveAnyOfReasons(
   input: ResolveEffectiveAccessInput,
   resource: AccessPolicyResource,
+  optOut?: readonly string[],
 ): readonly AccessBlockReason[] {
   if (resource.purposeIds.length === 0) {
-    return resolveOptionalReasons(input, resource);
+    return resolveOptionalReasons(input, resource, optOut);
   }
   const reasons = new Set<AccessBlockReason>();
   for (const purposeId of resource.purposeIds) {
-    const route = resolveOptionalReasons(input, {
-      ...resource,
-      purposeIds: [purposeId],
-    });
+    const route = resolveOptionalReasons(
+      input,
+      {
+        ...resource,
+        purposeIds: [purposeId],
+      },
+      optOut,
+    );
     if (route.length === 0) return NO_BLOCK_REASONS;
     for (const reason of route) reasons.add(reason);
   }
@@ -286,17 +309,23 @@ function resolveAnyOfReasons(
 type OptionalResourceRule = (
   input: ResolveEffectiveAccessInput,
   resource: Extract<AccessPolicyResource, { readonly access: "optional" }>,
+  optOut?: readonly string[],
 ) => readonly AccessBlockReason[];
 
-const resolveMatchedReasons: OptionalResourceRule = (input, resource) =>
+const resolveMatchedReasons: OptionalResourceRule = (
+  input,
+  resource,
+  optOut,
+) =>
   resource.purposeMatch === "any"
-    ? resolveAnyOfReasons(input, resource)
-    : resolveOptionalReasons(input, resource);
+    ? resolveAnyOfReasons(input, resource, optOut)
+    : resolveOptionalReasons(input, resource, optOut);
 
 function resolveResource(
   input: ResolveEffectiveAccessInput,
   resource: AccessPolicyResource,
   optionalReasons: OptionalResourceRule,
+  optOut?: readonly string[],
 ): EffectiveResourceAccess {
   const reasons =
     resource.access === "declared-exception"
@@ -311,7 +340,7 @@ function resolveResource(
           addNarrowingReasons(exceptionReasons, input, resource);
           return orderedReasons(exceptionReasons);
         })()
-      : optionalReasons(input, resource);
+      : optionalReasons(input, resource, optOut);
 
   if (reasons.length > 0) {
     return Object.freeze({
@@ -324,10 +353,13 @@ function resolveResource(
 
   return Object.freeze({
     access: "allowed",
+    // On a first visit only the opt-out default can allow an optional one.
     basis:
       resource.access === "declared-exception"
         ? "declared-exception"
-        : "explicit-consent",
+        : input.consent.status === "first-visit"
+          ? "opt-out-region"
+          : "explicit-consent",
     blockReasons: NO_BLOCK_REASONS,
     resourceId: resource.id,
     serviceId: resource.serviceId,
@@ -342,18 +374,23 @@ function resolveResource(
  */
 export function resolvePermittedPurposes(
   input: ResolveEffectiveAccessInput,
+  optOut?: readonly string[],
 ): readonly string[] {
   return Object.freeze(
     input.policy.purposes
       .map((purpose) => purpose.id)
       .filter(
         (purposeId) =>
-          resolveOptionalReasons(input, {
-            access: "optional",
-            id: "",
-            purposeIds: [purposeId],
-            serviceId: "",
-          }).length === 0,
+          resolveOptionalReasons(
+            input,
+            {
+              access: "optional",
+              id: "",
+              purposeIds: [purposeId],
+              serviceId: "",
+            },
+            optOut,
+          ).length === 0,
       ),
   );
 }
@@ -361,10 +398,13 @@ export function resolvePermittedPurposes(
 function resolvePlan(
   input: ResolveEffectiveAccessInput,
   optionalReasons: OptionalResourceRule,
+  optOut?: readonly string[],
 ): EffectiveAccessPlan {
   const resources = Object.freeze(
     input.policy.resources
-      .map((resource) => resolveResource(input, resource, optionalReasons))
+      .map((resource) =>
+        resolveResource(input, resource, optionalReasons, optOut),
+      )
       .sort((left, right) => compareStrings(left.resourceId, right.resourceId)),
   );
 
@@ -379,6 +419,19 @@ export function resolveEffectiveAccess(
 }
 
 /**
+ * The generic plan, with a region profile's purposes allowed on a first
+ * visit. Only the runtime kernel passes them, after a real empty read.
+ *
+ * @internal
+ */
+export function resolveOptOutEffectiveAccess(
+  input: ResolveEffectiveAccessInput,
+  optOut?: readonly string[],
+): EffectiveAccessPlan {
+  return resolvePlan(input, resolveMatchedReasons, optOut);
+}
+
+/**
  * The plan for a product whose resources each serve one purpose, where any
  * and all are the same: it leaves out the any-of rule, so a compact bundle
  * need not carry it. A resource that matches any is judged as all, the
@@ -388,6 +441,7 @@ export function resolveEffectiveAccess(
  */
 export function resolveAllOfEffectiveAccess(
   input: ResolveEffectiveAccessInput,
+  optOut?: readonly string[],
 ): EffectiveAccessPlan {
-  return resolvePlan(input, resolveOptionalReasons);
+  return resolvePlan(input, resolveOptionalReasons, optOut);
 }

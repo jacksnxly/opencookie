@@ -12,6 +12,11 @@ import type { ConsentRuntimePolicyProjector } from "./consent-policy-reconciliat
 
 /** Internal immutable inputs shared by runtime projection call sites. */
 export interface ConsentRuntimeProjectionContext {
+  /**
+   * A region profile's purposes when the visitor's region is listed. The
+   * kernel applies them only after a real empty read, before any choice.
+   */
+  readonly optOut?: readonly string[];
   readonly policyHistory: readonly PolicySnapshot[];
   readonly policySnapshot: PolicySnapshot;
   readonly privacyRestrictions?: ProcessingRestrictionSet;
@@ -19,6 +24,7 @@ export interface ConsentRuntimeProjectionContext {
   /** The product's access rule; the compact auto product leaves out any-of. */
   readonly resolveAccess: (
     input: ResolveEffectiveAccessInput,
+    optOut?: readonly string[],
   ) => EffectiveAccessPlan;
   readonly resourcePolicy: DefinedResourcePolicy;
   readonly servicePreferences?: ServicePreferenceRecord;

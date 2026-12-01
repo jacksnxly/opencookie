@@ -41,6 +41,7 @@ const RUNTIME_KEYS = [
   "onListenerError",
   "persistence",
   "reconcile",
+  "regionProfile",
   "resources",
 ] as const;
 
@@ -408,6 +409,8 @@ export type CapturedAutoOpenCookieRuntimeValues = readonly [
   persistence: CapturedAutoPersistenceValues,
   reconcile: CapturedAutoOpenCookieRuntimeOptions["reconcile"],
   resources: CapturedAutoOpenCookieRuntimeOptions["resources"],
+  // Validated against the policy by the factory, as createOpenCookie does.
+  regionProfile: unknown,
 ];
 
 function capturedStorage(value: unknown, fail: Fail): StorageLike {
@@ -790,6 +793,7 @@ export function captureAutoOpenCookieRuntimeValues(
     budget,
     fail,
   );
+  const regionProfile = ownDataValue(source, "regionProfile", fail);
 
   return Object.freeze([
     broadcast,
@@ -804,6 +808,7 @@ export function captureAutoOpenCookieRuntimeValues(
     persistence,
     reconcile,
     resources,
+    regionProfile,
   ]);
 }
 

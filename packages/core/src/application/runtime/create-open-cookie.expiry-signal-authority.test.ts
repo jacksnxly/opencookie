@@ -190,7 +190,7 @@ describe("createOpenCookie expiry signal authority", () => {
           apply("reconcile", effect);
           if (
             holdOldTerminal &&
-            effect.record.method === "reject-all" &&
+            effect.record?.method === "reject-all" &&
             accessOf(effect) === "blocked"
           ) {
             holdOldTerminal = false;
@@ -199,7 +199,7 @@ describe("createOpenCookie expiry signal authority", () => {
             return;
           }
           if (
-            effect.record.method === "accept-all" &&
+            effect.record?.method === "accept-all" &&
             accessOf(effect) === "allowed"
           ) {
             allowedGrantReconciles += 1;

@@ -337,14 +337,24 @@ export function projectConsentRuntimeStateWith(
   projectPolicy: ConsentRuntimePolicyProjector,
   // The product's access rule: the generic one matches any, the compact
   // auto product's leaves that out.
-  resolveAccess: (input: ResolveEffectiveAccessInput) => EffectiveAccessPlan,
+  resolveAccess: (
+    input: ResolveEffectiveAccessInput,
+    optOut?: readonly string[],
+  ) => EffectiveAccessPlan,
+  // A region profile's purposes, passed only after a real empty read. They
+  // run on a first visit, and that visit does not prompt.
+  optOut?: readonly string[],
 ): ConsentRuntimeProjection {
   const consentPolicy = projectConsentPolicy(input.policySnapshot);
-  const consentEvaluation = evaluateConsent(
+  const evaluation = evaluateConsent(
     input.consentRecord,
     consentPolicy,
     input.now,
   );
+  const defaults = evaluation.status === "first-visit" ? optOut : undefined;
+  const consentEvaluation = defaults
+    ? Object.freeze({ ...evaluation, prompt: false })
+    : evaluation;
   const policyReconciliation =
     input.consentRecord === undefined
       ? undefined
@@ -376,7 +386,7 @@ export function projectConsentRuntimeStateWith(
       ? {}
       : { servicePreferences: input.servicePreferences }),
   };
-  const effectiveAccess = resolveAccess(accessInput);
+  const effectiveAccess = resolveAccess(accessInput, defaults);
 
   const restricted = new Set(input.privacyRestrictions?.purposeIds);
   return Object.freeze({
@@ -386,7 +396,7 @@ export function projectConsentRuntimeStateWith(
     consentPolicy,
     effectiveAccess,
     ...(policyReconciliation === undefined ? {} : { policyReconciliation }),
-    permittedPurposeIds: resolvePermittedPurposes(accessInput),
+    permittedPurposeIds: resolvePermittedPurposes(accessInput, defaults),
     restrictedPurposeIds: Object.freeze(
       input.policySnapshot.policy.purposes
         .map((purpose) => purpose.id)

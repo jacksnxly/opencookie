@@ -744,7 +744,7 @@ describe("createOpenCookie pending grant retry and restoration", () => {
     const client = createOpenCookie({
       broadcast: (effect, context) => {
         if (
-          effect.record.method !== "accept-all" ||
+          effect.record?.method !== "accept-all" ||
           accessOf(effect) !== "allowed"
         ) {
           return Promise.resolve();
@@ -824,7 +824,7 @@ describe("createOpenCookie pending grant retry and restoration", () => {
       const client: OpenCookie = createOpenCookie({
         broadcast: async (effect, context) => {
           if (
-            effect.record.method === "accept-all" &&
+            effect.record?.method === "accept-all" &&
             accessOf(effect) === "allowed" &&
             context !== undefined &&
             terminal === undefined
@@ -931,7 +931,7 @@ describe("createOpenCookie pending grant retry and restoration", () => {
     });
     expect(memory.stored()).toEqual({ record: active });
     expect(
-      effects.some((effect) => effect.record.method === "reject-all"),
+      effects.some((effect) => effect.record?.method === "reject-all"),
     ).toBe(false);
     expect(receipts).toEqual([]);
   });
@@ -1238,7 +1238,7 @@ describe("createOpenCookie pending grant retry and restoration", () => {
         broadcast: async (effect, context) => {
           if (
             armed &&
-            effect.record.method === "granular" &&
+            effect.record?.method === "granular" &&
             effect.persistenceStatus === "pending" &&
             context !== undefined &&
             corrective === undefined
@@ -1257,7 +1257,7 @@ describe("createOpenCookie pending grant retry and restoration", () => {
         reconcile: (effect) => {
           if (
             armed &&
-            effect.record.method === "accept-all" &&
+            effect.record?.method === "accept-all" &&
             !reconcileParked
           ) {
             reconcileParked = true;

@@ -445,7 +445,7 @@ describe("createOpenCookie terminal storage authority", () => {
         enforced = effectAccess(effect);
         if (
           holdNewerGrantBroadcast &&
-          effect.record.method === "accept-all" &&
+          effect.record?.method === "accept-all" &&
           effectAccess(effect) === "allowed"
         ) {
           holdNewerGrantBroadcast = false;
@@ -461,7 +461,7 @@ describe("createOpenCookie terminal storage authority", () => {
         enforced = effectAccess(effect);
         if (!holdCancellationReconcile) return;
         if (
-          effect.record.method === "granular" &&
+          effect.record?.method === "granular" &&
           effectAccess(effect) === "allowed"
         ) {
           cancellationReconcileStarted.resolve();
@@ -469,7 +469,7 @@ describe("createOpenCookie terminal storage authority", () => {
           return;
         }
         if (
-          effect.record.method === "accept-all" &&
+          effect.record?.method === "accept-all" &&
           effectAccess(effect) === "allowed"
         ) {
           holdCancellationReconcile = false;
