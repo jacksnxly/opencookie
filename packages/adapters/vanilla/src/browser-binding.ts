@@ -26,6 +26,7 @@ import {
 } from "./browser-runtime.js";
 import {
   assertBannerLinks,
+  chooseCopy,
   launcherReplacement,
   type MountedOpenCookie,
   type VanillaOpenCookieCopy,
@@ -90,7 +91,12 @@ export interface CreateOpenCookieBrowserBindingOptions {
 
 /** Presentation and lifecycle options supplied only when a browser mounts. @public */
 export interface OpenCookieBrowserMountOptions {
-  readonly copy?: Partial<VanillaOpenCookieCopy>;
+  /**
+   * The banner's text, as one copy or a list of complete copies, one for
+   * each language. See the mount option.
+   */
+  readonly copy?:
+    Partial<VanillaOpenCookieCopy> | readonly VanillaOpenCookieCopy[];
   readonly document?: Document;
   /**
    * `false` leaves out the floating launcher while the page carries its own
@@ -381,6 +387,8 @@ export function createOpenCookieBrowserBinding(
           "OpenCookie browser binding requires a browser document with a body.",
         );
       }
+      // The copy for the page's language, chosen before this mount is held.
+      const copy = chooseCopy(mountOptions.copy, document);
       const clock = createVanillaBrowserClock(document, wallNow);
       const storage = defaultBrowserStorage(document);
       const mount: ActiveBrowserMount = {
@@ -420,9 +428,7 @@ export function createOpenCookieBrowserBinding(
               throw new Error(AUTHORITY_LOST_MESSAGE);
             }
           },
-          ...(mountOptions.copy === undefined
-            ? {}
-            : { copy: mountOptions.copy }),
+          ...(copy === undefined ? {} : { copy }),
           ...(mountOptions.links === undefined
             ? {}
             : { links: mountOptions.links }),

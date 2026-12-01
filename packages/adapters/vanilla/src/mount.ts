@@ -4,26 +4,31 @@ import type { PolicyText } from "@opencookie-dev/core/domain";
 import { resolveDocument } from "./runtime-guards.js";
 import { deleteStores, parsePurposeStores } from "./storage-cleanup.js";
 
-/** @public */
+/**
+ * The banner's text in one language. Its texts are writable, so a site can
+ * build a copy one text at a time.
+ *
+ * @public
+ */
 export interface VanillaOpenCookieCopy {
-  readonly acceptAll: string;
-  readonly close: string;
-  readonly description: string;
-  readonly dismiss: string;
-  readonly eyebrow: string;
+  acceptAll: string;
+  close: string;
+  description: string;
+  dismiss: string;
+  eyebrow: string;
   /** The BCP 47 language of this copy, which the interface declares. */
-  readonly lang: string;
-  readonly manage: string;
-  readonly notControlled: string;
-  readonly open: string;
-  readonly retryPersistence: string;
-  readonly rejectAll: string;
-  readonly requires: string;
-  readonly restricted: string;
-  readonly save: string;
-  readonly persistenceFailure: string;
-  readonly title: string;
-  readonly withdrawConsent: string;
+  lang: string;
+  manage: string;
+  notControlled: string;
+  open: string;
+  retryPersistence: string;
+  rejectAll: string;
+  requires: string;
+  restricted: string;
+  save: string;
+  persistenceFailure: string;
+  title: string;
+  withdrawConsent: string;
 }
 
 /**
@@ -39,7 +44,18 @@ export interface VanillaOpenCookieLink {
 /** @public */
 export interface VanillaOpenCookieMountOptions {
   readonly client: OpenCookie;
-  readonly copy?: Partial<VanillaOpenCookieCopy>;
+  /**
+   * The banner's text. One copy shows as given, with English for any text it
+   * leaves out. A list of complete copies shows the one for the page's
+   * `<html lang>`, read once when OpenCookie starts: the copy whose `lang` is
+   * that tag ignoring case, else the tag without its last subtag, down to its
+   * primary language, so a page in `de-AT` shows `de`; else the first copy.
+   * A list is refused before anything is shown when it is empty, a copy
+   * leaves out or blanks a text, a `lang` is not a language tag, or two
+   * copies share a language.
+   */
+  readonly copy?:
+    Partial<VanillaOpenCookieCopy> | readonly VanillaOpenCookieCopy[];
   readonly document?: Document;
   /**
    * Whether the floating button that reopens the choices is shown once a
@@ -68,18 +84,26 @@ export interface VanillaOpenCookieMountOptions {
 }
 
 /**
- * The shared host's options: a mount's, and what only a binding's runtime
- * passes.
+ * The shared host's options: a mount's, with one copy chosen, and what only a
+ * binding's runtime passes.
  *
  * @internal
  */
-export interface VanillaOpenCookieHostOptions extends VanillaOpenCookieMountOptions {
+export type VanillaOpenCookieHostOptions = Omit<
+  VanillaOpenCookieMountOptions,
+  "copy"
+> & {
+  readonly copy?: Partial<VanillaOpenCookieCopy> | undefined;
   /**
    * A cookie name or Web Storage key the `purposeStores` pass never deletes,
    * such as a key the client's own store keeps its decision under.
    */
   readonly keepStorageName?: (name: string) => boolean;
-}
+};
+
+/** Why `mountOpenCookie` cannot run without a document. @internal */
+export const MOUNT_DOCUMENT_REQUIRED =
+  "mountOpenCookie requires a browser Document. Pass document when using an isolated DOM.";
 
 /**
  * Finds the page's own entry point, which replaces the launcher under
@@ -222,6 +246,127 @@ export function resolveCopy(
   };
 }
 
+/**
+ * An own data property of an object the site passed. A proxy that throws, or
+ * a getter, gives nothing, so what is checked is what is used.
+ */
+function ownDataField(source: object, field: string): unknown {
+  try {
+    const descriptor = Object.getOwnPropertyDescriptor(source, field);
+    if (descriptor !== undefined && "value" in descriptor) {
+      return descriptor.value;
+    }
+  } catch {
+    // A proxy that throws, or a getter, is not a value we can render.
+  }
+  return undefined;
+}
+
+function isCopyList(
+  copy: VanillaOpenCookieMountOptions["copy"],
+): copy is readonly VanillaOpenCookieCopy[] {
+  return Array.isArray(copy);
+}
+
+/** Letters, then subtags of letters or digits, joined by "-". */
+const LANGUAGE_TAG = /^[a-z]+(?:-[a-z\d]+)*$/iu;
+
+/** A language tag the browser also accepts, as the banner's text needs. */
+function languageTag(lang: string): boolean {
+  if (!LANGUAGE_TAG.test(lang)) return false;
+  try {
+    Intl.getCanonicalLocales(lang);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Each copy of a list, checked and kept as it was read: every text of the
+ * banner, non-blank, a `lang` that is a language tag, and one copy for each
+ * language ignoring case.
+ */
+function captureCopies(
+  copies: readonly unknown[],
+): readonly VanillaOpenCookieCopy[] {
+  if (copies.length === 0) {
+    throw new TypeError("copy must list at least one copy.");
+  }
+  const languages = new Map<string, string>();
+  return Array.from(copies, (entry, index) => {
+    const name = `copy[${String(index)}]`;
+    if (typeof entry !== "object" || entry === null) {
+      throw new TypeError(
+        `${name} must be an object with every text of the banner.`,
+      );
+    }
+    const captured: Partial<VanillaOpenCookieCopy> = {};
+    for (const text of Object.keys(
+      DEFAULT_COPY,
+    ) as (keyof VanillaOpenCookieCopy)[]) {
+      const value = ownDataField(entry, text);
+      if (typeof value !== "string" || value.trim() === "") {
+        throw new TypeError(`${name}.${text} must be a non-blank string.`);
+      }
+      captured[text] = value;
+    }
+    const copy = captured as VanillaOpenCookieCopy;
+    const field = `${name}.lang ${JSON.stringify(copy.lang)}`;
+    if (!languageTag(copy.lang)) {
+      throw new TypeError(
+        `${field} is not a language tag, such as "en", "de-AT" or "zh-Hant".`,
+      );
+    }
+    const earlier = languages.get(copy.lang.toLowerCase());
+    if (earlier !== undefined) {
+      throw new TypeError(
+        `${field} repeats ${earlier}; give each language one copy.`,
+      );
+    }
+    languages.set(copy.lang.toLowerCase(), field);
+    return Object.freeze(copy);
+  });
+}
+
+/**
+ * Refuses a list of copies the banner cannot use, before anything is
+ * inserted. One copy is not checked: English fills what it leaves out.
+ * @internal
+ */
+export function assertBannerCopy(
+  copy: VanillaOpenCookieMountOptions["copy"],
+): void {
+  if (isCopyList(copy)) captureCopies(copy);
+}
+
+/**
+ * The copy the banner shows, chosen once when OpenCookie starts. One copy is
+ * used as given. From a list, RFC 4647 lookup ignoring case: the copy whose
+ * `lang` is the page's `<html lang>`, else that tag without its last subtag
+ * (and a single-character subtag left at its end), down to the primary
+ * language; else the first copy. Both the banner and the language each
+ * decision records come from this choice. @internal
+ */
+export function chooseCopy(
+  copy: VanillaOpenCookieMountOptions["copy"],
+  document: Document,
+): Partial<VanillaOpenCookieCopy> | undefined {
+  if (!isCopyList(copy)) return copy;
+  const copies = captureCopies(copy);
+  let range = (document.documentElement.getAttribute("lang") ?? "")
+    .trim()
+    .toLowerCase();
+  while (range !== "") {
+    const wanted = range;
+    const chosen = copies.find(({ lang }) => lang.toLowerCase() === wanted);
+    if (chosen !== undefined) return chosen;
+    range = range.slice(0, Math.max(range.lastIndexOf("-"), 0));
+    if (range.at(-2) === "-") range = range.slice(0, -2);
+  }
+  return copies[0];
+}
+
 /** A banner address is a site path, a fragment, or an absolute http(s) URL. */
 function acceptedLinkAddress(href: string): boolean {
   // A browser treats "\" as "/" and drops tabs and line breaks inside a scheme.
@@ -245,24 +390,12 @@ function acceptedLinkAddress(href: string): boolean {
  * Refuses a banner link that could run script, or a blank label, before
  * anything is mounted. @internal
  */
-function linkField(link: object, field: "href" | "label"): unknown {
-  try {
-    const descriptor = Object.getOwnPropertyDescriptor(link, field);
-    if (descriptor !== undefined && "value" in descriptor) {
-      return descriptor.value;
-    }
-  } catch {
-    // A proxy that throws, or a getter, is not a link we can render.
-  }
-  return undefined;
-}
-
 function assertOneBannerLink(link: unknown): void {
   if (typeof link !== "object" || link === null) {
     throw new TypeError("An OpenCookie link needs a label.");
   }
-  const label = linkField(link, "label");
-  const href = linkField(link, "href");
+  const label = ownDataField(link, "label");
+  const href = ownDataField(link, "href");
   if (typeof label !== "string" || label.trim() === "") {
     throw new TypeError("An OpenCookie link needs a label.");
   }
@@ -320,7 +453,7 @@ export function mountOpenCookieHost(
         );
   const resolvedDocument = resolveDocument(
     options.document,
-    "mountOpenCookie requires a browser Document. Pass document when using an isolated DOM.",
+    MOUNT_DOCUMENT_REQUIRED,
   );
   const element = <Tag extends keyof HTMLElementTagNameMap>(
     tagName: Tag,

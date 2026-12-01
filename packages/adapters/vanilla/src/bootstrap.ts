@@ -44,7 +44,9 @@ import {
   type VanillaBrowserRuntimeOptions,
 } from "./browser-runtime.js";
 import {
+  assertBannerCopy,
   assertBannerLinks,
+  chooseCopy,
   launcherReplacement,
   resolveCopy,
   type MountedOpenCookie,
@@ -111,6 +113,7 @@ function assertGlobalPrivacyControlOption(
 
 function assertBootstrapOptions(options: BootstrapOpenCookieOptions): void {
   assertBannerLinks(options.links);
+  assertBannerCopy(options.copy);
   assertGlobalPrivacyControlOption(options);
 }
 
@@ -333,7 +336,12 @@ export interface BootstrapOpenCookieOptions {
   ) => Promise<void>;
   readonly catalogueRevision?: string;
   readonly consentDurationMs?: number;
-  readonly copy?: Partial<VanillaOpenCookieCopy>;
+  /**
+   * The banner's text, as one copy or a list of complete copies, one for
+   * each language. See the mount option.
+   */
+  readonly copy?:
+    Partial<VanillaOpenCookieCopy> | readonly VanillaOpenCookieCopy[];
   /** Resources the choices do not control, listed in the settings. */
   readonly declaredExceptions?: readonly BootstrapDeclaredException[];
   readonly document?: Document;
@@ -512,6 +520,9 @@ export function prepareVanillaBrowserRuntime(
       "bootstrapOpenCookie requires a browser document with a body.",
     );
   }
+  // The copy for the page's language, chosen once: the banner shows it, and
+  // each decision records its language.
+  const copy = chooseCopy(options.copy, document);
 
   const installedPolicy = options.installedPolicy;
   if (
@@ -576,9 +587,7 @@ export function prepareVanillaBrowserRuntime(
   return {
     categoryDependencyResolver: resolvePurposeSelection,
     categoryResolver: expandCategorySelection,
-    get copy() {
-      return options.copy;
-    },
+    copy,
     get links() {
       return options.links;
     },
@@ -746,7 +755,7 @@ export function prepareVanillaBrowserRuntime(
           consentDurationMs,
           idGenerator:
             options.idGenerator ?? defaultBrowserIdGenerator(document, now),
-          ...(translated ? { locale: resolveCopy(options.copy).lang } : {}),
+          ...(translated ? { locale: resolveCopy(copy).lang } : {}),
           now,
           policyHistory:
             configuredPolicyHistory === undefined

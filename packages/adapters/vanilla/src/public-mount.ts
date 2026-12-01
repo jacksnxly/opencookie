@@ -7,12 +7,15 @@ import {
 
 import {
   assertBannerLinks,
+  chooseCopy,
   launcherReplacement,
+  MOUNT_DOCUMENT_REQUIRED,
   mountOpenCookieHost,
   type MountedOpenCookie,
   type VanillaOpenCookieMountOptions,
 } from "./mount.js";
 import { projectPolicyPresentation } from "./policy-presentation.js";
+import { resolveDocument } from "./runtime-guards.js";
 
 export { OPENCOOKIE_CHANGE_EVENT, VANILLA_COPY_EN } from "./mount.js";
 export type {
@@ -33,8 +36,10 @@ export function mountOpenCookie(
   options: VanillaOpenCookieMountOptions,
 ): MountedOpenCookie {
   assertBannerLinks(options.links);
+  const document = resolveDocument(options.document, MOUNT_DOCUMENT_REQUIRED);
   return mountOpenCookieHost(
-    options,
+    // The copy for the page's language, chosen before anything is inserted.
+    { ...options, copy: chooseCopy(options.copy, document), document },
     (policy, purposeId) =>
       resolvePurposeDependencies(policy, { [purposeId]: "granted" }),
     resolvePurposeSelection,
