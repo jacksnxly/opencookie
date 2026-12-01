@@ -395,9 +395,9 @@ function acceptedLinkAddress(href: string): boolean {
 
 /**
  * Refuses a banner link that could run script, or a blank label, before
- * anything is mounted. @internal
+ * anything is mounted, and keeps the address and label it checked. @internal
  */
-function assertOneBannerLink(link: unknown): void {
+function captureBannerLink(link: unknown): VanillaOpenCookieLink {
   if (typeof link !== "object" || link === null) {
     throw new TypeError("An OpenCookie link needs a label.");
   }
@@ -411,18 +411,21 @@ function assertOneBannerLink(link: unknown): void {
       "An OpenCookie link address must be an http(s) URL, a site path, or a fragment.",
     );
   }
+  return Object.freeze({ href, label });
 }
 
+/**
+ * The banner's links, each checked and kept as it was read, so a list or a
+ * link the site changes later changes nothing the banner shows. @internal
+ */
 export function assertBannerLinks(
   links: readonly VanillaOpenCookieLink[] | undefined,
-): void {
-  if (links === undefined) return;
+): readonly VanillaOpenCookieLink[] | undefined {
+  if (links === undefined) return undefined;
   if (!Array.isArray(links)) {
     throw new TypeError("OpenCookie links must be a list.");
   }
-  for (const link of links) {
-    assertOneBannerLink(link);
-  }
+  return Object.freeze(Array.from(links, captureBannerLink));
 }
 
 const STYLES = `:where(.oc-root){--oc-ink:#0f172a;--oc-paper:#ffffff;--oc-muted:#475569;--oc-accent:#1d4ed8;--oc-radius:12px;--oc-border:color-mix(in srgb,var(--oc-ink) 14%,transparent);--oc-shadow:0 12px 32px color-mix(in srgb,var(--oc-ink) 18%,transparent);position:relative;z-index:2147483000;color:var(--oc-ink);font-family:inherit;line-height:1.45}.oc-root *{box-sizing:border-box}:where(.oc-root *){color:var(--oc-ink)}.oc-bar{position:fixed;inset:auto 1rem 1rem;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,36rem);gap:1rem;align-items:center;max-width:72rem;margin-inline:auto;border:1px solid var(--oc-border);border-radius:var(--oc-radius);background:var(--oc-paper);box-shadow:var(--oc-shadow);padding:1rem;max-height:calc(100vh - 2rem);max-height:calc(100dvh - 2rem);overflow:auto;container-type:inline-size}.oc-bar-copy{grid-column:1 / -1;min-width:0}.oc-bar-links{grid-column:1;grid-row:2;display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;min-width:0}.oc-link{color:var(--oc-accent);font-size:.875rem;font-weight:500;text-decoration:underline}.oc-bar-title{max-width:none;margin:0;padding-right:4.5rem;font-size:1.125rem;font-weight:700;letter-spacing:normal;line-height:1.3}.oc-bar-description{max-width:none;margin:.5rem 0 0;color:var(--oc-muted);font-size:1rem}.oc-panel{width:min(100% - 2rem,40rem);max-height:calc(100vh - 2rem);margin:auto;overflow:auto;border:1px solid var(--oc-border);border-radius:var(--oc-radius);background:var(--oc-paper);color:var(--oc-ink);box-shadow:var(--oc-shadow);padding:clamp(1.25rem,3vw,2rem)}.oc-panel::backdrop{background:rgba(23,25,18,.56)}.oc-meta{margin:0 0 1rem;color:var(--oc-muted);font-size:.75rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.oc-title{max-width:none;margin:0;font-size:1.5rem;font-weight:700;letter-spacing:normal;line-height:1.2}.oc-description{max-width:56ch;margin:1rem 0 1.5rem;color:var(--oc-muted);font-size:1rem}.oc-alert{margin:0 0 1rem;border:1px solid var(--oc-border);padding:.875rem;font-weight:700}.oc-exceptions{margin:0 0 1.5rem;border:1px solid var(--oc-border);border-radius:var(--oc-radius);padding:1rem}.oc-exceptions h3{margin:0 0 .5rem;font-size:1rem}.oc-exceptions ul{display:grid;gap:.5rem;margin:0;padding:0;list-style:none}.oc-exceptions small{display:block;color:var(--oc-muted)}.oc-notice{position:fixed;top:1rem;right:1rem;width:min(calc(100% - 2rem),28rem);border:1px solid var(--oc-border);border-radius:var(--oc-radius);background:var(--oc-paper);box-shadow:var(--oc-shadow);padding:1rem}.oc-notice .oc-btn{width:100%}.oc-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}.oc-bar-actions{grid-column:2;grid-row:2;justify-self:end;min-width:0;width:100%;max-width:36rem;grid-template-columns:repeat(3,minmax(0,1fr))}.oc-bar-actions .oc-btn{width:100%;min-width:0}.oc-btn{min-height:2.75rem;border:1px solid var(--oc-border);border-radius:calc(var(--oc-radius) - 4px);background:transparent;color:var(--oc-ink);font:inherit;font-weight:600;overflow-wrap:anywhere;cursor:pointer;padding:.75rem 1rem}.oc-alert,.oc-btn--choice{background:var(--oc-accent);color:var(--oc-paper);border-color:var(--oc-accent)}.oc-btn--quiet,.oc-btn--withdraw{background:transparent;color:var(--oc-accent);border-color:var(--oc-accent)}.oc-actions>.oc-btn:not(.oc-btn--choice){grid-column:1 / -1}.oc-btn--dismiss{position:absolute;top:.65rem;right:.75rem;min-height:2.75rem;border:0;background:transparent;box-shadow:none;color:var(--oc-muted);font-weight:500;text-decoration:none}.oc-btn--dismiss:hover,.oc-btn--dismiss:focus-visible{text-decoration:underline}.oc-purposes{display:grid;gap:.5rem;margin:0 0 1rem;padding:0;border:0}.oc-purposes legend{display:flex;width:100%;margin:0;padding:0;font-weight:700}.oc-purpose{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;gap:.75rem;border:1px solid var(--oc-border);border-radius:8px;padding:.875rem;cursor:pointer}.oc-purpose.oc-category{flex:1;width:100%;border-color:transparent;font-weight:700}.oc-purpose input{appearance:none;-webkit-appearance:none;width:44px;height:24px;margin:0;flex:0 0 auto;border:1px solid var(--oc-border);border-radius:999px;background:color-mix(in srgb,var(--oc-ink) 12%,var(--oc-paper));position:relative}.oc-purpose input::before{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:999px;background:var(--oc-paper)}.oc-purpose input:checked{background:var(--oc-accent);border-color:var(--oc-accent)}.oc-purpose input:checked::before{left:22px}.oc-purpose input:indeterminate{background:color-mix(in srgb,var(--oc-accent) 40%,var(--oc-paper));border-color:var(--oc-accent)}.oc-purpose input:indeterminate::before{left:12px}.oc-purpose input:disabled{opacity:.45}.oc-purpose small{display:block;margin-top:.15rem;color:var(--oc-muted);font-size:.875rem;font-weight:400}.oc-btn:focus-visible,.oc-link:focus-visible,.oc-purpose input:focus-visible,.oc-title:focus-visible{outline:4px solid var(--oc-ink);outline-offset:3px}.oc-launcher{position:fixed;right:1rem;bottom:1rem;border:1px solid var(--oc-border);border-radius:999px;background:var(--oc-paper);box-shadow:var(--oc-shadow)}.oc-launcher:focus-visible{outline:4px solid var(--oc-ink);outline-offset:3px;box-shadow:0 0 0 3px var(--oc-paper),var(--oc-shadow)}@container (max-width:46rem){.oc-bar-actions{grid-column:1 / -1;grid-row:2;justify-self:end}.oc-bar-links{grid-column:1 / -1;grid-row:3}}@media (max-width:36rem){.oc-bar{inset:auto .5rem .5rem;grid-template-columns:minmax(0,1fr)}.oc-bar-copy{order:1}.oc-actions{grid-template-columns:1fr}.oc-bar-actions{order:2;grid-column:1;grid-row:auto;justify-self:stretch;width:auto;max-width:none;grid-template-columns:repeat(2,minmax(0,1fr))}.oc-bar-links{order:3;grid-column:1;grid-row:auto}.oc-bar-actions .oc-btn--quiet{grid-column:1 / -1}}@supports (color:light-dark(red,red)){:where(.oc-root){--oc-ink:light-dark(#0f172a,#e8eefc);--oc-paper:light-dark(#ffffff,#0b1220);--oc-muted:light-dark(#475569,#9fb0cc);--oc-accent:light-dark(#1d4ed8,#5b8cff)}.oc-panel::backdrop{background:light-dark(rgba(23,25,18,.56),rgba(0,0,0,.72))}}@media (forced-colors:active){.oc-purpose input{appearance:auto;-webkit-appearance:auto;width:auto;height:auto}.oc-purpose input::before{content:none}}@media (prefers-reduced-motion:reduce){.oc-root *{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}.oc-bar:focus{outline:none}`;
@@ -458,7 +461,8 @@ export function mountOpenCookieHost(
     readonly document: Document;
   },
 ): MountedOpenCookie {
-  assertBannerLinks(options.links);
+  // Read once: the bar shows these links, as they were checked here.
+  const bannerLinks = assertBannerLinks(options.links);
   const purposeStores =
     options.purposeStores === undefined
       ? undefined
@@ -633,10 +637,9 @@ export function mountOpenCookieHost(
   };
 
   const barLinkRow = (): HTMLElement | undefined => {
-    const links = options.links;
-    if (links === undefined || links.length === 0) return undefined;
+    if (bannerLinks === undefined || bannerLinks.length === 0) return undefined;
     const nav = element("nav", { className: "oc-bar-links" });
-    for (const link of links) {
+    for (const link of bannerLinks) {
       const anchor = element("a", { className: "oc-link" });
       anchor.setAttribute("href", link.href.trim());
       anchor.textContent = link.label;
