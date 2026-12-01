@@ -132,7 +132,7 @@ Optional iframes use a non-navigable template. This prevents browsers from resto
 
 Global and iframe attributes on the template, except `id` and `hidden`, are copied to the active iframe. A legacy source-less `<iframe data-src>` declaration remains supported, but its reload-history cleanup depends on `pagehide`; use the template form for lifecycle-independent blocking.
 
-The auto bootstrap wires these declarations itself. Programmatic integrations can create controllers with `createBlockedScriptController` and `createBlockedIframeController`, then pass them to the core access reconciler.
+The auto bootstrap wires these declarations itself. Programmatic integrations can create controllers with `createBlockedScriptController` and `createBlockedIframeController`, then pass them to the core access reconciler. `data-oc-start` takes effect through the bootstraps, the drop-in and the browser binding; a controller created directly starts such a source when `start()` runs.
 
 Customize the UI with `VanillaOpenCookieMountOptions.copy` and the `--oc-*` CSS custom properties. The tokens are declared on `:where(.oc-root)`, which has no specificity, so a rule you write for `.oc-root` wins. Component rules keep a single class, and the stylesheet is inserted first in `<head>`, so a site rule of equal weight wins by coming later. Text on an `--oc-accent` background uses `--oc-paper`; test every custom accent and paper pair for contrast. Pass a CSP nonce when the page uses a nonce-based `style-src` policy.
 

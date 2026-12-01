@@ -74,9 +74,11 @@ export interface BlockedScriptControllerOptions {
  * Creates an enforcement controller for one declaratively blocked script.
  * The source element remains inert. An executable clone exists only while the
  * resource is allowed, which makes repeated reconciliation deterministic.
- * A source with `data-oc-start` waits, while the resource stays allowed, for
- * the window's `load` event, the visitor's first interaction, or whichever
- * comes first; it starts at once when that has already happened.
+ * A source with `data-oc-start` takes effect through the bootstraps, the CDN
+ * drop-in and the browser binding: they wait, while the resource stays
+ * allowed, for the window's `load` event, the visitor's first interaction, or
+ * whichever comes first. A controller created directly starts such a source
+ * when `start()` runs, and reports it, as it does any other source.
  *
  * @public
  */
@@ -268,8 +270,11 @@ export function createBlockedScriptController(
         }
         // A malformed value added after discovery never starts.
         if (!START_TRIGGERS.test(value)) continue;
+        // Without the runtime's hooks nothing can recheck a late start or
+        // report it, so a controller created directly starts it now.
         // A trigger that already happened starts it at once.
         if (
+          startLate === undefined ||
           (value.includes("load") &&
             resolvedDocument.readyState === "complete") ||
           (value.includes("interaction") && interacted?.() === true)
