@@ -62,8 +62,9 @@ export function parseDeclaredStores(value: string): readonly DeclaredStore[] {
 }
 
 // A cookie name can start with one prefix a browser enforces, `__Host-` or
-// `__Secure-`.
-const COOKIE_PREFIX = /^__(?:Host|Secure)-/u;
+// `__Secure-`. Browsers match them in any case (rfc6265bis, section 5.6); the
+// rest of a name stays case-sensitive.
+const COOKIE_PREFIX = /^__(?:Host|Secure)-/iu;
 
 /** `name` without one leading `__Host-` or `__Secure-`. */
 function withoutCookiePrefix(name: string): string {
