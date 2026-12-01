@@ -27,7 +27,7 @@ value is invalid.
 
 ## Public entries
 
-The package exposes six explicit public entries:
+The package exposes seven explicit public entries:
 
 | Import                            | Purpose                                                                                                                  |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -37,6 +37,7 @@ The package exposes six explicit public entries:
 | `@opencookie-dev/core/reconciliation` | Verified policy-history reconciliation contracts and reconciler                                                          |
 | `@opencookie-dev/core/infrastructure` | Optional cookie storage, signal, and access-enforcement adapters                                                         |
 | `@opencookie-dev/core/auto`           | Dedicated compact single-purpose composition with a fixed `optional` presentation root                                   |
+| `@opencookie-dev/core/server`         | Server-side reader for the decision the browser stored in its consent cookie                                             |
 
 Each entry has ESM, CommonJS, and type declarations. There is no catch-all low-level entry. Import only the layer you need instead of relying on an internal file path.
 
@@ -58,6 +59,7 @@ The release verifier measures both individual entries and representative complet
 | reconciliation |   7,925 bytes |  7,941 bytes |
 | infrastructure |   5,773 bytes |  5,789 bytes |
 | auto           |  26,113 bytes | 26,121 bytes |
+| server         |  13,747 bytes | 13,755 bytes |
 
 The current graphs are 32,380 bytes for root plus infrastructure, 42,557 bytes for root plus domain plus infrastructure, and 32,807 bytes for domain plus application plus infrastructure. Their hard caps are 32,388, 42,565, and 32,835 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption.
 
