@@ -362,7 +362,7 @@ test("policy version guide uses verified current-inclusive history", async () =>
     /ReconcilePolicy` evaluates an existing ConsentRecord against the change set/u,
   );
   assert.doesNotMatch(eventStorming, /runtime-derived ReconsentPlan/u);
-  assert.match(coreReadme, /exposes six explicit/u);
+  assert.match(coreReadme, /exposes seven explicit/u);
   assert.doesNotMatch(coreReadme, /six explicit, self-contained/u);
   assert.match(coreReadme, /@opencookie-dev\/core\/reconciliation/u);
   assert.match(coreReadme, /root-only headless/u);
