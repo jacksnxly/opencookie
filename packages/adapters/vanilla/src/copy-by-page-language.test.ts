@@ -259,8 +259,9 @@ describe("several copies, chosen by the page's language", () => {
 });
 
 describe("a list of copies the banner cannot use", () => {
-  const withoutReject: Partial<VanillaOpenCookieCopy> = { ...TURKISH };
-  delete withoutReject.rejectAll;
+  const withoutReject = Object.fromEntries(
+    Object.entries(TURKISH).filter(([text]) => text !== "rejectAll"),
+  );
 
   it.each([
     ["an empty list", []],
