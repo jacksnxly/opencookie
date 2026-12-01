@@ -351,15 +351,6 @@ export function createVanillaBrowserRuntime(
   // this runtime started, so a script that waits for an interaction starts at
   // once after a grant that followed one, such as a press on Accept all.
   let interacted = false;
-  for (const type of VANILLA_INTERACTIONS) {
-    document.defaultView?.addEventListener(
-      type,
-      () => {
-        interacted = true;
-      },
-      { capture: true, passive: true, signal: resourceLifecycle.signal },
-    );
-  }
   // Scripts this page ran. Stopping one cannot unload what it already did.
   const startedScripts = new Set<string>();
   // Every element's cleanup keeps what this runtime keeps.
@@ -1097,6 +1088,18 @@ export function createVanillaBrowserRuntime(
     }
     startObservation();
   })();
+
+  // Registered once the runtime is built, so one that fails while it is built
+  // leaves nothing on the page. No press can reach the page in between.
+  for (const type of VANILLA_INTERACTIONS) {
+    document.defaultView?.addEventListener(
+      type,
+      () => {
+        interacted = true;
+      },
+      { capture: true, passive: true, signal: resourceLifecycle.signal },
+    );
+  }
 
   return Object.freeze({
     client,
