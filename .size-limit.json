@@ -36,6 +36,12 @@
     "gzip": true
   },
   {
+    "name": "core server ESM",
+    "path": "packages/core/dist/server.js",
+    "limit": "13755 B",
+    "gzip": true
+  },
+  {
     "name": "vanilla auto IIFE",
     "path": "packages/adapters/vanilla/dist/auto.iife.js",
     "limit": "45000 B",

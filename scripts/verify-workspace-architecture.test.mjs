@@ -65,6 +65,7 @@ function validModel() {
           "api-extractor.domain.json",
           "api-extractor.infrastructure.json",
           "api-extractor.reconciliation.json",
+          "api-extractor.server.json",
           "api-extractor.json",
         ],
         apiReportNames: [
@@ -73,6 +74,7 @@ function validModel() {
           "core-domain.api.md",
           "core-infrastructure.api.md",
           "core-reconciliation.api.md",
+          "core-server.api.md",
           "core.api.md",
         ],
         directory: "packages/core",
@@ -86,6 +88,7 @@ function validModel() {
             "./domain": coreExport("domain"),
             "./infrastructure": coreExport("infrastructure"),
             "./reconciliation": coreExport("reconciliation"),
+            "./server": coreExport("server"),
           },
         },
         hasApiExtractorConfig: true,
@@ -206,8 +209,8 @@ test("accepts explicit core product boundaries, per-entry API reports, and fixed
   assert.deepEqual(validateArchitectureModel(validModel()), {
     packageCount: 2,
     ruleCount: 10,
-    apiReportCount: 7,
-    sizeBudgetCount: 8,
+    apiReportCount: 8,
+    sizeBudgetCount: 9,
     browserSourceCounts: {
       "@opencookie-dev/core": 1,
       "@opencookie-dev/vanilla": 1,
