@@ -243,15 +243,18 @@ export interface GoogleConsentModeBroadcaster {
     readonly update: (state: GoogleConsentModeState) => GoogleConsentModeBroadcastResult;
 }
 
-// @public (undocumented)
-export interface GoogleConsentModeBroadcasterOptions {
-    // (undocumented)
+// @public
+export type GoogleConsentModeBroadcasterOptions = {
+    readonly adsDataRedaction?: false;
     readonly command: GoogleConsentModeCommand;
-    // (undocumented)
     readonly mode?: GoogleConsentModeImplementation;
-    // (undocumented)
     readonly waitForUpdateMs?: number;
-}
+} | {
+    readonly adsDataRedaction: true;
+    readonly command: GoogleConsentModeCommand & GoogleTagSetCommand;
+    readonly mode?: GoogleConsentModeImplementation;
+    readonly waitForUpdateMs?: number;
+};
 
 // @public (undocumented)
 export type GoogleConsentModeBroadcastResult = {
@@ -325,6 +328,12 @@ export interface GoogleConsentModeState {
 
 // @public (undocumented)
 export type GoogleConsentStatus = "denied" | "granted";
+
+// @public
+export type GoogleTagSetCall = [command: "set", field: "ads_data_redaction", value: true];
+
+// @public
+export type GoogleTagSetCommand = (...call: GoogleTagSetCall) => void;
 
 // @public (undocumented)
 export interface InfrastructureBinding {
