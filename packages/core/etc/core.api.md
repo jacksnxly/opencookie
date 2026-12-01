@@ -67,8 +67,7 @@ export interface AccessPurposeDecision {
 export interface AllowedResourceAccess {
     // (undocumented)
     readonly access: "allowed";
-    // (undocumented)
-    readonly basis: "declared-exception" | "explicit-consent";
+    readonly basis: "declared-exception" | "explicit-consent" | "opt-out-region";
     // (undocumented)
     readonly blockReasons: readonly [];
     // (undocumented)
@@ -478,8 +477,7 @@ export interface ConsentRuntimeTransitionEffect {
     readonly events: readonly ConsentDomainEvent[];
     // (undocumented)
     readonly persistenceStatus: "confirmed" | "failed" | "failed-conservative" | "pending";
-    // (undocumented)
-    readonly record: ConsentRecord;
+    readonly record?: ConsentRecord;
     // (undocumented)
     readonly runtime: ConsentRuntimeProjection;
     // (undocumented)
@@ -1076,6 +1074,7 @@ export interface OpenCookieOptions {
     readonly receipt?: (receipt: ConsentReceipt, context?: OpenCookiePortContext) => Promise<void>;
     // (undocumented)
     readonly reconcile?: (effect: ConsentRuntimeTransitionEffect, context?: OpenCookiePortContext) => Promise<void>;
+    readonly regionProfile?: RegionProfileOptions;
     // (undocumented)
     readonly resourcePolicy: DefinedResourcePolicy;
     // (undocumented)
@@ -1411,6 +1410,13 @@ export type ReceiptPersistenceStatus = "confirmed" | "failed" | "failed-conserva
 
 // @public (undocumented)
 export type RecordDecisionIssue = DecisionBeforeCurrentTransitionIssue | InvalidConsentIdIssue | InvalidConsentPolicyIssue | InvalidCurrentRecordIssue | InvalidDecisionMethodIssue | InvalidDecisionIntervalIssue | InvalidDecisionTimestampIssue | InvalidGrantedPurposeSetIssue | InvalidLocaleIssue | InvalidRecordIdIssue | MissingRecordIdIssue | UnknownPurposeIdIssue;
+
+// @public
+export interface RegionProfileOptions {
+    readonly optOutPurposeIds: readonly string[];
+    readonly optOutRegions: readonly string[];
+    readonly region?: string;
+}
 
 // @public
 export function resolvePolicyText(policy: DefinedPolicy, locale: string): PolicyText;
