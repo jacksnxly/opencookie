@@ -53,7 +53,7 @@ Every entry point also dispatches `opencookie:change` on `document`:
 - once after the stored decision is restored, with `restored: true`;
 - then whenever the purposes the visitor permits change.
 
-Its `detail` holds `permitted` and `revoked` purpose IDs. A narrowing is announced as soon as the tab enforces it, before it is stored, so a bridge stops its vendor even when storing fails. A grant is announced once it is stored.
+Its `detail` holds `permitted` and `revoked` purpose IDs. A narrowing is announced as soon as the tab enforces it, before it is stored, so a bridge stops its vendor even when storing fails. A grant is announced once it is stored. A purpose that a new choice keeps stays in `permitted`, and out of `revoked`, while that choice is stored.
 
 A bridge starts or stops a vendor that OpenCookie does not load itself:
 
