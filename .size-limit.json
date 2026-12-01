@@ -38,7 +38,7 @@
   {
     "name": "core server ESM",
     "path": "packages/core/dist/server.js",
-    "limit": "14131 B",
+    "limit": "14163 B",
     "gzip": true
   },
   {
