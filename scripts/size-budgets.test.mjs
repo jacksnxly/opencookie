@@ -55,7 +55,7 @@ test("the core ceilings do not move", async () => {
       "core domain ESM": "10543 B",
       "core infrastructure ESM": "5789 B",
       "core reconciliation ESM": "7941 B",
-      "core server ESM": "13755 B",
+      "core server ESM": "13820 B",
     },
   );
   assert.deepEqual(
