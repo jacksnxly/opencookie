@@ -26,6 +26,29 @@ const allowedHosts = new Set([
   "shop.plain-cdn.opencookie.test",
   "tracker.plain-cdn.opencookie.test",
 ]);
+// The built ESM a site imports to start OpenCookie from its own code. The
+// drop-in takes no purposeStores, so the page at PURPOSE_STORES_ROUTE imports
+// this ESM instead, mapping each bare specifier to one of these paths.
+const localModules = new Map(
+  Object.entries({
+    "/__opencookie/esm/core/domain.js": "../../packages/core/dist/domain.js",
+    "/__opencookie/esm/core/index.js": "../../packages/core/dist/index.js",
+    "/__opencookie/esm/core/infrastructure.js":
+      "../../packages/core/dist/infrastructure.js",
+    "/__opencookie/esm/vanilla/index.js":
+      "../../packages/adapters/vanilla/dist/index.js",
+  }).map(([pathname, file]) => [pathname, new URL(file, import.meta.url)]),
+);
+const PURPOSE_STORES_ROUTE = "/__purpose-stores";
+// As strict as /strict-csp: nonce or same-origin scripts and styles only.
+const PURPOSE_STORES_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'nonce-fixture-nonce'",
+  "style-src 'self' 'nonce-fixture-nonce'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
 
 function contentType(pathname) {
   if (pathname.endsWith(".css")) return "text/css; charset=utf-8";
@@ -45,7 +68,11 @@ function send(response, statusCode, body, headers = {}) {
 
 async function fixtureAsset(pathname) {
   const filename = pathname.slice(1);
-  if (!["essential.js", "fixture.js", "site.css"].includes(filename)) {
+  if (
+    !["essential.js", "fixture.js", "purpose-stores.js", "site.css"].includes(
+      filename,
+    )
+  ) {
     return undefined;
   }
   return readFile(new URL(filename, fixtureRoot));
@@ -125,6 +152,28 @@ export function createPlainFixtureServer() {
           "content-type": "text/javascript; charset=utf-8",
           "x-opencookie-artifact": "packed-equivalent-auto-iife",
         });
+        return;
+      }
+
+      const localModule = localModules.get(requestedUrl.pathname);
+      if (localModule !== undefined) {
+        send(response, 200, await readFile(localModule), {
+          "content-type": "text/javascript; charset=utf-8",
+          "x-opencookie-artifact": "packed-equivalent-esm",
+        });
+        return;
+      }
+
+      if (requestedUrl.pathname === PURPOSE_STORES_ROUTE) {
+        send(
+          response,
+          200,
+          await readFile(new URL("purpose-stores.html", fixtureRoot)),
+          {
+            "content-security-policy": PURPOSE_STORES_CSP,
+            "content-type": "text/html; charset=utf-8",
+          },
+        );
         return;
       }
 

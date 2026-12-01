@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node --check server.mjs && node --check fixture.js",
+    "build": "node --check server.mjs && node --check fixture.js && node --check purpose-stores.js",
     "start": "node server.mjs"
   }
 }
