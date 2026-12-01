@@ -248,7 +248,7 @@ describe("the decision cookie spelled with another case of its prefix", () => {
     (declaration) => {
       const names = [...PREFIXED, ...CANONICAL];
       const { document, raw } = cookieDocument(
-        [...names, "_ga"].map((name) => `${name}=1`).join("; "),
+        [...names, "__utmz"].map((name) => `${name}=1`).join("; "),
       );
 
       deleteStores(document, parseDeclaredStores(declaration), "analytics");
@@ -257,7 +257,7 @@ describe("the decision cookie spelled with another case of its prefix", () => {
         .split(";")
         .map((cookie) => cookie.trim().split("=")[0]);
       expect(left).toEqual(expect.arrayContaining([...names]));
-      expect(left).not.toContain("_ga");
+      expect(left).not.toContain("__utmz");
     },
   );
 
