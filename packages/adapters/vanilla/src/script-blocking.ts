@@ -8,7 +8,10 @@ import {
   enforcementResult,
   requiredIdentifier,
 } from "./runtime-guards.js";
-import { deleteDeclaredStorage } from "./storage-cleanup.js";
+import {
+  deleteDeclaredStorage,
+  type VanillaControllerKeep,
+} from "./storage-cleanup.js";
 
 const INERT_SCRIPT_TYPE = "text/plain";
 
@@ -42,6 +45,9 @@ export function createBlockedScriptController(
     options.document,
     "Blocked script operations require a browser Document. Pass document when using an isolated DOM.",
   );
+  // The browser runtime adds what the cleanup keeps.
+  const { keepStorageName } = options as BlockedScriptControllerOptions &
+    VanillaControllerKeep;
   const activeBySource = new WeakMap<HTMLScriptElement, HTMLScriptElement>();
 
   const sourceScripts = (): readonly HTMLScriptElement[] => {
@@ -96,7 +102,13 @@ export function createBlockedScriptController(
     cleanup(): Promise<EnforcementOperationResult> {
       return new Promise((resolve) => {
         removeActiveScripts();
-        deleteDeclaredStorage(getDocument(), sourceScripts(), resourceId);
+        deleteDeclaredStorage(
+          getDocument(),
+          sourceScripts(),
+          resourceId,
+          undefined,
+          keepStorageName,
+        );
         resolve(enforcementResult());
       });
     },

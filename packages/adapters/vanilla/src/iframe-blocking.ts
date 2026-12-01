@@ -8,7 +8,10 @@ import {
   enforcementResult,
   requiredIdentifier,
 } from "./runtime-guards.js";
-import { deleteDeclaredStorage } from "./storage-cleanup.js";
+import {
+  deleteDeclaredStorage,
+  type VanillaControllerKeep,
+} from "./storage-cleanup.js";
 
 /** @public */
 export interface BlockedIframeControllerOptions {
@@ -112,6 +115,9 @@ export function createBlockedIframeController(
     options.document,
     "Blocked iframe operations require a browser Document. Pass document when using an isolated DOM.",
   );
+  // The browser runtime adds what the cleanup keeps.
+  const { keepStorageName } = options as BlockedIframeControllerOptions &
+    VanillaControllerKeep;
 
   const activations = new Map<IframeSource, IframeActivation>();
   let everNavigatedLegacyFrame = false;
@@ -246,7 +252,13 @@ export function createBlockedIframeController(
     cleanup(): Promise<EnforcementOperationResult> {
       return new Promise((resolve) => {
         blockFrames();
-        deleteDeclaredStorage(getDocument(), sourceFrames(), resourceId);
+        deleteDeclaredStorage(
+          getDocument(),
+          sourceFrames(),
+          resourceId,
+          undefined,
+          keepStorageName,
+        );
         resolve(enforcementResult());
       });
     },
