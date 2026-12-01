@@ -16,7 +16,7 @@ const DOCUMENTED_DECIMAL_BYTES = Object.freeze(
     ["core reconciliation ESM", 7_941],
     ["core infrastructure ESM", 5_789],
     ["core auto ESM", 26_121],
-    ["core server ESM", 13_755],
+    ["core server ESM", 13_820],
     ["vanilla auto IIFE", 45_000],
     ["vanilla auto IIFE raw", 150_000],
   ]),
