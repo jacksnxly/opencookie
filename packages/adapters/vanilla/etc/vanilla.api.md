@@ -208,12 +208,10 @@ export const VANILLA_COPY_DE: VanillaOpenCookieCopy;
 export const VANILLA_COPY_DE_DU: VanillaOpenCookieCopy;
 
 // @public
-export interface VanillaGoogleConsentModeOptions extends GoogleConsentModeBroadcasterOptions {
-    // (undocumented)
+export type VanillaGoogleConsentModeOptions = GoogleConsentModeBroadcasterOptions & {
     readonly mapping?: GoogleConsentModeResourceMapping;
-    // (undocumented)
     readonly purposeMapping?: GoogleConsentModePurposeMapping;
-}
+};
 
 // @public (undocumented)
 export interface VanillaOpenCookieCopy {
