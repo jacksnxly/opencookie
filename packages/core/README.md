@@ -57,9 +57,9 @@ The release verifier measures both individual entries and representative complet
 | domain         |   10,527 bytes |  10,543 bytes |
 | application    |  14,190 bytes | 14,220 bytes |
 | reconciliation |   7,925 bytes |  7,941 bytes |
-| infrastructure |   5,773 bytes |  5,789 bytes |
-| auto           |  26,113 bytes | 26,121 bytes |
-| server         |  13,812 bytes | 13,820 bytes |
+| infrastructure |   5,776 bytes |  5,789 bytes |
+| auto           |  26,100 bytes | 26,121 bytes |
+| server         |  14,123 bytes | 14,131 bytes |
 
 The current graphs are 32,380 bytes for root plus infrastructure, 42,549 bytes for root plus domain plus infrastructure, and 32,808 bytes for domain plus application plus infrastructure. Their hard caps are 32,388, 42,565, and 32,835 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption.
 
