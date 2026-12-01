@@ -268,7 +268,7 @@ describe("parsePurposeStores", () => {
     "local:ph_*_posthog",
     "cookie:__*",
     "cookie:_*",
-  ])("still accepts %s, which cannot match it", (token) => {
+  ])("still accepts %s; every cleanup keeps the decision from it", (token) => {
     expect(
       parsePurposeStores({ analytics: [token] }, ["analytics"]).get(
         "analytics",
