@@ -35,7 +35,6 @@ import {
   type GoogleConsentModeBroadcaster,
   type GoogleConsentModeBroadcasterOptions,
   type GoogleConsentModePurposeMapping,
-  type GoogleConsentModeRedactingBroadcasterOptions,
   type GoogleConsentModeResourceMapping,
   type GoogleConsentModeState,
 } from "@opencookie-dev/core/infrastructure";
@@ -267,17 +266,15 @@ export function singlePurposePolicy(
  * `purposeMapping`, for tags inside a container that serves several purposes,
  * while every purpose mapped to it is permitted.
  * `adsDataRedaction: true` sends `gtag("set", "ads_data_redaction", true)`
- * right after the denied default, and a failure stops the bootstrap.
+ * right after the denied default, and a failure stops the bootstrap. `command`
+ * receives that call too.
  *
  * @public
  */
-export type VanillaGoogleConsentModeOptions = (
-  | GoogleConsentModeBroadcasterOptions
-  | GoogleConsentModeRedactingBroadcasterOptions
-) & {
+export interface VanillaGoogleConsentModeOptions extends GoogleConsentModeBroadcasterOptions {
   readonly mapping?: GoogleConsentModeResourceMapping;
   readonly purposeMapping?: GoogleConsentModePurposeMapping;
-};
+}
 
 /** A captured mapping of the Consent Mode signals, by resource or purpose. */
 type GoogleSignalMapping =
