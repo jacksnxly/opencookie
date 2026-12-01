@@ -57,11 +57,11 @@ The release verifier measures both individual entries and representative complet
 | domain         |   10,527 bytes |  10,543 bytes |
 | application    |  14,190 bytes | 14,220 bytes |
 | reconciliation |   7,925 bytes |  7,941 bytes |
-| infrastructure |   5,783 bytes |  5,789 bytes |
-| auto           |  26,110 bytes | 26,121 bytes |
+| infrastructure |   5,843 bytes |  5,851 bytes |
+| auto           |  26,164 bytes | 26,172 bytes |
 | server         |  14,155 bytes | 14,163 bytes |
 
-The current graphs are 32,387 bytes for root plus infrastructure, 42,562 bytes for root plus domain plus infrastructure, and 32,821 bytes for domain plus application plus infrastructure. Their hard caps are 32,388, 42,565, and 32,835 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption.
+The current graphs are 32,443 bytes for root plus infrastructure, 42,618 bytes for root plus domain plus infrastructure, and 32,881 bytes for domain plus application plus infrastructure. Their hard caps are 32,451, 42,626, and 32,889 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption. All three, and the infrastructure and auto entries, moved again by the measured cost of Consent Mode's `adsDataRedaction` option.
 
 ## Policy history and selective re-consent
 
