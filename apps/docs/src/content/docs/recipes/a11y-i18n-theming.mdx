@@ -68,9 +68,18 @@ the copy shown: a page that shows the French copy shows each purpose's `fr`
 translation. With such a policy, `bootstrapOpenCookie` also records `fr` with a
 decision made there.
 
-OpenCookie does not follow a language change after it starts. To show another
-language without a page load, as a single-page app's language switch does, set
-`<html lang>`, destroy the running instance, and start it again.
+OpenCookie reads `<html lang>` once, when it starts, and keeps that copy until
+the next page load. A single-page app that switches language in place shows the
+new copy from the next page load whose `<html lang>` names the new language: for
+example, reload the page after the switch.
+
+Destroying OpenCookie and starting it again is not a language switch. The
+`destroy()` of what `bootstrapOpenCookie`, `bootstrapOpenCookieFromHead` or the
+browser binding's `mount()` returns removes the scripts and frames the visitor
+allowed and deletes the storage they declare in `data-oc-stores`, as
+[delete what a resource stored](/recipes/pre-consent-blocking/#delete-what-a-resource-stored)
+describes. A script that already ran cannot be unloaded, and the new instance
+inserts it again, so it runs a second time.
 
 The one-line drop-in takes no list. It speaks English, or German with
 `data-oc-locale="de"`.
