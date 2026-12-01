@@ -9,6 +9,10 @@ a changeset in your pull request is all a release needs from you.
 - [ ] Run `pnpm version-packages` to apply the pending changesets, review the
   version bumps and changelogs, and commit them. That commit is the
   candidate `C`.
+- [ ] When vanilla's version moves, run `node scripts/rebind-cdn-sri.mjs`
+  before that commit, and delete the line in
+  `packages/adapters/vanilla/README.md` that says `main` is ahead of the
+  latest release.
 - [ ] Pack every package that changes with `pnpm pack` (never `npm pack`: it
   leaves `workspace:^` specifiers in the manifest) into
   `artifacts/release-<version>-candidate-<C>/`.
