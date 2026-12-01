@@ -107,7 +107,8 @@ export interface OpenCookieBrowserMountOptions {
    * `{ analytics: ["cookie:ph_*_posthog"] }`. Whenever a purpose is not
    * permitted, its stores are deleted before `opencookie:change` reports it.
    * A name that could match OpenCookie's own stored decision, such as one
-   * starting with `opencookie`, is refused.
+   * starting with `opencookie`, is refused, and the keys the client's store
+   * keeps its decision under are never deleted.
    */
   readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
 }
