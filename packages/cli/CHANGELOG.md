@@ -1,5 +1,23 @@
 # opencookie
 
+## 0.4.3
+
+### Patch Changes
+
+- `opencookie init` now pins the CDN drop-in to `@opencookie-dev/vanilla@0.5.0` and its integrity.
+- Updated dependencies [fff0a8c]
+- Updated dependencies [abb61ba]
+- Updated dependencies [fc447e4]
+- Updated dependencies [08b0819]
+- Updated dependencies [db0113e]
+- Updated dependencies [127c39c]
+- Updated dependencies [7083db1]
+- Updated dependencies [adbeaaf]
+- Updated dependencies [b1b1c73]
+- Updated dependencies [0522b13]
+  - @opencookie-dev/core@0.2.5
+  - @opencookie-dev/vanilla@0.5.0
+
 ## 0.4.2
 
 ### Patch Changes
