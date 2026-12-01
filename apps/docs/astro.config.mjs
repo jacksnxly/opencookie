@@ -54,6 +54,10 @@ export default defineConfig({
               label: "SSR, hydration, and CLS",
               slug: "recipes/ssr-hydration-cls",
             },
+            {
+              label: "Read the decision on the server",
+              slug: "recipes/server-side-consent",
+            },
             { label: "Policy versions", slug: "recipes/policy-versioning" },
             { label: "GPC and Consent Mode", slug: "recipes/signals" },
             { label: "Iframe blocking", slug: "recipes/iframe-blocking" },
