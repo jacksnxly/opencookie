@@ -99,6 +99,50 @@ class SiteOptions implements VanillaOpenCookieMountOptions {
   }
 }
 
+/**
+ * Options as a class that keeps them in #private fields, which its getters
+ * and its onError method can read only on the instance itself.
+ */
+class PrivateSiteOptions implements VanillaOpenCookieMountOptions {
+  readonly document: Document;
+  readonly #client: OpenCookie;
+  readonly #errors: unknown[] = [];
+  readonly #links = LINKS;
+  readonly #nonce = NONCE;
+  readonly #report: (error: unknown) => void;
+  readonly #stores: PurposeStores;
+
+  constructor(site: Site) {
+    this.document = site.document;
+    this.#client = site.client;
+    this.#report = site.onError;
+    this.#stores = site.purposeStores;
+  }
+
+  get client(): OpenCookie {
+    return this.#client;
+  }
+
+  get links(): readonly VanillaOpenCookieLink[] {
+    return this.#links;
+  }
+
+  get nonce(): string {
+    return this.#nonce;
+  }
+
+  get purposeStores(): PurposeStores {
+    return this.#stores;
+  }
+
+  // Records the error in a #private field before reporting it, so it works
+  // only when it is called on this instance.
+  onError(error: unknown): void {
+    this.#errors.push(error);
+    this.#report(error);
+  }
+}
+
 /** Options that hold only the document and inherit the rest from defaults. */
 function inheritingOptions(site: Site): VanillaOpenCookieMountOptions {
   const defaults: VanillaOpenCookieMountOptions = {
@@ -249,5 +293,11 @@ describe("mountOpenCookie reads each option from the site's object", () => {
     );
     mounted.destroy();
     window.close();
+  });
+
+  it("a class whose getters and onError read #private fields works", async () => {
+    await expectEveryOptionToReachTheBanner(
+      (site) => new PrivateSiteOptions(site),
+    );
   });
 });
