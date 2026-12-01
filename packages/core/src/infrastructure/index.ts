@@ -34,6 +34,7 @@ export {
   type GoogleConsentModeImplementation,
   type GoogleConsentModePayload,
   type GoogleConsentModePurposeMapping,
+  type GoogleConsentModeRedactingBroadcasterOptions,
   type GoogleConsentModeResourceMapping,
   type GoogleConsentModeState,
   type GoogleConsentStatus,
