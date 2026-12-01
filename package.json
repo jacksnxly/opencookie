@@ -28,7 +28,7 @@
     "format:check": "prettier \"**/*.{js,mjs,cjs,ts,json,yaml,yml}\" --check --ignore-path .prettierignore",
     "lint": "eslint --config eslint.config.mjs . && pnpm --filter @opencookie-fixtures/next-app lint && pnpm --filter @opencookie-fixtures/next-pages lint",
     "size": "pnpm --filter @opencookie-dev/core build && pnpm --filter @opencookie-dev/vanilla build && size-limit && node scripts/verify-core-consumer-sizes.mjs",
-    "test": "vitest run",
+    "test": "node scripts/unit-tests.mjs",
     "test:architecture-verifier": "node --test scripts/size-budgets.test.mjs scripts/size-budget-units.test.mjs scripts/verify-workspace-architecture.test.mjs",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "node scripts/e2e/run-e2e.mjs",
