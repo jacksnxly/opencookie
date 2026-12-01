@@ -374,6 +374,8 @@ export interface BootstrapOpenCookieOptions {
    * `data-oc-stores` tokens without a `purpose=` prefix, keyed by purpose:
    * `{ analytics: ["cookie:ph_*_posthog"] }`. Whenever a purpose is not
    * permitted, its stores are deleted before `opencookie:change` reports it.
+   * A name that could match OpenCookie's own stored decision, one starting
+   * with `opencookie` or matching `storageKey`, is refused.
    */
   readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
   /**
@@ -539,9 +541,14 @@ export function prepareVanillaBrowserRuntime(
       }
     }
   }
-  // A store declared under a purpose the policy lacks is refused here too.
+  // A store declared under a purpose the policy lacks, or one that could
+  // match the stored decision under its key, is refused here too.
   if (options.purposeStores !== undefined) {
-    parsePurposeStores(options.purposeStores, [...knownPurposeIds]);
+    parsePurposeStores(
+      options.purposeStores,
+      [...knownPurposeIds],
+      options.storageKey,
+    );
   }
 
   // Another tab's decision is noticed by reading the store. The default store

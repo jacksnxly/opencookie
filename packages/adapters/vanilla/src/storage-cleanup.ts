@@ -56,14 +56,35 @@ export function parseDeclaredStores(value: string): readonly DeclaredStore[] {
     });
 }
 
+// OpenCookie keeps its decision under a name that starts with `opencookie`,
+// or under the key a bootstrap's `storageKey` names. Deleting it would erase
+// a refusal and ask the visitor again. A name could match it when it starts
+// with `opencookie`, when the text before its first `*` could start such a
+// name, or when it matches `decisionKey`, whatever its kind.
+function couldMatchDecision(
+  store: DeclaredStore,
+  decisionKey: string | undefined,
+): boolean {
+  const [first = ""] = store.name.split("*");
+  return (
+    first.startsWith("opencookie") ||
+    ((store.prefix || first !== store.name) &&
+      "opencookie".startsWith(first)) ||
+    (decisionKey !== undefined && matches(store, decisionKey))
+  );
+}
+
 /**
  * Reads a `purposeStores` option against the policy's purposes: each key is a
  * purpose, and each of its tokens a `kind:name` as `data-oc-stores` takes it,
- * without a `purpose=` prefix. Anything else is refused with a TypeError.
+ * without a `purpose=` prefix and with a name that cannot match OpenCookie's
+ * own stored decision, under `decisionKey` when the caller knows it. Anything
+ * else is refused with a TypeError.
  */
 export function parsePurposeStores(
   purposeStores: Readonly<Record<string, readonly string[]>>,
   purposeIds: readonly string[],
+  decisionKey?: string,
 ): ReadonlyMap<string, readonly DeclaredStore[]> {
   const parsed = new Map<string, readonly DeclaredStore[]>();
   for (const [purposeId, tokens] of Object.entries(purposeStores)) {
@@ -86,6 +107,11 @@ export function parsePurposeStores(
       if (store.purposeId !== undefined) {
         throw new TypeError(
           "purposeStores declares a store without a purpose= prefix; the key names the purpose.",
+        );
+      }
+      if (couldMatchDecision(store, decisionKey)) {
+        throw new TypeError(
+          `purposeStores cannot declare "${String(token)}": it could match OpenCookie's own stored decision.`,
         );
       }
       return store;
