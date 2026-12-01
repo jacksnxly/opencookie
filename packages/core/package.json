@@ -80,6 +80,16 @@
         "types": "./dist/reconciliation.d.cts",
         "default": "./dist/reconciliation.cjs"
       }
+    },
+    "./server": {
+      "import": {
+        "types": "./dist/server.d.ts",
+        "default": "./dist/server.js"
+      },
+      "require": {
+        "types": "./dist/server.d.cts",
+        "default": "./dist/server.cjs"
+      }
     }
   },
   "files": [

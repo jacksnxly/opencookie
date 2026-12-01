@@ -64,4 +64,9 @@ export default defineConfig([
     clean: false,
     entry: { auto: "src/auto.ts" },
   },
+  {
+    ...shared,
+    clean: false,
+    entry: { server: "src/server.ts" },
+  },
 ]);
