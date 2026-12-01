@@ -161,7 +161,7 @@ export function createAccessEnforcementReconciler(options: AccessEnforcementReco
 export function createCookieDecisionStore(options: CookieDecisionStoreOptions): CookieDecisionStore;
 
 // @public (undocumented)
-export function createGoogleConsentModeBroadcaster(options: GoogleConsentModeBroadcasterOptions): GoogleConsentModeBroadcaster;
+export function createGoogleConsentModeBroadcaster(options: GoogleConsentModeBroadcasterOptions | GoogleConsentModeRedactingBroadcasterOptions): GoogleConsentModeBroadcaster;
 
 // @public (undocumented)
 export function createLocalStorageDecisionStore(options: LocalStorageDecisionStoreOptions): LocalStorageDecisionStore;
@@ -244,17 +244,15 @@ export interface GoogleConsentModeBroadcaster {
 }
 
 // @public
-export type GoogleConsentModeBroadcasterOptions = {
+export interface GoogleConsentModeBroadcasterOptions {
     readonly adsDataRedaction?: false;
+    // (undocumented)
     readonly command: GoogleConsentModeCommand;
+    // (undocumented)
     readonly mode?: GoogleConsentModeImplementation;
+    // (undocumented)
     readonly waitForUpdateMs?: number;
-} | {
-    readonly adsDataRedaction: true;
-    readonly command: GoogleConsentModeCommand & GoogleTagSetCommand;
-    readonly mode?: GoogleConsentModeImplementation;
-    readonly waitForUpdateMs?: number;
-};
+}
 
 // @public (undocumented)
 export type GoogleConsentModeBroadcastResult = {
@@ -300,6 +298,17 @@ export interface GoogleConsentModePurposeMapping {
     readonly adUserDataPurposeIds?: readonly string[];
     // (undocumented)
     readonly analyticsStoragePurposeIds?: readonly string[];
+}
+
+// @public
+export interface GoogleConsentModeRedactingBroadcasterOptions {
+    readonly adsDataRedaction: true;
+    // (undocumented)
+    readonly command: GoogleConsentModeCommand & GoogleTagSetCommand;
+    // (undocumented)
+    readonly mode?: GoogleConsentModeImplementation;
+    // (undocumented)
+    readonly waitForUpdateMs?: number;
 }
 
 // @public (undocumented)
