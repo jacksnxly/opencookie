@@ -9,6 +9,12 @@ export function isTestFile(file) {
   return /\.test\.tsx?$/u.test(file);
 }
 
+// pnpm passes a -- after the script name through, and Vitest would ignore the
+// file filters that follow it, so `pnpm test -- <file>` would run every test.
+export function vitestArguments(argv) {
+  return argv.filter((arg) => arg !== "--");
+}
+
 function positionals(args) {
   return args
     .filter((arg) => !arg.startsWith("-"))
@@ -158,7 +164,7 @@ export function readWorkspace(root = repositoryRoot) {
 }
 
 function main() {
-  const args = process.argv.slice(2);
+  const args = vitestArguments(process.argv.slice(2));
   const workspace = readWorkspace();
   const { needed, stale } = planBuilds(args, workspace);
   if (stale.length > 0) {
