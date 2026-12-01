@@ -94,6 +94,7 @@ export interface BootstrapOpenCookieOptions {
     readonly policyVersion?: string;
     // (undocumented)
     readonly privacyRestrictions?: ProcessingRestrictionSet;
+    readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
     readonly receipt?: (receipt: ConsentReceipt, context?: OpenCookiePortContext) => Promise<void>;
     // (undocumented)
     readonly storage?: StorageLike;
@@ -186,6 +187,7 @@ export interface OpenCookieBrowserMountOptions {
     readonly nonce?: string;
     // (undocumented)
     readonly onError?: (error: unknown) => void;
+    readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
 }
 
 // @public
@@ -274,6 +276,7 @@ export interface VanillaOpenCookieMountOptions {
     readonly nonce?: string;
     // (undocumented)
     readonly onError?: (error: unknown) => void;
+    readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
 }
 
 // (No @packageDocumentation comment for this package)
