@@ -9,6 +9,7 @@ import {
   E2E_FIXTURES,
   E2E_TIERS,
   E2E_VIEWPORTS,
+  PLAIN_CDN_ONLY_SPECS,
 } from "./project-matrix.mjs";
 
 const EXPECTED_FIXTURES = [
@@ -106,6 +107,29 @@ describe("Playwright project matrix", () => {
         const base = `${project.name} tests/e2e/contracts/${file} TEST-CONSENT-MODE-ORDER`;
         assert.equal(project.grep.test(base), false, `${project.name} ${file}`);
         assert.equal(project.grep.test(`${base} ${BINDING_TAG}`), true);
+      }
+    }
+  });
+
+  it("runs the plain-cdn-only contract files in the plain-cdn projects alone, in both tiers", () => {
+    assert.deepEqual(PLAIN_CDN_ONLY_SPECS, ["**/purpose-stores.spec.ts"]);
+    for (const tier of E2E_TIERS) {
+      const projects = createPlaywrightProjects({ tier });
+      assert.equal(
+        projects.filter(({ testIgnore }) => testIgnore === undefined).length,
+        6,
+        tier,
+      );
+      for (const project of projects) {
+        if (project.metadata.fixtureId === "plain-cdn") {
+          assert.equal("testIgnore" in project, false, project.name);
+        } else {
+          assert.deepEqual(
+            project.testIgnore,
+            PLAIN_CDN_ONLY_SPECS,
+            project.name,
+          );
+        }
       }
     }
   });
