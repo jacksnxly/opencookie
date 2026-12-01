@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenCookie delayed start fixture</title>
+    <link rel="stylesheet" href="/site.css" />
+    <script
+      type="text/plain"
+      data-oc-resource="interaction-script"
+      data-oc-category="analytics"
+      data-oc-start="interaction"
+      data-src="http://tracker.plain-cdn.opencookie.test:4400/analytics.js?resource=interaction"
+    ></script>
+    <script
+      type="text/plain"
+      data-oc-resource="load-script"
+      data-oc-category="analytics"
+      data-oc-start="load"
+      data-src="http://tracker.plain-cdn.opencookie.test:4400/analytics.js?resource=load"
+    ></script>
+    <script
+      defer
+      data-oc-purpose-id="analytics"
+      data-oc-purpose-label="Analytics"
+      data-oc-purpose-description="Understand aggregate site usage."
+      src="/__opencookie/auto.iife.js"
+    ></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">OpenCookie test shop</a>
+    </header>
+    <main id="content-sentinel" data-server-rendered="plain-cdn">
+      <p class="eyebrow">Delayed start fixture</p>
+      <h1>A tag manager that waits for the page.</h1>
+      <p>
+        This page declares two analytics scripts: one starts at the visitor's
+        first interaction, the other once the page has loaded. The server holds
+        back the image below, so the page loads late.
+      </p>
+      <img src="/__delayed-image" alt="" width="1" height="1" />
+    </main>
+  </body>
+</html>
