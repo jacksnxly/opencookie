@@ -542,12 +542,16 @@ export function prepareVanillaBrowserRuntime(
     }
   }
   // A store declared under a purpose the policy lacks, or one that could
-  // match the stored decision under its key, is refused here too.
+  // match the stored decision under its key, is refused here too. The
+  // default store saves under the trimmed key; a key that is not a string is
+  // reported by the store.
   if (options.purposeStores !== undefined) {
     parsePurposeStores(
       options.purposeStores,
       [...knownPurposeIds],
-      options.storageKey,
+      typeof options.storageKey === "string"
+        ? options.storageKey.trim()
+        : undefined,
     );
   }
 
