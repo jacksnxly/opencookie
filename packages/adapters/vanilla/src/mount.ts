@@ -1209,11 +1209,26 @@ export function mountOpenCookieHost(
     }
   };
   // What the visitor permits is announced as soon as this tab enforces it: a
-  // narrowing before it is stored, a grant once it is.
+  // narrowing before it is stored, a grant once it is. While a changed choice
+  // is stored, this tab permits nothing for a moment, so until storing it
+  // fails, a purpose already announced that the choice grants stays in the
+  // list: `revoked` names only what the choice drops. Once storing fails, the
+  // runtime's own list, which keeps only what is safe, is announced.
   let announcedPermitted: readonly string[] | undefined;
   const announcePermitted = (): void => {
-    const { permittedPurposeIds } = client.getSnapshot().runtime;
+    const { pendingGrant, runtime } = client.getSnapshot();
     const previous = announcedPermitted;
+    const granting =
+      pendingGrant?.phase === "broadcast" ? pendingGrant.grantedPurposeIds : [];
+    const kept = (previous ?? []).filter(
+      (purposeId) =>
+        granting.includes(purposeId) &&
+        !runtime.permittedPurposeIds.includes(purposeId),
+    );
+    const permittedPurposeIds =
+      kept.length === 0
+        ? runtime.permittedPurposeIds
+        : Object.freeze([...runtime.permittedPurposeIds, ...kept].sort());
     if (
       previous?.length === permittedPurposeIds.length &&
       previous.every(
