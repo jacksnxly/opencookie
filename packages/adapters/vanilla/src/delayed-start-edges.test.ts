@@ -479,3 +479,176 @@ describe.each([
     expect(errors).toEqual([]);
   });
 });
+
+/** The choices an earlier visit stored after Accept all, for `markup`. */
+async function earlierAcceptAll(markup: string, entry: Entry) {
+  const earlier = await openPage(markup);
+  earlier.finishLoading();
+  const first = entry(earlier, () => Promise.resolve(), []);
+  cleanups.push(() => {
+    first.destroy();
+  });
+  await first.ready;
+  await first.client.acceptAll();
+  await settle();
+  const stored = new Map<string, string>();
+  for (let index = 0; index < earlier.window.localStorage.length; index += 1) {
+    const key = earlier.window.localStorage.key(index);
+    if (key !== null) {
+      stored.set(key, earlier.window.localStorage.getItem(key) ?? "");
+    }
+  }
+  first.destroy();
+  return stored;
+}
+
+/** A returning visitor's page, started through `entry`, still loading. */
+async function returningVisit(markup: string, entry: Entry) {
+  const stored = await earlierAcceptAll(markup, entry);
+  const page = await openPage(markup, stored);
+  const errors: unknown[] = [];
+  const started = entry(page, () => Promise.resolve(), errors);
+  cleanups.push(() => {
+    started.destroy();
+  });
+  await started.ready;
+  await settle();
+  return { errors, page, started };
+}
+
+describe.each([
+  ["bootstrapOpenCookie", viaBootstrap],
+  ["createOpenCookieBrowserBinding", viaBinding],
+] as const)("what the delayed start pins through %s", (_route, entry) => {
+  it("never starts a source detached while it waits, and starts it once it is attached again", async () => {
+    const markup = `<div id="wrapper">${tagManager("load")}</div>`;
+    const { page } = await returningVisit(markup, entry);
+    expect(page.inserted()).toBe(0);
+    const wrapper = page.document.getElementById("wrapper") as HTMLElement;
+    wrapper.remove();
+    await settle();
+
+    page.finishLoading();
+    await settle();
+
+    expect(page.inserted()).toBe(0);
+    expect(wrapper.querySelector("[data-oc-active-resource]")).toBeNull();
+    expect(page.document.querySelector("[data-oc-active-resource]")).toBeNull();
+
+    page.document.body.append(wrapper);
+    await settle();
+
+    expect(page.inserted()).toBe(1);
+    expect(
+      page.document.querySelectorAll("[data-oc-active-resource]"),
+    ).toHaveLength(1);
+  });
+
+  it("starts a script waiting for interaction at a press that a page handler stops from bubbling", async () => {
+    const { page } = await returningVisit(tagManager("interaction"), entry);
+    const heading = page.document.querySelector("h1") as HTMLElement;
+    heading.addEventListener("pointerdown", (event) => {
+      event.stopPropagation();
+    });
+    expect(page.inserted()).toBe(0);
+
+    heading.dispatchEvent(
+      new page.window.Event("pointerdown", { bubbles: true }) as never,
+    );
+    await settle();
+
+    expect(page.inserted()).toBe(1);
+  });
+
+  it("counts a stopped press made before a grant as the visitor's interaction", async () => {
+    const page = await openPage(tagManager("interaction"));
+    page.finishLoading();
+    const errors: unknown[] = [];
+    const started = entry(page, () => Promise.resolve(), errors);
+    cleanups.push(() => {
+      started.destroy();
+    });
+    await started.ready;
+    const heading = page.document.querySelector("h1") as HTMLElement;
+    heading.addEventListener("keydown", (event) => {
+      event.stopPropagation();
+    });
+    heading.dispatchEvent(
+      new page.window.Event("keydown", { bubbles: true }) as never,
+    );
+
+    await started.client.acceptAll();
+    await settle();
+
+    expect(page.inserted()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it("leaves no load or interaction listener on the window once the runtime is destroyed", async () => {
+    const markup = tagManager("load interaction");
+    const stored = await earlierAcceptAll(markup, entry);
+    const page = await openPage(markup, stored);
+    const watched = new Set<string>(["load", ...INTERACTIONS]);
+    interface Registration {
+      readonly capture: boolean;
+      readonly listener: unknown;
+      removed: boolean;
+      readonly signal: AbortSignal | undefined;
+      readonly type: string;
+    }
+    const registrations: Registration[] = [];
+    const view = page.window as unknown as {
+      addEventListener: (...args: unknown[]) => void;
+      removeEventListener: (...args: unknown[]) => void;
+    };
+    const add = view.addEventListener.bind(view);
+    const remove = view.removeEventListener.bind(view);
+    const captureOf = (options: unknown): boolean =>
+      options === true ||
+      (typeof options === "object" &&
+        options !== null &&
+        (options as AddEventListenerOptions).capture === true);
+    view.addEventListener = (type, listener, options) => {
+      if (typeof type === "string" && watched.has(type)) {
+        registrations.push({
+          capture: captureOf(options),
+          listener,
+          removed: false,
+          signal: (options as AddEventListenerOptions | undefined)?.signal,
+          type,
+        });
+      }
+      add(type, listener, options);
+    };
+    view.removeEventListener = (type, listener, options) => {
+      for (const registration of registrations) {
+        if (
+          registration.type === type &&
+          registration.listener === listener &&
+          registration.capture === captureOf(options)
+        ) {
+          registration.removed = true;
+        }
+      }
+      remove(type, listener, options);
+    };
+    const remaining = () =>
+      registrations.filter(
+        (registration) =>
+          !registration.removed && registration.signal?.aborted !== true,
+      );
+    const started = entry(page, () => Promise.resolve(), []);
+    cleanups.push(() => {
+      started.destroy();
+    });
+    await started.ready;
+    await settle();
+    // The tracker sees the runtime's listeners while it lives.
+    expect(remaining().length).toBeGreaterThan(0);
+
+    started.destroy();
+    await settle();
+
+    expect(remaining().map(({ type }) => type)).toEqual([]);
+  });
+});
