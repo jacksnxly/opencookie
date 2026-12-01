@@ -1194,17 +1194,51 @@ export function mountOpenCookieHost(
   // again; a decision this tab makes has a different identity and is.
   const heardDecisions = new Set<string>();
   let restored = false;
-  // What a declared purpose wrote is deleted whenever the visitor neither
-  // permits it nor is storing a grant of it: while a grant is stored, the
-  // purposes it keeps are not published as permitted. A failure is reported
-  // and never stops what follows.
+  // While a changed choice is stored, this tab permits nothing for a moment.
+  // The pending choice keeps each purpose it grants together with every
+  // purpose that one requires, and only in the broadcast phase without a
+  // correction:
+  // - The broadcast phase is the only one in which the choice's write has
+  //   been read back and matched. In the persistence phase the runtime's
+  //   list is already what is kept: at most what both the stored decision
+  //   and the choice grant, and nothing after an unsafe failure, such as a
+  //   write the browser lost, which can delete the stored decision.
+  // - A correction is a reconcile effect for the pending grant's own
+  //   transition: storing or signalling the choice failed, so this tab
+  //   permits nothing until a choice is stored.
+  // - A purpose whose requirement the choice drops is recorded as granted,
+  //   but the choice stops it once stored.
+  // The storage cleanup keeps these with or without a reconcile feed. Each
+  // is granted by a choice that was stored and read back, and storage
+  // deleted while the runtime permits nothing for a moment would not come
+  // back. So a site's own client, which reports no correction, still keeps
+  // the storage of what its stored choice keeps.
+  const correctedTransitions = new Set<string>();
+  const keptByPendingChoice = (): readonly string[] => {
+    const { pendingGrant, policySnapshot } = client.getSnapshot();
+    if (
+      pendingGrant?.phase !== "broadcast" ||
+      correctedTransitions.has(pendingGrant.transitionId)
+    ) {
+      return [];
+    }
+    const granted = new Set(pendingGrant.grantedPurposeIds);
+    return pendingGrant.grantedPurposeIds.filter((purposeId) =>
+      resolveDependencies(policySnapshot.policy, purposeId).every(
+        (requiredId) => granted.has(requiredId),
+      ),
+    );
+  };
+  // What a declared purpose wrote is deleted whenever the runtime does not
+  // permit it and no pending choice keeps it. A failure is reported and
+  // never stops what follows.
   const deleteUnpermittedStores = (): void => {
-    const { pendingGrant, runtime } = client.getSnapshot();
-    const granting = pendingGrant?.grantedPurposeIds ?? [];
+    const { runtime } = client.getSnapshot();
+    const kept = keptByPendingChoice();
     for (const [purposeId, stores] of purposeStores ?? []) {
       if (
         runtime.permittedPurposeIds.includes(purposeId) ||
-        granting.includes(purposeId)
+        kept.includes(purposeId)
       ) {
         continue;
       }
@@ -1233,42 +1267,18 @@ export function mountOpenCookieHost(
   };
   // What the visitor permits is announced as soon as this tab enforces it: a
   // narrowing before it is stored, a grant once it is. While a changed choice
-  // is stored, this tab permits nothing for a moment. A purpose stays in the
-  // announced list meanwhile, so that `revoked` names only what the choice
-  // drops, as long as all four hold:
-  // (a) the pending grant is in its broadcast phase, the only one in which
-  //     the choice's write has been read back and matched;
-  // (b) the purpose is in the last announced list;
-  // (c) the choice grants it and every purpose it requires, so the choice
-  //     permits it once stored;
-  // (d) the client has not corrected that grant.
-  // A correction is a reconcile effect for the pending grant's own
-  // transition: storing or signalling the choice failed, so this tab permits
-  // nothing until a choice is stored. It ends the keep at once. Only an entry
-  // point that created the client hears its reconcile effects; with a client
-  // the site creates, nothing is kept. In the persistence phase, after a
-  // failed write, the runtime's list is already conservative: at most what
-  // both the stored decision and the choice grant, and empty after an unsafe
-  // failure, which can delete the stored decision. That list is announced as
-  // it is.
+  // is stored, a purpose in the last announced list that the pending choice
+  // keeps stays announced, so that `revoked` names only what the choice
+  // drops. Only an entry point that created the client hears a correction,
+  // which ends that at once. With a client the site creates, this tab cannot
+  // tell a kept purpose from one it no longer permits, so nothing stays
+  // announced: the runtime's list is announced as it is.
   let announcedPermitted: readonly string[] | undefined;
-  const correctedTransitions = new Set<string>();
   const keptPurposes = (): readonly string[] => {
-    const { pendingGrant, policySnapshot } = client.getSnapshot();
-    if (
-      reconcileFeed === undefined ||
-      pendingGrant?.phase !== "broadcast" ||
-      correctedTransitions.has(pendingGrant.transitionId)
-    ) {
-      return [];
-    }
-    const granted = new Set(pendingGrant.grantedPurposeIds);
-    return (announcedPermitted ?? []).filter(
-      (purposeId) =>
-        granted.has(purposeId) &&
-        resolveDependencies(policySnapshot.policy, purposeId).every(
-          (requiredId) => granted.has(requiredId),
-        ),
+    if (reconcileFeed === undefined) return [];
+    const kept = keptByPendingChoice();
+    return (announcedPermitted ?? []).filter((purposeId) =>
+      kept.includes(purposeId),
     );
   };
   const announcePermitted = (): void => {
