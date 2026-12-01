@@ -209,7 +209,6 @@ export function createOpenCookieBrowserBinding(
   // The keys the client's store uses, so a mount can notice another tab
   // changing them.
   const decisionKeys = new Set<string>();
-  let firstReadSettled = false;
   const availableStorage = (): OpenCookieBrowserStorage | undefined =>
     activeMount?.storage ?? recoveryStorage;
   const requireAvailableStorage = (): OpenCookieBrowserStorage => {
@@ -403,13 +402,6 @@ export function createOpenCookieBrowserBinding(
         storage,
       };
       activeMount = mount;
-      // The client's first read, memoized, so the host's own call shares it.
-      // The keep-everything window ends when it settles, either way: a page
-      // that cannot read its decision permits nothing and deletes as usual.
-      const settleFirstRead = (): void => {
-        firstReadSettled = true;
-      };
-      void client.initialize().then(settleFirstRead, settleFirstRead);
       const readStoredDecision = (): Promise<string> =>
         Promise.resolve().then(() =>
           JSON.stringify(
@@ -455,13 +447,16 @@ export function createOpenCookieBrowserBinding(
           // The client's store keeps its decision under Web Storage keys of
           // its own, which a declared pattern can match; they are never
           // deleted. A cookie store's name does not pass through the port.
-          // Until the client's first read has completed the keys it will
-          // touch are not known, so every name is kept: nothing optional runs
-          // before the first reconcile, and the next cleanup deletes what is
-          // still unpermitted. A client whose decision is a cookie leaves
-          // "uninitialized" too, so its window ends all the same.
+          // A mount destroyed before its client has read the stored decision
+          // cannot know the keys the client uses, so it keeps every name:
+          // nothing optional runs before the first reconcile, and the next
+          // cleanup deletes what is still unpermitted. While a mount lives, a
+          // cleanup keeps only those keys, so a page that cannot read its
+          // decision still deletes. The binding never reads on its own: an
+          // early read of a mount that then throws would be memoized as
+          // "nothing stored".
           keepStorageName: (name) =>
-            (!firstReadSettled &&
+            (activeMount !== mount &&
               client.getSnapshot().readiness === "uninitialized") ||
             decisionKeys.has(name),
           ...(ownEntryPoint === undefined ? {} : { ownEntryPoint }),
