@@ -61,7 +61,7 @@ The release verifier measures both individual entries and representative complet
 | auto           |  26,113 bytes | 26,121 bytes |
 | server         |  13,812 bytes | 13,820 bytes |
 
-The current graphs are 32,380 bytes for root plus infrastructure, 42,557 bytes for root plus domain plus infrastructure, and 32,807 bytes for domain plus application plus infrastructure. Their hard caps are 32,388, 42,565, and 32,835 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption.
+The current graphs are 32,380 bytes for root plus infrastructure, 42,549 bytes for root plus domain plus infrastructure, and 32,808 bytes for domain plus application plus infrastructure. Their hard caps are 32,388, 42,565, and 32,835 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption.
 
 ## Policy history and selective re-consent
 
