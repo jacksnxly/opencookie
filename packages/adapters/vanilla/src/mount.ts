@@ -2,6 +2,7 @@ import type { OpenCookie, OpenCookieSnapshot } from "@opencookie-dev/core";
 import type { PolicyText } from "@opencookie-dev/core/domain";
 
 import { resolveDocument } from "./runtime-guards.js";
+import { deleteStores, parsePurposeStores } from "./storage-cleanup.js";
 
 /** @public */
 export interface VanillaOpenCookieCopy {
@@ -55,6 +56,13 @@ export interface VanillaOpenCookieMountOptions {
   readonly links?: readonly VanillaOpenCookieLink[];
   readonly nonce?: string;
   readonly onError?: (error: unknown) => void;
+  /**
+   * The cookies and Web Storage entries each purpose's vendors write, as
+   * `data-oc-stores` tokens without a `purpose=` prefix, keyed by purpose:
+   * `{ analytics: ["cookie:ph_*_posthog"] }`. Whenever a purpose is not
+   * permitted, its stores are deleted before `opencookie:change` reports it.
+   */
+  readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
 }
 
 /**
@@ -269,6 +277,15 @@ export function mountOpenCookieHost(
   ownEntryPoint?: VanillaOwnEntryPoint,
 ): MountedOpenCookie {
   assertBannerLinks(options.links);
+  const purposeStores =
+    options.purposeStores === undefined
+      ? undefined
+      : parsePurposeStores(
+          options.purposeStores,
+          options.client
+            .getSnapshot()
+            .policySnapshot.policy.purposes.map(({ id }) => id),
+        );
   const resolvedDocument = resolveDocument(
     options.document,
     "mountOpenCookie requires a browser Document. Pass document when using an isolated DOM.",
@@ -1007,6 +1024,20 @@ export function mountOpenCookieHost(
       return;
     }
     announcedPermitted = permittedPurposeIds;
+    // What a purpose that is not permitted wrote is gone before each change
+    // is announced, the restored one included, so no listener sees it.
+    for (const [purposeId, stores] of purposeStores ?? []) {
+      if (permittedPurposeIds.includes(purposeId)) continue;
+      try {
+        deleteStores(resolvedDocument, stores, purposeId);
+      } catch (error: unknown) {
+        try {
+          options.onError?.(error);
+        } catch {
+          // A caller-provided error sink cannot stop the announcement.
+        }
+      }
+    }
     const View = resolvedDocument.defaultView;
     if (View === null) return;
     resolvedDocument.dispatchEvent(

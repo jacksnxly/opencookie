@@ -40,6 +40,7 @@ import {
 } from "./product-composition.js";
 import { projectPolicyPresentation } from "./policy-presentation.js";
 import { resolveDocument } from "./runtime-guards.js";
+import { parsePurposeStores } from "./storage-cleanup.js";
 
 const NOT_MOUNTED_MESSAGE = "OpenCookie browser binding is not mounted.";
 const ALREADY_MOUNTED_MESSAGE =
@@ -100,6 +101,13 @@ export interface OpenCookieBrowserMountOptions {
   readonly links?: readonly VanillaOpenCookieLink[];
   readonly nonce?: string;
   readonly onError?: (error: unknown) => void;
+  /**
+   * The cookies and Web Storage entries each purpose's vendors write, as
+   * `data-oc-stores` tokens without a `purpose=` prefix, keyed by purpose:
+   * `{ analytics: ["cookie:ph_*_posthog"] }`. Whenever a purpose is not
+   * permitted, its stores are deleted before `opencookie:change` reports it.
+   */
+  readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** One stable client with a single deferred browser lifecycle owner. @public */
@@ -355,6 +363,9 @@ export function createOpenCookieBrowserBinding(
     client,
     mount(mountOptions = {}): MountedOpenCookie {
       assertBannerLinks(mountOptions.links);
+      if (mountOptions.purposeStores !== undefined) {
+        parsePurposeStores(mountOptions.purposeStores, [...knownPurposeIds]);
+      }
       const ownEntryPoint = launcherReplacement(mountOptions.launcher);
       if (activeMount !== undefined) throw new Error(ALREADY_MOUNTED_MESSAGE);
       const document = resolveDocument(
@@ -420,6 +431,9 @@ export function createOpenCookieBrowserBinding(
           ...(mountOptions.onError === undefined
             ? {}
             : { onError: mountOptions.onError }),
+          ...(mountOptions.purposeStores === undefined
+            ? {}
+            : { purposeStores: mountOptions.purposeStores }),
           ...(ownEntryPoint === undefined ? {} : { ownEntryPoint }),
           beforeResourceReconciliation: () => precedingRuntimeCleanup,
           prepareProduct:

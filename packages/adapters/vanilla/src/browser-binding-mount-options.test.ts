@@ -178,4 +178,22 @@ describe("browser binding mount options", () => {
     mounted.destroy();
     window.close();
   });
+
+  it("deletes what purposeStores declares for a purpose on a first visit", async () => {
+    const { document, window } = page();
+    window.localStorage.setItem("ph_phc1_posthog", "{}");
+    window.localStorage.setItem("cart", "{}");
+
+    const mounted = binding().mount({
+      document,
+      purposeStores: { analytics: ["local:ph_*_posthog"] },
+    });
+    await mounted.ready;
+    await settle();
+
+    expect(window.localStorage.getItem("ph_phc1_posthog")).toBeNull();
+    expect(window.localStorage.getItem("cart")).toBe("{}");
+    mounted.destroy();
+    window.close();
+  });
 });
