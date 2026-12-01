@@ -40,6 +40,16 @@ const localModules = new Map(
   }).map(([pathname, file]) => [pathname, new URL(file, import.meta.url)]),
 );
 const PURPOSE_STORES_ROUTE = "/__purpose-stores";
+// A page whose declared scripts wait for its load or the first interaction,
+// and the image it shows, which the server holds back so the load comes late.
+const DELAYED_START_ROUTE = "/__delayed-start";
+const DELAYED_IMAGE_ROUTE = "/__delayed-image";
+const DELAYED_IMAGE_MS = 1_500;
+// A transparent 1x1 GIF.
+const PIXEL = Buffer.from(
+  "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+  "base64",
+);
 // As strict as /strict-csp: nonce or same-origin scripts and styles only.
 const PURPOSE_STORES_CSP = [
   "default-src 'self'",
@@ -174,6 +184,23 @@ export function createPlainFixtureServer() {
             "content-type": "text/html; charset=utf-8",
           },
         );
+        return;
+      }
+
+      if (requestedUrl.pathname === DELAYED_START_ROUTE) {
+        send(
+          response,
+          200,
+          await readFile(new URL("delayed-start.html", fixtureRoot)),
+          { "content-type": "text/html; charset=utf-8" },
+        );
+        return;
+      }
+
+      if (requestedUrl.pathname === DELAYED_IMAGE_ROUTE) {
+        await new Promise((resolve) => setTimeout(resolve, DELAYED_IMAGE_MS));
+        if (response.destroyed) return;
+        send(response, 200, PIXEL, { "content-type": "image/gif" });
         return;
       }
 
