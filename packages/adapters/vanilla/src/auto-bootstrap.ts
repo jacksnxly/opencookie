@@ -452,6 +452,11 @@ function launchAutoBootstrap(
           },
         ],
         document,
+        // The decision is stored under the trimmed data-oc-storage-key, as a
+        // Web Storage key or a cookie name, which no cleanup deletes.
+        ...(storageKey === undefined
+          ? {}
+          : { keepStorageName: (name: string) => name === storageKey }),
         knownPurposeIds: new Set(purposeIds),
         ...(nonce === undefined ? {} : { nonce }),
         // The denied-state kernel starts in this task and the bar mounts in the
