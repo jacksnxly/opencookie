@@ -6,7 +6,11 @@ import {
   createBlockedIframeController,
   createBlockedScriptController,
 } from "./index.js";
-import { parseDeclaredStores } from "./storage-cleanup.js";
+import {
+  deleteStores,
+  parseDeclaredStores,
+  parsePurposeStores,
+} from "./storage-cleanup.js";
 
 // Pass B's M-C: after a withdrawal the tracker's cookie and localStorage entry
 // survived, even across a reload. A resource may declare what it stores, and
@@ -372,5 +376,58 @@ describe("declared storage in the public controllers", () => {
 
     expect(window.sessionStorage.getItem("_vid")).toBeNull();
     window.close();
+  });
+});
+
+// Browsers match the __Host- and __Secure- prefixes in ASCII case only, so a
+// name that spells one with U+017F (long s) is an ordinary cookie to them.
+describe("a cookie prefix spelled with a letter that only folds to ASCII", () => {
+  const LONG_S = "__Ho\u017Ft-opencookie-consent";
+
+  function jar(names: readonly string[]) {
+    let raw = names.map((name) => `${name}=1`).join("; ");
+    const document = {
+      get cookie(): string {
+        return raw;
+      },
+      set cookie(written: string) {
+        const name = written.split(";")[0]?.split("=")[0] ?? "";
+        if (/;\s*Max-Age=0/iu.test(written)) {
+          raw = raw
+            .split(";")
+            .filter((cookie) => cookie.trim().split("=")[0] !== name)
+            .join(";");
+        }
+      },
+      defaultView: undefined,
+      location: {
+        hostname: "app.example.test",
+        pathname: "/",
+        protocol: "https:",
+      },
+    };
+    return {
+      document: document as unknown as Document,
+      names: () => raw.split(";").map((cookie) => cookie.trim().split("=")[0]),
+    };
+  }
+
+  it("is deleted by a declared pattern, while the ASCII-case spelling stays", () => {
+    const { document, names } = jar([LONG_S, "__HOST-opencookie-consent"]);
+
+    deleteStores(document, parseDeclaredStores("cookie:__*"), "analytics");
+
+    expect(names()).toEqual(["__HOST-opencookie-consent"]);
+  });
+
+  it("is accepted as a declaration, while the ASCII-case spelling is refused", () => {
+    expect(() =>
+      parsePurposeStores({ analytics: [`cookie:${LONG_S}`] }, ["analytics"]),
+    ).not.toThrow();
+    expect(() =>
+      parsePurposeStores({ analytics: ["cookie:__HOST-opencookie-consent"] }, [
+        "analytics",
+      ]),
+    ).toThrow(/could match OpenCookie's own stored decision/u);
   });
 });
