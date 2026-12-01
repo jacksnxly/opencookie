@@ -1011,6 +1011,38 @@ export function mountOpenCookieHost(
   // again; a decision this tab makes has a different identity and is.
   const heardDecisions = new Set<string>();
   let restored = false;
+  // What a declared purpose wrote is deleted whenever the visitor neither
+  // permits it nor is storing a grant of it: while a grant is stored, the
+  // purposes it keeps are not published as permitted. A failure is reported
+  // and never stops what follows.
+  const deleteUnpermittedStores = (): void => {
+    const { pendingGrant, runtime } = client.getSnapshot();
+    const granting = pendingGrant?.grantedPurposeIds ?? [];
+    for (const [purposeId, stores] of purposeStores ?? []) {
+      if (
+        runtime.permittedPurposeIds.includes(purposeId) ||
+        granting.includes(purposeId)
+      ) {
+        continue;
+      }
+      try {
+        deleteStores(resolvedDocument, stores, purposeId);
+      } catch (error: unknown) {
+        try {
+          if (options.onError === undefined) {
+            console.error(
+              "OpenCookie could not delete a purpose's declared storage.",
+              error,
+            );
+          } else {
+            options.onError(error);
+          }
+        } catch {
+          // A failing error sink cannot stop what follows.
+        }
+      }
+    }
+  };
   // What the visitor permits is announced as soon as this tab enforces it: a
   // narrowing before it is stored, a grant once it is.
   let announcedPermitted: readonly string[] | undefined;
@@ -1028,18 +1060,7 @@ export function mountOpenCookieHost(
     announcedPermitted = permittedPurposeIds;
     // What a purpose that is not permitted wrote is gone before each change
     // is announced, the restored one included, so no listener sees it.
-    for (const [purposeId, stores] of purposeStores ?? []) {
-      if (permittedPurposeIds.includes(purposeId)) continue;
-      try {
-        deleteStores(resolvedDocument, stores, purposeId);
-      } catch (error: unknown) {
-        try {
-          options.onError?.(error);
-        } catch {
-          // A caller-provided error sink cannot stop the announcement.
-        }
-      }
-    }
+    deleteUnpermittedStores();
     const View = resolvedDocument.defaultView;
     if (View === null) return;
     resolvedDocument.dispatchEvent(
@@ -1237,16 +1258,28 @@ export function mountOpenCookieHost(
       (purposeId) => !permittedPurposeIds.includes(purposeId),
     );
     permittedWhenStored = permittedPurposeIds;
+    // Once the decision is stored, the purposes it leaves out lose what
+    // their vendors wrote while they stopped, and what a refusal that left
+    // the announced list as it was never deleted.
+    deleteUnpermittedStores();
     (onDecisionStored ?? reloadIfRevoked)(revoked);
   });
-  const ready = client.initialize().then(() => {
-    restored = true;
-    allowedWhenStored = allowedResources();
-    permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
-    if (renderedPrompt === undefined) render();
-    focusFirstVisitBar();
-    if (!destroyed) announcePermitted();
-  });
+  const ready = client.initialize().then(
+    () => {
+      restored = true;
+      allowedWhenStored = allowedResources();
+      permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
+      if (renderedPrompt === undefined) render();
+      focusFirstVisitBar();
+      if (!destroyed) announcePermitted();
+    },
+    (error: unknown) => {
+      // A page that cannot read its stored decision permits nothing, so its
+      // purposes lose their storage, though no change is announced.
+      if (!destroyed) deleteUnpermittedStores();
+      throw error;
+    },
+  );
 
   let entryObserver: MutationObserver | undefined;
   let watchedBody: HTMLElement | null = null;
