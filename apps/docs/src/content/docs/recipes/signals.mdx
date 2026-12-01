@@ -42,6 +42,16 @@ A container that loads for any of several purposes says nothing about which one 
 
 Start it from `<head>`, before the tag manager's own snippet, so the denied default comes first. The tags inside the container read the signals; configure each tag's own consent check, and test what it sends before and after each decision.
 
+### Redact ads data
+
+While `ad_storage` is denied, Google's tags set no new advertising cookies, but the data they send still includes the full page URL, with any ad click information in its parameters. [Google's guide](https://developers.google.com/tag-platform/security/guides/consent#redact_ads_data) describes `ads_data_redaction` for this case: when it is `true` and `ad_storage` is denied, Google Ads and Floodlight tags redact ad click identifiers in their network requests and send them through a domain without third-party cookies. It has no effect while `ad_storage` is granted, or on a page that does not use Consent Mode.
+
+To ask for it, pass `adsDataRedaction: true` on `googleConsentMode` to `bootstrapOpenCookie` or `bootstrapOpenCookieFromHead`. The bootstrap then sends `gtag("set", "ads_data_redaction", true)` right after the denied default, in the same task, and only once: the updates that follow carry consent only. `command` must accept that call too, as `gtag` does; TypeScript refuses a command typed for Consent Mode calls only. If either call throws, `bootstrapOpenCookie` throws and `bootstrapOpenCookieFromHead` rejects before anything is mounted, so no update reaches Google. The option is off by default, and without it the bootstrap sends Consent Mode calls only.
+
+<RunnableSample id="ads-data-redaction" title="ads-data-redaction.ts" />
+
+`createGoogleConsentModeBroadcaster` from `@opencookie-dev/core/infrastructure` takes the same option: `establishDeniedDefaults()` reports `command-failed` when either call throws, and `update()` stays refused until a later attempt has sent both. The drop-in does not offer this setting yet.
+
 ### With the drop-in
 
 The one-line drop-in reads Consent Mode from attributes on its own `<script>` tag:
@@ -62,3 +72,5 @@ Outbound platform flags do not decide your lawful basis or prove that a vendor r
 ## Primary references
 
 Accessed 2026-08-22: [Google's implementation guide](https://developers.google.com/tag-platform/security/guides/consent) requires defaults before measurement commands and updates when a choice changes; [Google's Basic and Advanced comparison](https://developers.google.com/tag-platform/security/concepts/consent-mode) describes their different network behavior; and the [W3C GPC Working Draft](https://www.w3.org/TR/gpc/) defines the HTTP field and browser property. The GPC document is a Working Draft, so treat it as versioned input rather than a finished Recommendation.
+
+Accessed 2026-12-01: the same guide's [Redact ads data section](https://developers.google.com/tag-platform/security/guides/consent#redact_ads_data) describes what `ads_data_redaction` redacts and when it has no effect. It requires no position for the call; OpenCookie sends it right after the denied default.
