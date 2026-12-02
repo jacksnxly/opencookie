@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenCookie failed correction fixture</title>
+    <link rel="stylesheet" href="/site.css" />
+    <script
+      type="text/plain"
+      data-oc-resource="tracker"
+      data-oc-category="analytics"
+      data-oc-stores="cookie:oc_optional_*"
+      data-src="http://tracker.plain-cdn.opencookie.test:4400/analytics.js?resource=correction"
+    ></script>
+    <script
+      defer
+      data-oc-purpose-id="analytics"
+      data-oc-purpose-label="Analytics"
+      data-oc-purpose-description="Understand aggregate site usage."
+      data-oc-consent-duration-ms="60000"
+      src="/__opencookie/auto.iife.js"
+    ></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">OpenCookie test shop</a>
+    </header>
+    <main id="content-sentinel" data-server-rendered="plain-cdn">
+      <p class="eyebrow">Failed correction fixture</p>
+      <h1>A choice that cannot be stored.</h1>
+      <p>
+        This page declares one analytics script that writes a cookie. A test
+        makes the new choice's storage fail, so the page is corrected.
+      </p>
+      <button type="button" data-oc-open-preferences>Change my choices</button>
+    </main>
+  </body>
+</html>
