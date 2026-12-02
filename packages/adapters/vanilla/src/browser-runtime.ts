@@ -354,9 +354,11 @@ export function createVanillaBrowserRuntime(
   // Scripts this page ran. Stopping one cannot unload what it already did.
   const startedScripts = new Set<string>();
   // Every element's cleanup keeps what this runtime keeps.
-  const keepOption: VanillaControllerKeep = {
-    keepStorageName: options.keepStorageName,
-  };
+  const keepOptionFor = (resourceId: string): VanillaControllerKeep => ({
+    keepStorageName: (name) =>
+      options.keepStorageName?.(name) === true ||
+      (destroyed && resourceAllowed(resourceId)),
+  });
   // A script that waits with data-oc-start starts only while its resource is
   // still allowed, and then counts as a script this page ran. A withdrawal
   // shows in the client's snapshot before its stop runs; a product that
@@ -400,7 +402,7 @@ export function createVanillaBrowserRuntime(
           [
             createBlockedScriptController({
               ...categoryOption,
-              ...keepOption,
+              ...keepOptionFor(resource.resourceId),
               ...startOption(resource.resourceId),
               document,
               ...(nonce === undefined ? {} : { nonce }),
@@ -408,7 +410,7 @@ export function createVanillaBrowserRuntime(
             }),
             createBlockedIframeController({
               ...categoryOption,
-              ...keepOption,
+              ...keepOptionFor(resource.resourceId),
               document,
               resourceId: resource.resourceId,
               signal: resourceLifecycle.signal,
@@ -422,10 +424,10 @@ export function createVanillaBrowserRuntime(
     }),
   );
   let destroyed = false;
-  // A destroy is not a withdrawal: it cleans up only the resources the client's
-  // current snapshot does not allow, by the evaluation that decides whether a
-  // resource starts. What an allowed resource started or declares stays. A
-  // snapshot that cannot be read allows nothing.
+  // A destroy is not a withdrawal. Each controller still removes the scripts it
+  // inserted, but a resource the client's current snapshot allows, by the
+  // evaluation that decides whether a resource starts, keeps what it declares
+  // in data-oc-stores. A snapshot that cannot be read allows nothing.
   const resourceAllowed = (resourceId: string): boolean => {
     try {
       return client
@@ -440,9 +442,7 @@ export function createVanillaBrowserRuntime(
   };
   const cleanupResources = (): Promise<void> =>
     Promise.all(
-      Object.entries(controllers)
-        .filter(([resourceId]) => !resourceAllowed(resourceId))
-        .map(([, controller]) => controller.cleanup()),
+      Object.values(controllers).map((controller) => controller.cleanup()),
     ).then(() => undefined);
   const activeOperations = new Set<Promise<void>>();
   const executeWhileActive = async (
