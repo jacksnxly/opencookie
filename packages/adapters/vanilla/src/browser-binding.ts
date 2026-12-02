@@ -208,6 +208,9 @@ export function createOpenCookieBrowserBinding(
   let mountGeneration = 0;
   let authorityRevision = 0;
   let previousRuntimeCleanup = Promise.resolve();
+  // The client tried to read its decision while no storage existed, so its read
+  // failed without looking. Cleared by a successful adoption.
+  let blindRead = false;
   // The keys the client's store uses, so a mount can notice another tab
   // changing them.
   const decisionKeys = new Set<string>();
@@ -341,7 +344,9 @@ export function createOpenCookieBrowserBinding(
     storage: Object.freeze({
       getItem: (key: string) => {
         decisionKeys.add(key);
-        // A read that did not happen is a failed read, never an empty store.
+        // A read that did not happen is a failed read, never an empty store;
+        // the mark lets the next mount adopt what is stored.
+        if (availableStorage() === undefined) blindRead = true;
         return requireAvailableStorage().getItem(key);
       },
       removeItem(key: string): void {
@@ -419,6 +424,24 @@ export function createOpenCookieBrowserBinding(
           ),
         );
       const precedingRuntimeCleanup = previousRuntimeCleanup;
+      // After a blind read the stored decision is adopted, once the preceding
+      // cleanup has settled, before this mount presents.
+      const adoptAfterBlindRead = (): Promise<void> =>
+        precedingRuntimeCleanup
+          .catch(() => undefined)
+          .then(async () => {
+            const adopt = client.adoptStoredDecision;
+            if (adopt === undefined || activeMount !== mount) return;
+            try {
+              const result = await adopt();
+              if (result === "adopted" || result === "unchanged") {
+                blindRead = false;
+              }
+            } catch {
+              // The mount presents as before; the mark stays.
+            }
+          });
+      const presentationTurn = blindRead ? adoptAfterBlindRead() : undefined;
       let runtime: VanillaBrowserRuntime;
       try {
         runtime = createVanillaBrowserRuntime({
@@ -486,9 +509,13 @@ export function createOpenCookieBrowserBinding(
           // cannot be read at a destroy. The binding never reads on its own:
           // an early read of a mount that then throws would be memoized as
           // "nothing stored".
+          // After a read made while no mount existed, what the client knows
+          // is not the stored decision, so a destroy keeps every name until
+          // an adoption has read it.
           keepStorageName: (name) => {
             if (decisionKeys.has(name)) return true;
             if (activeMount === mount) return false;
+            if (blindRead) return true;
             try {
               return client.getSnapshot().readiness === "uninitialized";
             } catch (error) {
@@ -497,6 +524,7 @@ export function createOpenCookieBrowserBinding(
             }
           },
           ...(ownEntryPoint === undefined ? {} : { ownEntryPoint }),
+          ...(presentationTurn === undefined ? {} : { presentationTurn }),
           beforeResourceReconciliation: () => precedingRuntimeCleanup,
           prepareProduct:
             () =>
