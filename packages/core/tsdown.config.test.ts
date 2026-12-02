@@ -9,6 +9,8 @@ interface ResolverPlugin {
 
 interface BuildConfig {
   readonly entry?: Readonly<Record<string, string>>;
+  readonly minify?: unknown;
+  readonly outputOptions?: { readonly comments?: unknown };
   readonly plugins?: readonly ResolverPlugin[];
 }
 
@@ -34,6 +36,20 @@ describe("application reconciliation build link", () => {
         external: true,
         id: "@opencookie-dev/core/reconciliation",
       });
+    }
+  });
+});
+
+// Since 1.2.9, rolldown keeps annotation comments such as `/* @__PURE__ */` in
+// minified output. Core ships minified and each entry's gzip budget counts
+// them, so every minified build leaves them out, as builds before did.
+describe("minified core builds", () => {
+  it("leave annotation comments out of every entry", () => {
+    const minified = buildConfigs.filter(({ minify }) => minify === true);
+
+    expect(minified.length).toBeGreaterThan(0);
+    for (const { outputOptions } of minified) {
+      expect(outputOptions?.comments).toMatchObject({ annotation: false });
     }
   });
 });
