@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "tsdown";
 
 import {
+  consumerBundleOutputOptions,
   assertCanonicalCoreBuildArtifacts,
   assertDocumentedCoreConsumerGraphSizes,
   assertLiveSizeRatchet,
@@ -94,6 +95,7 @@ try {
       logLevel: "silent",
       minify: true,
       outDir: outputDirectory,
+      outputOptions: structuredClone(consumerBundleOutputOptions),
       platform: "browser",
       sourcemap: false,
       target: "es2022",
