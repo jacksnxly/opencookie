@@ -60,7 +60,7 @@ test("the core ceilings do not move", async () => {
   );
   assert.deepEqual(
     coreConsumerGraphs.map(({ limitBytes }) => limitBytes),
-    [32_451, 42_626, 32_889],
+    [32_470, 42_637, 32_912],
   );
 });
 

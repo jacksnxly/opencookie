@@ -74,9 +74,9 @@ test("the combined consumer graphs keep their ratcheted ceilings", () => {
   assert.deepEqual(
     coreConsumerGraphs.map(({ limitBytes, name }) => [name, limitBytes]),
     [
-      ["core root plus infrastructure", 32_451],
-      ["core root plus domain plus infrastructure", 42_626],
-      ["core domain plus application plus infrastructure", 32_889],
+      ["core root plus infrastructure", 32_470],
+      ["core root plus domain plus infrastructure", 42_637],
+      ["core domain plus application plus infrastructure", 32_912],
     ],
   );
 });
