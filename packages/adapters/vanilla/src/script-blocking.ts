@@ -123,15 +123,13 @@ export function createBlockedScriptController(
     );
   };
 
-  const activeScripts = (): readonly HTMLScriptElement[] =>
-    Array.from(
-      getDocument().querySelectorAll<HTMLScriptElement>(
-        "script[data-oc-active-resource]",
-      ),
-    ).filter((script) => script.dataset["ocActiveResource"] === resourceId);
+  // Only what this controller inserted is its to remove: another runtime's
+  // script for the same resource stays.
+  const insertedScripts = new Set<HTMLScriptElement>();
 
   const removeActiveScripts = (): void => {
-    for (const script of activeScripts()) script.remove();
+    for (const script of insertedScripts) script.remove();
+    insertedScripts.clear();
   };
 
   const activeScriptFor = (
@@ -172,6 +170,7 @@ export function createBlockedScriptController(
     }
     source.parentNode?.insertBefore(executable, source.nextSibling);
     activeBySource.set(source, executable);
+    insertedScripts.add(executable);
   };
 
   // The first trigger removes the others and starts the source, unless the
