@@ -61,7 +61,7 @@ The release verifier measures both individual entries and representative complet
 | auto           |  26,164 bytes | 26,172 bytes |
 | server         |  14,155 bytes | 14,163 bytes |
 
-The current graphs are 32,443 bytes for root plus infrastructure, 42,618 bytes for root plus domain plus infrastructure, and 32,881 bytes for domain plus application plus infrastructure. Their hard caps are 32,451, 42,626, and 32,889 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption. All three, and the infrastructure and auto entries, moved again by the measured cost of Consent Mode's `adsDataRedaction` option.
+The current graphs are 32,462 bytes for root plus infrastructure, 42,629 bytes for root plus domain plus infrastructure, and 32,904 bytes for domain plus application plus infrastructure. Their hard caps are 32,470, 42,637, and 32,912 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption. All three, and the infrastructure and auto entries, moved again by the measured cost of Consent Mode's `adsDataRedaction` option. All three moved by 11 to 23 bytes more with tsdown 0.23, whose bundler adds a small namespace-object helper where a graph imports core with `import * as`; the published entries did not grow.
 
 ## Policy history and selective re-consent
 
