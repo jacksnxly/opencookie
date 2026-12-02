@@ -422,9 +422,27 @@ export function createVanillaBrowserRuntime(
     }),
   );
   let destroyed = false;
+  // A destroy is not a withdrawal: it cleans up only the resources the client's
+  // current snapshot does not allow, by the evaluation that decides whether a
+  // resource starts. What an allowed resource started or declares stays. A
+  // snapshot that cannot be read allows nothing.
+  const resourceAllowed = (resourceId: string): boolean => {
+    try {
+      return client
+        .getSnapshot()
+        .runtime.effectiveAccess.resources.some(
+          (resource) =>
+            resource.resourceId === resourceId && resource.access === "allowed",
+        );
+    } catch {
+      return false;
+    }
+  };
   const cleanupResources = (): Promise<void> =>
     Promise.all(
-      Object.values(controllers).map((controller) => controller.cleanup()),
+      Object.entries(controllers)
+        .filter(([resourceId]) => !resourceAllowed(resourceId))
+        .map(([, controller]) => controller.cleanup()),
     ).then(() => undefined);
   const activeOperations = new Set<Promise<void>>();
   const executeWhileActive = async (
