@@ -16,3 +16,10 @@ updates:
       development:
         dependency-type: development
         update-types: [minor, patch]
+      # Packages pinned to each other take a major together, or the bump fails.
+      vitest:
+        patterns: ["vitest", "@vitest/*"]
+        update-types: [major]
+      stryker:
+        patterns: ["@stryker-mutator/*"]
+        update-types: [major]
