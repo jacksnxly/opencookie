@@ -115,6 +115,7 @@ describe("Playwright project matrix", () => {
     assert.deepEqual(PLAIN_CDN_ONLY_SPECS, [
       "**/purpose-stores.spec.ts",
       "**/delayed-start.spec.ts",
+      "**/failed-correction.spec.ts",
     ]);
     for (const tier of E2E_TIERS) {
       const projects = createPlaywrightProjects({ tier });
