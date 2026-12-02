@@ -636,11 +636,12 @@ describe("createOpenCookie live expiry", () => {
       );
 
       expect(first).toEqual({ reason: failure, status: "rejected" });
-      expect(fixture.broadcast).not.toHaveBeenCalled();
+      expect(fixture.broadcast).toHaveBeenCalledTimes(1);
       expect(fixture.reconcile).toHaveBeenCalledTimes(1);
       const effect = fixture.reconcile.mock.calls[0]?.[0];
       if (effect === undefined)
         throw new Error("Expiry effect must reconcile.");
+      expect(fixture.broadcast.mock.calls[0]?.[0]).toBe(effect);
 
       await expect(fixture.client.refresh()).resolves.toBe(
         fixture.client.getSnapshot(),
@@ -649,11 +650,11 @@ describe("createOpenCookie live expiry", () => {
       expect(fixture.reconcile).toHaveBeenCalledTimes(2);
       expect(fixture.reconcile.mock.calls[1]?.[0]).toBe(effect);
       expect(fixture.broadcast.mock.calls[0]?.[0]).toBe(effect);
-      expect(order).toEqual(["reconcile", "reconcile", "broadcast"]);
+      expect(order).toEqual(["reconcile", "broadcast", "reconcile"]);
     },
   );
 
-  it("withholds and retries broadcast until expiry reconciliation succeeds", async () => {
+  it("broadcasts despite a failed expiry reconciliation and retries each failed step", async () => {
     const fixture = await activeClient();
     const broadcastFailure = new Error("refresh broadcast failed");
     const reconciliationFailure = new Error("refresh reconciliation failed");
@@ -661,23 +662,19 @@ describe("createOpenCookie live expiry", () => {
     fixture.reconcile.mockRejectedValueOnce(reconciliationFailure);
     fixture.setNow(10_000);
 
-    await expect(fixture.client.refresh()).rejects.toBe(reconciliationFailure);
-    expect(fixture.broadcast).not.toHaveBeenCalled();
+    await expect(fixture.client.refresh()).rejects.toBe(broadcastFailure);
     expect(fixture.reconcile).toHaveBeenCalledTimes(1);
+    expect(fixture.broadcast).toHaveBeenCalledTimes(1);
     const effect = fixture.reconcile.mock.calls[0]?.[0];
     if (effect === undefined) throw new Error("Expiry effect must reconcile.");
-
-    await expect(fixture.client.refresh()).rejects.toBe(broadcastFailure);
-    expect(fixture.broadcast).toHaveBeenCalledTimes(1);
-    expect(fixture.reconcile).toHaveBeenCalledTimes(2);
     expect(fixture.broadcast.mock.calls[0]?.[0]).toBe(effect);
-    expect(fixture.reconcile.mock.calls[1]?.[0]).toBe(effect);
 
     await expect(fixture.client.refresh()).resolves.toBe(
       fixture.client.getSnapshot(),
     );
-    expect(fixture.broadcast).toHaveBeenCalledTimes(2);
     expect(fixture.reconcile).toHaveBeenCalledTimes(2);
+    expect(fixture.broadcast).toHaveBeenCalledTimes(2);
+    expect(fixture.reconcile.mock.calls[1]?.[0]).toBe(effect);
     expect(fixture.broadcast.mock.calls[1]?.[0]).toBe(effect);
   });
 
