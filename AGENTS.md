@@ -16,7 +16,7 @@ stack) and `tests/e2e` (Playwright contracts).
 
 | Command | When |
 | --- | --- |
-| `pnpm install` | once, with Node.js 24.19.0 and pnpm 11.22.0 |
+| `pnpm install` | once, with Node.js 24.19.0 and pnpm 11.29.0 |
 | `pnpm verify:fast` | after every change: types, lint, format, codegen, build, unit tests |
 | `pnpm typecheck` | after editing tests; Vitest does not type-check |
 | `pnpm test <path>` | one unit test file; builds the packages it imports first. `pnpm verify:fast` before a push; CI runs `pnpm verify` |

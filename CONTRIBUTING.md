@@ -14,7 +14,7 @@ the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Setup
 
-You need Node.js `24.19.0` (see `.node-version`) and pnpm `11.22.0`, the
+You need Node.js `24.19.0` (see `.node-version`) and pnpm `11.29.0`, the
 version pinned in `package.json`.
 
 ```sh

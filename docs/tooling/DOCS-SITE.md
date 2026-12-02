@@ -48,7 +48,7 @@ project is connected to GitHub in the Cloudflare dashboard.
 | Build command | `pnpm install --frozen-lockfile --filter @opencookie-dev/docs && pnpm --filter @opencookie-dev/docs build` |
 | Build output directory | `apps/docs/dist` |
 | Environment variable `NODE_VERSION` | `24.19.0` |
-| Environment variable `PNPM_VERSION` | `11.22.0` |
+| Environment variable `PNPM_VERSION` | `11.29.0` |
 | Environment variable `SKIP_DEPENDENCY_INSTALL` | `1` |
 | Preview branches | None |
 
