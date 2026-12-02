@@ -32,6 +32,28 @@ test("the release jobs run only on a release tag or by hand", async () => {
   );
 });
 
+test("a push cannot cancel a run started by hand on the same ref", async () => {
+  const workflow = await readFile(workflowUrl, "utf8");
+  const template =
+    /^concurrency:\n {2}group: (.+)\n {2}cancel-in-progress: true$/mu.exec(
+      workflow,
+    )?.[1];
+  assert.ok(template, "superseded runs of one group are cancelled");
+  // The group may read only these, so it can never become unique per run.
+  const group = (event_name, ref) =>
+    template.replace(/\$\{\{ *github\.([a-z_]+) *\}\}/gu, (_, key) => {
+      const context = { workflow: "CI", event_name, ref };
+      assert.ok(Object.hasOwn(context, key), `the group reads github.${key}`);
+      return context[key];
+    });
+  const main = "refs/heads/main";
+  // A newer push to main cancels an older one, and a release run started by
+  // hand is cancelled only by another run started by hand.
+  assert.equal(group("push", main), group("push", main));
+  assert.notEqual(group("push", main), group("push", "refs/heads/other"));
+  assert.notEqual(group("push", main), group("workflow_dispatch", main));
+});
+
 test("the incremental mutation cache survives between runs", async () => {
   const workflow = await readFile(workflowUrl, "utf8");
   assert.match(
