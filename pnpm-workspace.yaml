@@ -9,10 +9,6 @@ allowBuilds:
   unrs-resolver@1.12.2: false
 
 linkWorkspacePackages: false
-audit:
-  ignore:
-    # picomatch: no fixed release yet (<=4.0.7); only dev tools and @nuxt/kit's file globbing reach it, never with attacker-written patterns. Drop it with the fixed version.
-    - GHSA-fc5q-39xc-vjpf
 overrides:
   "cookie@0.6.0": 0.7.2
   "fast-uri@>=3.0.0 <3.1.9": 3.1.9
