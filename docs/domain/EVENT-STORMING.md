@@ -180,3 +180,4 @@ DecisionStore returns structured parse, duplicate, write, readback, and conflict
 | Does receipt delivery control consent? | No. Receipt is a projection with optional delivery. | TEST-CONSENT-PROOF-MINIMAL. |
 | Can contexts import one another's internals? | No. They exchange immutable published-language contracts through application ports. | TEST-ARCH-CONTEXT-BOUNDARIES. |
 | Does GPC become reject-all? | No. It remains a raw signal resolved to a restrictive overlay. | TEST-GPC-DOES-NOT-MUTATE-CONSENT. |
+| Does an opt-out region's default count as consent? | No: its basis is `opt-out-region`, and a Save that changes nothing stores nothing. | `region-profile.test.ts` (core) and `region-profile.panel.test.ts` (vanilla). |

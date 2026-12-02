@@ -60,6 +60,7 @@ export default defineConfig({
             },
             { label: "Policy versions", slug: "recipes/policy-versioning" },
             { label: "GPC and Consent Mode", slug: "recipes/signals" },
+            { label: "Region profiles", slug: "recipes/region-profiles" },
             { label: "Iframe blocking", slug: "recipes/iframe-blocking" },
             { label: "Subdomain scope", slug: "recipes/subdomain-scope" },
             {
