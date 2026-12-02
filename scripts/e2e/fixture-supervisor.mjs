@@ -4,6 +4,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 
 import { createForwardProxy } from "./forward-proxy.mjs";
+import { createTestCertificate } from "./test-certificate.mjs";
 import { E2E_FIXTURES } from "./project-matrix.mjs";
 
 const DEFAULT_FIXTURE_PORT_BASE = 4510;
@@ -267,7 +268,11 @@ export async function startE2EEnvironment({
         waitForHealth(entry, child, logs, startupTimeoutMs),
       ),
     );
-    proxy = createForwardProxy({ targets: proxyTargets(plan) });
+    const targets = proxyTargets(plan);
+    const tls = await createTestCertificate({
+      hostnames: Object.keys(targets),
+    });
+    proxy = createForwardProxy({ targets, tls });
     await listen(proxy, proxyPort);
     const address = proxy.address();
     if (address === null || typeof address === "string") {

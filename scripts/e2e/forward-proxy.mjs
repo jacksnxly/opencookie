@@ -1,6 +1,8 @@
 import http from "node:http";
+import tls from "node:tls";
 
 const RESERVED_HOST_SUFFIX = ".opencookie.test";
+const TUNNEL_PORT = "443";
 const HOP_BY_HOP_HEADERS = new Set([
   "connection",
   "keep-alive",
@@ -56,28 +58,72 @@ function reject(response, statusCode, message) {
   response.end(message);
 }
 
+function tunnelSecureContext(options) {
+  if (options === undefined) return undefined;
+  const { cert, key } = options ?? {};
+  if (
+    typeof cert !== "string" ||
+    cert === "" ||
+    typeof key !== "string" ||
+    key === ""
+  ) {
+    throw new TypeError(
+      "Forward proxy tls needs a non-empty certificate and key.",
+    );
+  }
+  return tls.createSecureContext({ cert, key });
+}
+
 /**
  * Creates a loopback-only HTTP forward proxy for reserved `.test` origins.
+ * With `tls` ({ cert, key }), CONNECT to a proxied host on port 443 opens a
+ * TLS tunnel served by the same handler; without it, CONNECT is refused.
  * The caller owns listening and closing the returned server.
  */
-export function createForwardProxy({ targets: configuredTargets }) {
+export function createForwardProxy({
+  targets: configuredTargets,
+  tls: tlsOptions,
+}) {
   const targets = normalizedTargets(configuredTargets);
+  const secureContext = tunnelSecureContext(tlsOptions);
+  // The host each decrypted tunnel socket was opened for.
+  const tunnelHosts = new WeakMap();
   const server = http.createServer((request, response) => {
-    let requestedUrl;
-    try {
-      requestedUrl = new URL(request.url ?? "");
-    } catch {
-      reject(response, 421, "Absolute reserved test URL required.");
-      return;
+    const tunnelHost = tunnelHosts.get(request.socket);
+    let hostname;
+    let path;
+    if (tunnelHost === undefined) {
+      let requestedUrl;
+      try {
+        requestedUrl = new URL(request.url ?? "");
+      } catch {
+        reject(response, 421, "Absolute reserved test URL required.");
+        return;
+      }
+      hostname = requestedUrl.hostname.toLowerCase();
+      if (requestedUrl.protocol !== "http:") {
+        reject(response, 421, "Unknown reserved test origin.");
+        return;
+      }
+      path = `${requestedUrl.pathname}${requestedUrl.search}`;
+    } else {
+      const requestedHost = (request.headers.host ?? "").toLowerCase();
+      const requestPath = request.url ?? "";
+      if (
+        !requestPath.startsWith("/") ||
+        requestPath.startsWith("//") ||
+        (requestedHost !== tunnelHost &&
+          requestedHost !== `${tunnelHost}:${TUNNEL_PORT}`)
+      ) {
+        reject(response, 421, "Request does not match its tunnel.");
+        return;
+      }
+      hostname = tunnelHost;
+      path = requestPath;
     }
 
-    const hostname = requestedUrl.hostname.toLowerCase();
     const target = targets.get(hostname);
-    if (
-      requestedUrl.protocol !== "http:" ||
-      !hostname.endsWith(RESERVED_HOST_SUFFIX) ||
-      target === undefined
-    ) {
+    if (!hostname.endsWith(RESERVED_HOST_SUFFIX) || target === undefined) {
       reject(response, 421, "Unknown reserved test origin.");
       return;
     }
@@ -87,7 +133,7 @@ export function createForwardProxy({ targets: configuredTargets }) {
         headers: forwardedHeaders(request.headers),
         host: target.hostname,
         method: request.method,
-        path: `${requestedUrl.pathname}${requestedUrl.search}`,
+        path,
         port: target.port,
       },
       (upstreamResponse) => {
@@ -110,8 +156,34 @@ export function createForwardProxy({ targets: configuredTargets }) {
     request.pipe(upstream);
   });
 
-  server.on("connect", (_request, socket) => {
-    socket.end("HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n");
+  server.on("connect", (request, socket, head) => {
+    socket.on("error", () => socket.destroy());
+    if (secureContext === undefined) {
+      socket.end(
+        "HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n",
+      );
+      return;
+    }
+    const authority = (request.url ?? "").toLowerCase();
+    const split = authority.lastIndexOf(":");
+    const host = split === -1 ? authority : authority.slice(0, split);
+    const port = split === -1 ? "" : authority.slice(split + 1);
+    if (port !== TUNNEL_PORT || !targets.has(host)) {
+      socket.end(
+        "HTTP/1.1 421 Misdirected Request\r\nConnection: close\r\n\r\n",
+      );
+      return;
+    }
+    socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    if (head.length > 0) socket.unshift(head);
+    const secure = new tls.TLSSocket(socket, {
+      ALPNProtocols: ["http/1.1"],
+      isServer: true,
+      secureContext,
+    });
+    secure.on("error", () => secure.destroy());
+    tunnelHosts.set(secure, host);
+    server.emit("connection", secure);
   });
   return server;
 }
