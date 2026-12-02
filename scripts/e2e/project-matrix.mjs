@@ -54,6 +54,7 @@ export const PLAIN_CDN_ONLY_SPECS = Object.freeze([
   "**/purpose-stores.spec.ts",
   "**/delayed-start.spec.ts",
   "**/failed-correction.spec.ts",
+  "**/host-prefix.spec.ts",
 ]);
 
 /** Produces the exact 8 by 3 by 2 Playwright project matrix. */
