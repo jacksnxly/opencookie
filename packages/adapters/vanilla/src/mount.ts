@@ -1112,6 +1112,21 @@ export function mountOpenCookieHost(
         if (dialog.open) dialog.close();
         dialog.replaceChildren();
         restoreOpenerFocus();
+        // Under the opt-out default, switches that equal what it permits are
+        // no choice: nothing is stored and the default stays.
+        const current = client.getSnapshot().runtime;
+        if (
+          current.consentEvaluation.status === "first-visit" &&
+          !current.consentEvaluation.prompt
+        ) {
+          const permitted = supported(current.permittedPurposeIds);
+          if (
+            permitted.size === selectedPurposes.size &&
+            [...selectedPurposes].every((purposeId) => permitted.has(purposeId))
+          ) {
+            return;
+          }
+        }
         runDecision(() => client.savePreferences([...selectedPurposes].sort()));
       }),
     );
