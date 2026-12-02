@@ -81,7 +81,7 @@ the HTTPS contracts; macOS and the Playwright image include it.
 
 - **Fail closed.** Missing, unknown, failed or uncertain consent state keeps
   optional processing blocked, and nothing looks saved before it is.
-- **Nothing optional before consent, and reject as easy as accept.**
+- **Nothing optional before consent, except where a site lists the visitor's region as opt-out, and reject as easy as accept.**
 - **Dependencies point inward:** domain, then application, then
   infrastructure, then framework adapters. `@opencookie-dev/core` keeps zero
   runtime dependencies, and adapters never duplicate domain decisions.

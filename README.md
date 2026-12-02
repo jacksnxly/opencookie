@@ -11,7 +11,9 @@ between your visitors and their choice.
 
 - **Nothing optional runs before consent.** Scripts, iframes and storage
   declared as optional stay inert until the visitor allows them. Withdrawing
-  consent blocks them again and deletes the storage they declared.
+  consent blocks them again and deletes the storage they declared. The one
+  exception is the site's own: in regions it lists as opt-out, the purposes it
+  names run until the visitor objects or sends Global Privacy Control.
 - **Fail closed.** Missing, unreadable or unconfirmed consent keeps optional
   processing blocked. A choice counts only once it is stored and read back.
 - **An honest banner.** Reject is as easy as accept, choices are per category
