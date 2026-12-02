@@ -142,6 +142,14 @@ test("the docs site's canonical address and every link to it agree", () => {
   );
 });
 
+// The lines of pnpm-workspace.yaml that accept an advisory: any line outside a
+// comment that names a GHSA or CVE, however it is spelled.
+function advisoryLines(lines) {
+  return lines.flatMap((line, index) =>
+    /\b(?:ghsa|cve)-/iu.test(line) && !/^\s*#/u.test(line) ? [index] : [],
+  );
+}
+
 test("no accepted advisory names a dependency a published package ships", () => {
   const workspace = readFileSync(
     path.join(root, "pnpm-workspace.yaml"),
@@ -150,8 +158,11 @@ test("no accepted advisory names a dependency a published package ships", () => 
   const accepted = [
     ...workspace.matchAll(/^ {4}# (@?[\w./-]+): .*\n {4}- (GHSA-[\w-]+)$/gmu),
   ].map(([, name, id]) => ({ id, name }));
-  assert.ok(
-    accepted.length > 0,
+  // The test below holds every advisory line to the form read here, so both
+  // count the same lines, and none when nothing is accepted.
+  assert.equal(
+    accepted.length,
+    advisoryLines(workspace.split("\n")).length,
     "the accepted advisories are listed with their package",
   );
   const shipped = trackedFiles()
@@ -176,15 +187,21 @@ test("every accepted advisory is written the one way the check above reads", () 
   // The check above reads only "    - GHSA-…" lines right under a
   // "    # <package>: <reason>" comment. pnpm also accepts quoted, lowercase or
   // commented entries, which would skip it, so no other spelling is allowed.
+  // The scan finds an advisory however it is spelled and skips comments, so
+  // finding none means nothing is accepted.
+  assert.deepEqual(
+    advisoryLines([
+      '    - "GHSA-aaaa-bbbb-cccc"',
+      "    # - GHSA-aaaa-bbbb-cccc",
+      "  - cve-2026-0001",
+    ]),
+    [0, 2],
+  );
   const lines = readFileSync(
     path.join(root, "pnpm-workspace.yaml"),
     "utf8",
   ).split("\n");
-  const entries = lines.flatMap((line, index) =>
-    /\b(?:ghsa|cve)-/iu.test(line) && !/^\s*#/u.test(line) ? [index] : [],
-  );
-  assert.ok(entries.length > 0, "pnpm-workspace.yaml accepts advisories");
-  for (const index of entries) {
+  for (const index of advisoryLines(lines)) {
     assert.match(lines[index], /^ {4}- GHSA-[\w-]+$/u, lines[index]);
     assert.match(
       lines[index - 1] ?? "",
