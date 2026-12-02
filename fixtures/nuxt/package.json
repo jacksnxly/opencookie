@@ -18,7 +18,7 @@
     "vue-router": "5.3.1"
   },
   "devDependencies": {
-    "@nuxt/cli": "4.0.3"
+    "@nuxt/cli": "4.1.0"
   },
   "opencookieFixtureSources": [
     "nuxt.config.ts",
