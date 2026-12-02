@@ -609,3 +609,32 @@ test("the canonical size CLI reports the programmatic route", () => {
   // Its caps are in the live ratchet with every other axis.
   assert.match(verifier, /routeAxes/u);
 });
+
+test("measures each graph with the comment options the published minified builds use", async () => {
+  // rolldown keeps annotation comments in minified output since 1.2.9. The
+  // published core entries and the drop-in leave them out, so the graphs that
+  // stand for a site bundling those files are measured without them too.
+  const { consumerBundleOutputOptions } =
+    await import("./verify-core-consumer-sizes-lib.mjs");
+  const published = [
+    ...[(await import("../packages/core/tsdown.config.ts")).default].flat(),
+    ...[(await import("../packages/adapters/vanilla/tsdown.config.ts")).default]
+      .flat()
+      .filter((config) => config.minify === true),
+  ];
+  assert.ok(published.length > 1);
+  for (const config of published) {
+    assert.deepEqual(
+      consumerBundleOutputOptions?.comments,
+      config.outputOptions?.comments,
+    );
+  }
+  const verifier = readFileSync(
+    new URL("./verify-core-consumer-sizes.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    verifier,
+    /outputOptions: structuredClone\(consumerBundleOutputOptions\)/u,
+  );
+});
