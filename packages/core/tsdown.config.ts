@@ -6,6 +6,9 @@ const shared = {
   format: ["esm", "cjs"] as const,
   hash: false,
   minify: true,
+  // rolldown keeps annotation comments in minified output since 1.2.9; core's
+  // entries ship without them, as they did before.
+  outputOptions: { comments: { annotation: false, jsdoc: false, legal: true } },
   platform: "neutral" as const,
   sourcemap: true,
   target: "es2022",
