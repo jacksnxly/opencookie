@@ -13,12 +13,12 @@
     "@opencookie-dev/core": "workspace:*",
     "@opencookie-dev/nuxt": "workspace:*",
     "@opencookie-dev/vanilla": "workspace:*",
-    "nuxt": "4.6.4",
+    "nuxt": "4.7.1",
     "vue": "3.5.46",
     "vue-router": "5.5.3"
   },
   "devDependencies": {
-    "@nuxt/cli": "4.1.0"
+    "@nuxt/cli": "4.1.1"
   },
   "opencookieFixtureSources": [
     "nuxt.config.ts",

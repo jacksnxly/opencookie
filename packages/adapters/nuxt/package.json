@@ -41,8 +41,8 @@
     "test": "vitest --root ../../.. run packages/adapters/nuxt/src"
   },
   "dependencies": {
-    "@nuxt/kit": "4.6.4",
-    "@nuxt/schema": "4.6.4",
+    "@nuxt/kit": "4.7.1",
+    "@nuxt/schema": "4.7.1",
     "@opencookie-dev/core": "workspace:^",
     "@opencookie-dev/vue": "workspace:^"
   },
@@ -53,7 +53,7 @@
   "devDependencies": {
     "@types/node": "26.6.11",
     "@vue/server-renderer": "3.5.46",
-    "nuxt": "4.6.4",
+    "nuxt": "4.7.1",
     "typescript": "5.9.3",
     "vue": "3.5.46",
     "vue-tsc": "3.3.14"
