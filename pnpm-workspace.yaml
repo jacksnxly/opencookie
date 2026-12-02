@@ -24,8 +24,14 @@ overrides:
   "@microsoft/api-extractor>minimatch": 11.0.10
   "@stryker-mutator/core>minimatch": 11.0.10
   "readdir-glob@3>minimatch": 11.0.10
+  # tar 8 fixes the tar 7 advisories published 2026-12-02. node-pre-gyp, which
+  # still asks for ^7, loads tar only in its install and package commands;
+  # @vercel/nft, its one dependent here, never runs them. Drop the line once
+  # node-pre-gyp asks for tar 8.
+  "@mapbox/node-pre-gyp>tar": 8.0.5
 minimumReleaseAgeExclude:
   - "@vue/language-core@3.3.11"
   - vue-tsc@3.3.11
+  - tar@8.0.5
 preferWorkspacePackages: false
 saveWorkspaceProtocol: rolling
