@@ -3507,6 +3507,8 @@ export function createOpenCookieKernel(
     });
     if (!prepared || prepared === "terminal") return snapshot;
     prepared.q ??= queue(1, async () => {
+      // A failed cleanup still lets the host hear the expiry, then throws.
+      let cleanup: { readonly e: unknown } | undefined;
       for (const port of STEPS.expiry) {
         if (prepared.c[port]) continue;
         const active = { a: prepared, p: port } as const;
@@ -3520,11 +3522,15 @@ export function createOpenCookieKernel(
             invokingExpiry = false;
           }
           await completion;
+          prepared.c[port] = true;
+        } catch (error) {
+          if (port !== "reconcile") throw error;
+          cleanup = { e: error };
         } finally {
           if (activeExpiry === active) activeExpiry = undefined;
         }
-        prepared.c[port] = true;
       }
+      if (cleanup) throw cleanup.e;
       if (expiry === prepared) {
         expiry = undefined;
       }
@@ -3616,11 +3622,18 @@ export function createOpenCookieKernel(
     if (ready === undefined) return "unavailable";
     if (ready === "unchanged") return ready;
     await queue(1, async () => {
+      let cleanup: { readonly e: unknown } | undefined;
       for (const port of ready.opened
         ? (["broadcast", "reconcile"] as const)
         : STEPS.expiry) {
-        await ownedPort(ready.owner, ready.captured, port, ready.transition);
+        try {
+          await ownedPort(ready.owner, ready.captured, port, ready.transition);
+        } catch (error) {
+          if (ready.opened || port !== "reconcile") throw error;
+          cleanup = { e: error };
+        }
       }
+      if (cleanup) throw cleanup.e;
     });
     return "adopted";
   };
