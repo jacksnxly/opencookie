@@ -44,6 +44,9 @@ const PURPOSE_STORES_ROUTE = "/__purpose-stores";
 // and the image it shows, which the server holds back so the load comes late.
 const DELAYED_START_ROUTE = "/__delayed-start";
 const DELAYED_IMAGE_ROUTE = "/__delayed-image";
+// A page with one blocked analytics script and a button that reopens the
+// choices, for a test that makes the storage of a new choice fail.
+const FAILED_CORRECTION_ROUTE = "/__failed-correction";
 const DELAYED_IMAGE_MS = 1_500;
 // A transparent 1x1 GIF.
 const PIXEL = Buffer.from(
@@ -192,6 +195,16 @@ export function createPlainFixtureServer() {
           response,
           200,
           await readFile(new URL("delayed-start.html", fixtureRoot)),
+          { "content-type": "text/html; charset=utf-8" },
+        );
+        return;
+      }
+
+      if (requestedUrl.pathname === FAILED_CORRECTION_ROUTE) {
+        send(
+          response,
+          200,
+          await readFile(new URL("failed-correction.html", fixtureRoot)),
           { "content-type": "text/html; charset=utf-8" },
         );
         return;
