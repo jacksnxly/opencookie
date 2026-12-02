@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenCookie __Host- cookie fixture</title>
+    <link rel="stylesheet" href="/site.css" />
+    <script type="importmap" nonce="fixture-nonce">
+      {
+        "imports": {
+          "@opencookie-dev/core": "/__opencookie/esm/core/index.js",
+          "@opencookie-dev/core/domain": "/__opencookie/esm/core/domain.js",
+          "@opencookie-dev/core/infrastructure": "/__opencookie/esm/core/infrastructure.js",
+          "@opencookie-dev/vanilla": "/__opencookie/esm/vanilla/index.js"
+        }
+      }
+    </script>
+    <script
+      type="module"
+      nonce="fixture-nonce"
+      src="/host-prefix.js"
+    ></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">OpenCookie test shop</a>
+    </header>
+    <main id="content-sentinel" data-server-rendered="plain-cdn">
+      <p class="eyebrow">__Host- cookie fixture</p>
+      <h1>A decision kept in a __Host- cookie.</h1>
+      <p>
+        This page stores the visitor's choice under a name that starts with
+        __Host-, and its server reads the same cookie.
+      </p>
+    </main>
+  </body>
+</html>
