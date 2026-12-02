@@ -59,6 +59,20 @@ test("the version step removes the line, whether or not the bytes moved", () => 
   }
 });
 
+test("the version step removes an edited line too, so it never ships to npm", () => {
+  const edited = released.replace(
+    `${HEADING}\n\n`,
+    `${HEADING}\n\nOn \`main\`, this README is ahead of the latest release, reworded.\n\n`,
+  );
+  assert.equal(
+    withAheadOfReleaseLine(edited, {
+      versionMoved: true,
+      integrityChanged: true,
+    }),
+    released,
+  );
+});
+
 test("a rebind that moves neither the version nor the bytes leaves the README alone", () => {
   for (const readme of [released, ahead]) {
     assert.equal(
