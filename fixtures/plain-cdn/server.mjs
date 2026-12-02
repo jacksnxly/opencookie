@@ -40,6 +40,14 @@ const localModules = new Map(
   }).map(([pathname, file]) => [pathname, new URL(file, import.meta.url)]),
 );
 const PURPOSE_STORES_ROUTE = "/__purpose-stores";
+// A page that keeps the decision in a `__Host-` cookie, the routes that read
+// it as a server would, and the route that tries to plant a decision under it.
+const HOST_PREFIX_ROUTE = "/__host-prefix";
+const HOST_PREFIX_KEY = "__Host-opencookie-consent";
+const PLANT_HOST = "plain-cdn.opencookie.test";
+const PLANT_LABEL = /^[a-z0-9-]+$/u;
+// RFC 6265 cookie-octet: no controls, SP, DQUOTE, comma, semicolon, backslash.
+const COOKIE_VALUE = /^[\x21\x23-\x2b\x2d-\x3a\x3c-\x5b\x5d-\x7e]+$/u;
 // A page whose declared scripts wait for its load or the first interaction,
 // and the image it shows, which the server holds back so the load comes late.
 const DELAYED_START_ROUTE = "/__delayed-start";
@@ -63,6 +71,93 @@ const PURPOSE_STORES_CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+// The plant page writes the same four forms again from script, then a control
+// cookie, then marks itself done. It reads label and value from its own query,
+// which the route has already checked.
+const PLANT_PAGE = `<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8" /><title>Plant</title></head>
+  <body>
+    <p>Planting.</p>
+    <script>
+      const query = new URLSearchParams(location.search);
+      const label = query.get("label");
+      const value = query.get("value");
+      const key = "${HOST_PREFIX_KEY}";
+      const domain = "Domain=${PLANT_HOST}; Path=/; Secure; SameSite=Lax";
+      document.cookie = key + "=" + value + "; " + domain;
+      document.cookie = "=" + key + "=" + value + "; " + domain;
+      document.cookie = key + "=" + value + "; Path=/; Secure; SameSite=Lax";
+      document.cookie = key + "=" + value + "; Path=/; SameSite=Lax";
+      document.cookie =
+        "oc_plant_script_" + label + "=1; Domain=${PLANT_HOST}; Path=/; SameSite=Lax";
+      document.documentElement.dataset.planted = "done";
+    </script>
+  </body>
+</html>
+`;
+
+// One installed policy with a single purpose, and a reader for the key the
+// host-prefix page stores its decision under, both from core's built output.
+async function hostPrefixReader() {
+  const [
+    { createPolicySnapshot, definePolicy },
+    { createConsentCookieReader },
+  ] = await Promise.all([
+    import(new URL("../../packages/core/dist/index.js", import.meta.url).href),
+    import(new URL("../../packages/core/dist/server.js", import.meta.url).href),
+  ]);
+  const policy = {
+    dataCategories: [{ id: "usage-event" }],
+    operations: [{ id: "aggregate-measurement" }],
+    providers: [{ id: "site-operator" }],
+    purposes: [
+      {
+        dataCategoryIds: ["usage-event"],
+        disclosure: "Analytics disclosure.",
+        id: "analytics",
+        label: "Analytics",
+        operationIds: ["aggregate-measurement"],
+        providerIds: ["site-operator"],
+        recipientIds: ["site-operator"],
+        retentionIds: ["session"],
+      },
+    ],
+    recipients: [{ id: "site-operator" }],
+    retentions: [{ id: "session" }],
+  };
+  const defined = definePolicy(policy);
+  if (!defined.ok) throw new Error("The host-prefix policy must be valid.");
+  const snapshot = createPolicySnapshot({
+    catalogueRevision: "catalogue-1",
+    policy: defined.policy,
+    policyVersion: "policy-1",
+  });
+  const installedPolicy = {
+    catalogueDigest: snapshot.catalogueDigest,
+    catalogueRevision: "catalogue-1",
+    decisionSurfaceDigest: snapshot.decisionSurfaceDigest,
+    policy,
+    policyVersion: "policy-1",
+  };
+  return {
+    installedPolicy,
+    reader: createConsentCookieReader({
+      installedPolicy,
+      key: HOST_PREFIX_KEY,
+    }),
+  };
+}
+
+// The name of each cookie in a Cookie header: the text before its first `=`.
+function cookieNames(header) {
+  if (header === undefined || header === "") return [];
+  return header
+    .split(";")
+    .map((pair) => pair.slice(0, Math.max(pair.indexOf("="), 0)))
+    .map((name) => name.replace(/^[ \t]+|[ \t]+$/gu, ""));
+}
+
 function contentType(pathname) {
   if (pathname.endsWith(".css")) return "text/css; charset=utf-8";
   if (pathname.endsWith(".js")) return "text/javascript; charset=utf-8";
@@ -82,9 +177,13 @@ function send(response, statusCode, body, headers = {}) {
 async function fixtureAsset(pathname) {
   const filename = pathname.slice(1);
   if (
-    !["essential.js", "fixture.js", "purpose-stores.js", "site.css"].includes(
-      filename,
-    )
+    ![
+      "essential.js",
+      "fixture.js",
+      "host-prefix.js",
+      "purpose-stores.js",
+      "site.css",
+    ].includes(filename)
   ) {
     return undefined;
   }
@@ -115,6 +214,7 @@ export function createPlainFixtureServer() {
     localBundlePromise ??= readFile(bundleUrl);
     return localBundlePromise;
   };
+  const hostPrefix = hostPrefixReader();
   return http.createServer(async (request, response) => {
     const hostname = (request.headers.host ?? "").split(":")[0]?.toLowerCase();
     if (hostname === undefined || !allowedHosts.has(hostname)) {
@@ -187,6 +287,64 @@ export function createPlainFixtureServer() {
             "content-type": "text/html; charset=utf-8",
           },
         );
+        return;
+      }
+
+      if (requestedUrl.pathname === HOST_PREFIX_ROUTE) {
+        send(
+          response,
+          200,
+          await readFile(new URL("host-prefix.html", fixtureRoot)),
+          { "content-type": "text/html; charset=utf-8" },
+        );
+        return;
+      }
+
+      if (requestedUrl.pathname === `${HOST_PREFIX_ROUTE}/installed.json`) {
+        send(
+          response,
+          200,
+          JSON.stringify((await hostPrefix).installedPolicy),
+          { "content-type": "application/json; charset=utf-8" },
+        );
+        return;
+      }
+
+      if (requestedUrl.pathname === `${HOST_PREFIX_ROUTE}/consent`) {
+        const result = (await hostPrefix).reader.read(request.headers.cookie, {
+          now: Date.now(),
+        });
+        send(
+          response,
+          200,
+          JSON.stringify({
+            cookieNames: cookieNames(request.headers.cookie),
+            permittedPurposeIds: result.permittedPurposeIds,
+            status: result.status,
+          }),
+          { "content-type": "application/json; charset=utf-8" },
+        );
+        return;
+      }
+
+      if (requestedUrl.pathname === `${HOST_PREFIX_ROUTE}/plant`) {
+        const label = requestedUrl.searchParams.get("label") ?? "";
+        const value = requestedUrl.searchParams.get("value") ?? "";
+        if (!PLANT_LABEL.test(label) || !COOKIE_VALUE.test(value)) {
+          send(response, 400, "Invalid plant label or value.");
+          return;
+        }
+        const domain = `Domain=${PLANT_HOST}; Path=/; Secure; SameSite=Lax`;
+        send(response, 200, PLANT_PAGE, {
+          "content-type": "text/html; charset=utf-8",
+          "set-cookie": [
+            `${HOST_PREFIX_KEY}=${value}; ${domain}`,
+            `=${HOST_PREFIX_KEY}=${value}; ${domain}`,
+            `${HOST_PREFIX_KEY}=${value}; Path=/; Secure; SameSite=Lax`,
+            `${HOST_PREFIX_KEY}=${value}; Path=/; SameSite=Lax`,
+            `oc_plant_${label}=1; Domain=${PLANT_HOST}; Path=/; SameSite=Lax`,
+          ],
+        });
         return;
       }
 
