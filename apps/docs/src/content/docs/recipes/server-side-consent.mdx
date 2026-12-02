@@ -20,7 +20,7 @@ Create the reader once, when the server starts, then call `read` with each reque
 - A `node:http` request gives it as `request.headers.cookie`. Node.js joins repeated Cookie headers into one value with `;`, and the reader looks for the decision in the whole value. Like the Fetch header, it carries every cookie the request sends, HttpOnly ones included, which the browser's script cannot read, so the reader can find a decision the browser runtime never sees; see [Who can write the cookie](#who-can-write-the-cookie).
 - `now` is the server's time in epoch milliseconds, usually `Date.now()`. `read` throws a `TypeError` when it is not a safe integer, or when it is below `1000000000000` (September 2001) and so not epoch milliseconds. The reader reads a decision dated ahead of `now` as made now, so a time in seconds, zero or a negative number would read an expired decision as active. Nothing else makes `read` throw: every problem with the cookie returns a result that permits nothing.
 
-Every result carries `status`, `permittedPurposeIds` and `prompt`. Decide each optional step from `permittedPurposeIds`, not from `status` alone: a decision made with Reject all is `active` and permits nothing. `prompt` says whether the browser asks the visitor again, for a server that renders the consent surface itself. A decided result also carries the record's `decidedAt`, `expiresAt`, `method` and `policyVersion`. Results and their lists are frozen.
+Every result carries `status`, `permittedPurposeIds` and `prompt`. Decide each optional step from `permittedPurposeIds`, not from `status` alone: a decision made with Reject all is `active` and permits nothing. `prompt` says whether the browser asks the visitor again (a first visit from an [opt-out region](#opt-out-regions) says `false`), for a server that renders the consent surface itself. A decided result also carries the record's `decidedAt`, `expiresAt`, `method` and `policyVersion`. Results and their lists are frozen.
 
 A visitor's clock can run ahead of the server's. As the browser does, the reader takes the latest time the stored state carries, including a choice the browser is still saving and its receipt, as the earliest possible now. A decision is never read as made in the future, and a decision that has expired by that time permits nothing. The reader judges expiry on the server's clock, because a request does not carry the visitor's. The browser judges it on the visitor's clock and leaves an expired decision in the cookie, so while a visitor's clock runs ahead of the server's, the reader keeps reading the decision as active for that long after the browser has asked again and permits nothing.
 
@@ -36,7 +36,7 @@ A response that depends on the decision is meant for one visitor at one moment. 
 
 ## Store the decision where the server can read it
 
-The browser keeps the decision in Web Storage by default, and Web Storage never reaches a server: the reader finds no cookie and reads a first visit, which permits nothing. Store the decision in a cookie instead. A site that bundles its own integration passes `createCookieDecisionStore` from `@opencookie-dev/core/infrastructure` to `bootstrapOpenCookie` as its `store`. The drop-in stores the decision in a cookie with `data-oc-storage="cookie"`, but read the caution below about its policy first.
+The browser keeps the decision in Web Storage by default, and Web Storage never reaches a server: the reader finds no cookie and reads a first visit, which permits nothing unless the reader has a [region profile](#opt-out-regions) that lists the request's region. Store the decision in a cookie instead. A site that bundles its own integration passes `createCookieDecisionStore` from `@opencookie-dev/core/infrastructure` to `bootstrapOpenCookie` as its `store`. The drop-in stores the decision in a cookie with `data-oc-storage="cookie"`, but read the caution below about its policy first.
 
 The cookie is named `opencookie-consent` unless the browser names another, with `data-oc-storage-key` or the store's `key`. Give the reader the same name as `key`. The sample above uses `__Host-opencookie-consent`, which only the page's own host can set; see [Who can write the cookie](#who-can-write-the-cookie). Creating a reader with a name that is not a valid cookie name throws a `TypeError`.
 
@@ -70,7 +70,7 @@ The drop-in builds its one-purpose policy from its `data-oc-*` attributes, and `
 
 | Result | When |
 | --- | --- |
-| `first-visit` | The request carries no cookie under the key. |
+| `first-visit` | The request carries no cookie under the key. It permits the profile's purposes only from a region the reader's `regionProfile` lists; see [Opt-out regions](#opt-out-regions). |
 | `pending` | The browser holds a choice it has not yet confirmed by reading it back, and no earlier decision. |
 | `invalid`, reason `ambiguous-duplicate` | Two or more cookies carry the key, for example one per path or domain. |
 | `invalid`, reason `malformed-json` | The value does not decode as URI-encoded JSON. |
@@ -85,6 +85,14 @@ While the browser is still storing a new choice, the reader permits what the bro
 ## Global Privacy Control
 
 Create the reader with `globalPrivacyControl` and the purposes the signal restricts, as you would for the browser bootstrap, and pass each request's `Sec-GPC` header as `secGpc`. When the header is exactly `1`, those purposes leave `permittedPurposeIds` for that request. A request that repeats the header carries the signal when any copy is exactly `1`, so pass the value as Node.js or the Fetch API joins it. The signal never adds a purpose and never changes the stored decision. Without `globalPrivacyControl`, the reader ignores the header. The [GPC recipe](/recipes/signals/) explains how OpenCookie resolves the signal in the browser.
+
+## Opt-out regions
+
+A site that names opt-out regions in the browser's [region profile](/recipes/region-profiles/) gives the reader the same lists, so the server agrees with the browser. Pass `regionProfile` with `optOutRegions` and `optOutPurposeIds` when you create the reader. It is checked against the installed policy's purposes as the browser checks it, and a malformed profile throws a `TypeError` there. Pass the visitor's `region`, as your server decided it, in `read`'s options with each request.
+
+Only the no-cookie case changes. A request without a decision cookie from a listed region reads `first-visit` with the profile's purposes in `permittedPurposeIds`, less those `globalPrivacyControl` restricts for `Sec-GPC: 1` and every purpose that depends on one, and with `prompt: false`. A missing, unknown or unlisted region reads as without a profile, and so does every request that carries a decision cookie of any kind. Code that narrowed a first-visit result's `prompt` to `true` must now handle `boolean`.
+
+The server never stores anything for the default. A visitor's objection is in a decision cookie only once the browser has stored it, so a request sent before then still reads the default.
 
 ## The cookie is a choice, not evidence
 

@@ -1,0 +1,90 @@
+---
+title: Region profiles
+description: Let the purposes a site names run until the visitor objects, only in the regions the site lists as opt-out.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+OpenCookie is opt-in everywhere unless a site says otherwise. A region profile is how a site says otherwise: it lists the regions it treats as opt-out and the purposes that run there until the visitor objects or sends Global Privacy Control. Every other region, and every visitor whose region is not known, stays opt-in: nothing optional runs before consent.
+
+OpenCookie is a technical tool, not legal advice. It does not decide which law applies to a region or to a visitor, and a profile is not a statement that any setup is compliant or required. The site decides which regions to list and which purposes to name.
+
+<Aside type="caution" title="OpenCookie never looks a region up">
+The site's server decides the visitor's region, for example from its own edge or hosting layer, and hands it to OpenCookie. OpenCookie does no IP or geo lookup. A region that is missing, empty or not a code is unknown, and an unknown region is opt-in.
+</Aside>
+
+## Set it up in code
+
+Pass `regionProfile` to `createOpenCookie`, or to `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead`, which hand it on as it is.
+
+```ts
+import type { RegionProfileOptions } from "@opencookie-dev/core";
+
+const regionProfile: RegionProfileOptions = {
+  // The visitor's region as the site's server decided it.
+  region: "US-CA",
+  // Regions the site names as opt-out.
+  optOutRegions: ["US"],
+  // Purposes that run in those regions until the visitor objects.
+  optOutPurposeIds: ["analytics"],
+};
+```
+
+- `region` is an ISO 3166-1 alpha-2 code such as `US`, or an ISO 3166-2 subdivision such as `US-CA`. It is compared after ASCII upper-casing. A visitor in `US-CA` matches a list entry of `US` or `US-CA`; a visitor in `US` does not match `US-CA`.
+- `optOutRegions` takes codes in the same form. `optOutPurposeIds` takes purpose ids of the policy.
+- Creating the client throws a `TypeError` when the profile is malformed: an empty or duplicate list, a region entry that is not a code, a purpose id the policy does not have, or a purpose whose `dependsOn` purposes are not listed too. This is checked whatever the visitor's region is.
+
+## Set it up in the drop-in
+
+The one-line drop-in has one purpose, `data-oc-purpose-id` (`analytics` unless you set it). Two attributes on its script tag set the profile for that purpose:
+
+- `data-oc-opt-out-regions` lists the regions, separated by whitespace, for example `data-oc-opt-out-regions="US CA-ON"`. Without it, there is no profile. A malformed list is refused like any other malformed profile.
+- `data-oc-region` is the visitor's region, written by the site's server into the page. Without it, or when it is empty, the region is unknown and the page is opt-in.
+
+```html
+<script
+  defer
+  data-oc-opt-out-regions="US"
+  data-oc-region="US-CA"
+  src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.5.1/dist/auto.iife.js"
+></script>
+```
+
+## When the default applies
+
+The default applies only when all of these hold:
+
+- the visitor's region is listed;
+- the browser read its store successfully and found no record at all;
+- no choice has been attempted on this page.
+
+Then the named purposes are allowed with the basis `opt-out-region`, which is never `explicit-consent`, minus every purpose Global Privacy Control restricts and every purpose that depends on one. Nothing is stored for the default: no record, no receipt, no consent id.
+
+Before the read, after a store that cannot be read or holds something invalid, with any stored record (active, expired, withdrawn or from another policy), and after any attempted choice on the page, the page behaves as it does without a profile.
+
+## What the visitor sees
+
+- The banner does not open while the default applies. The launcher, or your own element with `data-oc-open-preferences`, still opens the settings.
+- The settings show the profile's purposes switched on, which is what runs, and offer Reject all.
+- Save with no change stores nothing, and the default stays. "No change" means the switches, as a set of purposes, equal what the default permits when Save is pressed, so a switch turned off and on again is no change.
+- Save after a change stores the switches as shown. A purpose left on then counts as consent.
+- An objection is an ordinary stored decision: Reject all, a granular save or a withdrawal. It always wins, takes effect at once, and a later visit reads the stored decision, not the default.
+- When the write of a denial fails, the page stays blocked for the rest of the page and shows the usual save-failure notice. The next load cannot know the objection, because nothing was stored, and reads the default again.
+
+## Signals
+
+Global Privacy Control only restricts. When it is on for a purpose the profile names, that purpose and every purpose that depends on it stay blocked, and the signal never adds a purpose. See [GPC and Consent Mode](/recipes/signals/).
+
+## Consent Mode
+
+Under the default, the denied Consent Mode default still goes first. A signal whose mapped resources are all allowed with `explicit-consent` or `opt-out-region` is granted as an update, only after the read. A purpose that Global Privacy Control restricts is never granted.
+
+## On the server
+
+`createConsentCookieReader` takes the same lists as `regionProfile` (`optOutRegions` and `optOutPurposeIds`; a `region` given there is ignored) when it is created, and `read` takes the visitor's `region` with each request. Only a request with no decision cookie from a listed region changes: its first-visit result lists the profile's purposes as permitted, less those `globalPrivacyControl` restricts for `Sec-GPC: 1` and their dependants, and carries `prompt: false`. Every request with a decision cookie reads as without a profile. See [Read the decision on the server](/recipes/server-side-consent/#opt-out-regions).
+
+## What OpenCookie does not do
+
+- It does not look up a region from an IP address or any other source.
+- It does not decide which law applies, and it does not say which regions to list.
+- It does not create a record, receipt or consent id for the default.

@@ -64,6 +64,9 @@ A declared exception, lawful-basis label, framework default, or privacy signal c
 | EffectiveAccessPlan | Immutable, reason-coded resolution for every declared service and resource. |
 | Allowed-by-explicit-consent | Access allowed because all required purpose decisions are granted and no restriction blocks it. |
 | Allowed-by-declared-exception | Access allowed because the operator explicitly classified the operation as an exception. No consent grant is synthesized. |
+| Region profile | The site's list of opt-out regions and the purposes that run there until the visitor objects, with the visitor's region as the site's server decided it. Every other, missing or unknown region stays opt-in. OpenCookie never looks a region up and does not decide which law applies. |
+| Opt-out region | A region a site lists in its region profile. A country code also covers its subdivisions. |
+| Allowed-by-opt-out-region | Access allowed with basis `opt-out-region` because the visitor's region is listed, the store was read successfully and held no record, and no choice was attempted on the page; privacy restrictions and their dependants still block. It is never explicit consent and stores no record. |
 | Block reason | One of `first-visit`, `denied`, `withdrawn`, `expired`, `policy-change`, `purpose-dependency`, `service-preference`, `privacy-signal`, or `invalid-policy`. |
 | ServicePreference | An optional visitor restriction on one service. It may narrow a purpose grant but cannot broaden it. |
 | ServicePreferenceRecord | Restriction state owned by Terminal Enforcement and stored separately from ConsentRecord. |
