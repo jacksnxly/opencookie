@@ -1,0 +1,5 @@
+---
+"@opencookie-dev/core": minor
+---
+
+A site can now name regions as opt-out. `createOpenCookie` takes `regionProfile`, with `optOutRegions`, `optOutPurposeIds` and the visitor's `region` as the site's server decided it. In a listed region, after a successful read that finds no stored record and before any choice on the page, the named purposes run until the visitor objects, with the new effective-access basis `"opt-out-region"` (never `"explicit-consent"`). Global Privacy Control and its dependants still block them, nothing is stored for the default, and a missing, unknown or unlisted region stays opt-in. A malformed profile throws a `TypeError` when the client is created. Google Consent Mode grants a signal whose mapped resources are allowed under either basis, after the read. `createConsentCookieReader` takes the same `regionProfile` at creation and the visitor's `region` per `read`. The server reader's first-visit result now types `prompt` as `boolean` where it was `true`, and it is `false` from a listed region, so TypeScript code that narrowed on it must handle both values. The auto product's runtime options accept `regionProfile`.
