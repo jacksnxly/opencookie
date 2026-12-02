@@ -74,6 +74,9 @@ pull request. To run part of the browser matrix locally:
 pnpm e2e --tier=change --project=plain-cdn-chromium-desktop
 ```
 
+The browser tests' proxy creates a throwaway TLS certificate with `openssl` for
+the HTTPS contracts; macOS and the Playwright image include it.
+
 ### Rules that keep OpenCookie trustworthy
 
 - **Fail closed.** Missing, unknown, failed or uncertain consent state keeps
