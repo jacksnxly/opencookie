@@ -267,4 +267,79 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     again.destroy();
     window.close();
   });
+
+  it("never shows the first-visit bar while it restores a stored refusal after an early destroy and a later remount", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "rejectAll");
+
+    const fixture = createBinding();
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+
+    const insertedBars: Element[] = [];
+    const observer = new window.MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of Array.from(record.addedNodes)) {
+          const element = node as unknown as Element;
+          if (element.nodeType !== 1) continue;
+          if (
+            element.matches(".oc-bar") ||
+            element.querySelector(".oc-bar") !== null
+          ) {
+            insertedBars.push(element);
+          }
+        }
+      }
+    });
+    observer.observe(window.document, { childList: true, subtree: true });
+
+    const again = fixture.binding.mount(fixture.mountOptions(document));
+    await again.ready;
+    await aTurnLater();
+    // Records are delivered as microtasks; take any still queued.
+    for (const record of observer.takeRecords()) {
+      for (const node of Array.from(record.addedNodes)) {
+        const element = node as unknown as Element;
+        if (
+          element.nodeType === 1 &&
+          (element.matches(".oc-bar") || element.querySelector(".oc-bar"))
+        ) {
+          insertedBars.push(element);
+        }
+      }
+    }
+    observer.disconnect();
+
+    expect(insertedBars).toHaveLength(0);
+    expect(fixture.client.getSnapshot().record?.method).toBe("reject-all");
+    again.destroy();
+    window.close();
+  });
+
+  it("presents as before and reports nothing when the adoption after an early destroy fails", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "rejectAll");
+
+    const onError = vi.fn();
+    const fixture = createBinding(onError);
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+
+    const getItem = window.localStorage.getItem.bind(window.localStorage);
+    vi.spyOn(window.localStorage, "getItem").mockImplementation((key) => {
+      if (key === KEY) throw new Error("The decision store is offline.");
+      return getItem(key);
+    });
+    const again = fixture.binding.mount(fixture.mountOptions(document));
+    await expect(again.ready).resolves.toBeUndefined();
+    await aTurnLater();
+
+    expect(onError).not.toHaveBeenCalled();
+    again.destroy();
+    window.close();
+  });
 });
