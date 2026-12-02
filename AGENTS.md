@@ -42,8 +42,10 @@ These are the contract the tests enforce. Do not weaken them.
 - **Fail closed.** Missing, unknown, failed or uncertain consent state keeps
   optional processing blocked. Nothing looks saved, active or recorded before
   it is: a grant counts only after the stored record is read back.
-- **Nothing optional before consent**, blocked again on withdrawal, and
-  rejecting is as easy as accepting.
+- **Nothing optional before consent**, except the purposes a site names for
+  the regions it lists as opt-out, which run there until the visitor objects
+  or sends Global Privacy Control; blocked again on withdrawal or objection,
+  and rejecting is as easy as accepting.
 - **Privacy signals only restrict.** Global Privacy Control or a declared
   exception can never create consent.
 - **No legal claims.** OpenCookie is a technical tool, not legal advice.
