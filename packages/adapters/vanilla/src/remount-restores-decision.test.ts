@@ -1,0 +1,270 @@
+import {
+  CONSENT_RECORD_SCHEMA_VERSION,
+  createLocalStorageDecisionStore,
+  createOpenCookie,
+  createPolicySnapshot,
+  definePolicy,
+  defineResourcePolicy,
+  type OpenCookie,
+} from "@opencookie-dev/core";
+import { Window } from "happy-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { createOpenCookieBrowserBinding } from "./index.js";
+
+// A binding whose client reads its decision while no mount exists (a mount
+// destroyed in the same turn, the next one a turn later) must restore the
+// stored decision on that next mount instead of asking again, and must delete
+// nothing meanwhile.
+
+const KEY = "opencookie.remount.test";
+const NOW = 1_700_000_000_000;
+
+const settleDom = async (): Promise<void> => {
+  await Promise.resolve();
+  await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+};
+// A turn later: settled, and at least one more macrotask.
+const aTurnLater = async (): Promise<void> => {
+  await settleDom();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+function declaration(document: Document): HTMLScriptElement {
+  const script = document.createElement("script");
+  script.type = "text/plain";
+  script.dataset["ocCategory"] = "analytics";
+  script.dataset["ocResource"] = "analytics-script";
+  script.dataset["ocStores"] = "local:an_*";
+  script.textContent = "globalThis.__openCookieRemountTest = true";
+  return script;
+}
+
+function page() {
+  const window = new Window({ url: "https://shop.example.test/" });
+  const document = window.document as unknown as Document;
+  document.body.append(declaration(document));
+  vi.spyOn(window.location, "reload").mockImplementation(() => undefined);
+  return { document, window };
+}
+
+function createBinding(onError?: (error: unknown) => void) {
+  const policy = definePolicy({
+    dataCategories: [{ id: "usage-event" }],
+    operations: [{ id: "aggregate-measurement" }],
+    providers: [{ id: "site-operator" }],
+    purposes: [
+      {
+        dataCategoryIds: ["usage-event"],
+        disclosure: "Understand aggregate site usage.",
+        id: "analytics",
+        label: "Analytics",
+        operationIds: ["aggregate-measurement"],
+        providerIds: ["site-operator"],
+        recipientIds: ["site-operator"],
+        retentionIds: ["session"],
+      },
+    ],
+    recipients: [{ id: "site-operator" }],
+    retentions: [{ id: "session" }],
+  });
+  if (!policy.ok) throw new Error("Test policy must be valid.");
+  const resourcePolicy = defineResourcePolicy({
+    policy: policy.policy,
+    resources: [
+      {
+        access: "optional",
+        id: "analytics-script",
+        purposeIds: ["analytics"],
+        serviceId: "measurement-service",
+      },
+    ],
+    services: [{ id: "measurement-service" }],
+  });
+  if (!resourcePolicy.ok) throw new Error("Test resource policy invalid.");
+  let client: OpenCookie | undefined;
+  const binding = createOpenCookieBrowserBinding({
+    createClient: (ports) => {
+      client = createOpenCookie({
+        consentDurationMs: 86_400_000,
+        idGenerator: ports.idGenerator,
+        now: ports.now,
+        policySnapshot: createPolicySnapshot({
+          catalogueRevision: "catalogue-1",
+          policy: policy.policy,
+          policyVersion: "policy-1",
+        }),
+        reconcile: ports.reconcile,
+        resourcePolicy: resourcePolicy.resourcePolicy,
+        store: createLocalStorageDecisionStore({
+          key: KEY,
+          schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+          storage: ports.storage,
+        }),
+      });
+      return client;
+    },
+    now: () => NOW,
+  });
+  if (client === undefined) throw new Error("Client factory was not invoked.");
+  const mountOptions = (document: Document) => ({
+    document,
+    ...(onError === undefined ? {} : { onError }),
+  });
+  return { binding, client, mountOptions };
+}
+
+/** A first binding on the document stores a decision, then is destroyed. */
+async function storeDecision(
+  document: Document,
+  method: "acceptAll" | "rejectAll",
+): Promise<void> {
+  const first = createBinding();
+  const mounted = first.binding.mount(first.mountOptions(document));
+  await mounted.ready;
+  await first.client[method]();
+  expect(first.client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
+  mounted.destroy();
+  await aTurnLater();
+}
+
+/** Mount, destroy in the same turn, settle, then mount again a turn later. */
+async function earlyDestroyThenRemount(
+  fixture: ReturnType<typeof createBinding>,
+  document: Document,
+) {
+  const early = fixture.binding.mount(fixture.mountOptions(document));
+  early.destroy();
+  void early.ready.catch(() => undefined);
+  await aTurnLater();
+  const again = fixture.binding.mount(fixture.mountOptions(document));
+  return { again, early };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("a binding destroyed before its first read and mounted again a turn later", () => {
+  it("restores a stored refusal when the binding is destroyed before its first read and mounted again a turn later", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "rejectAll");
+
+    const fixture = createBinding();
+    const { again } = await earlyDestroyThenRemount(fixture, document);
+    await again.ready;
+    await settleDom();
+
+    expect(document.querySelector(".oc-bar")).toBeNull();
+    const snapshot = fixture.client.getSnapshot();
+    expect(snapshot.record?.method).toBe("reject-all");
+    expect(snapshot.readiness).toBe("ready");
+    again.destroy();
+    window.close();
+  });
+
+  it("starts a stored grant's resource once and keeps its storage when the binding is destroyed before its first read and mounted again a turn later", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "acceptAll");
+    window.localStorage.setItem("an_1", "vendor-id");
+
+    const fixture = createBinding();
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+
+    const again = fixture.binding.mount(fixture.mountOptions(document));
+    await again.ready;
+    await settleDom();
+
+    expect(document.querySelector(".oc-bar")).toBeNull();
+    expect(
+      document.querySelectorAll("script[data-oc-active-resource]"),
+    ).toHaveLength(1);
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+    again.destroy();
+    window.close();
+  });
+
+  it("saves a new choice after that remount", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "rejectAll");
+
+    const fixture = createBinding();
+    const { again } = await earlyDestroyThenRemount(fixture, document);
+    await again.ready;
+    await settleDom();
+    await fixture.client.acceptAll();
+    await settleDom();
+
+    const snapshot = fixture.client.getSnapshot();
+    expect(snapshot.lastPersistenceStatus).toBe("confirmed");
+    expect(snapshot.pendingGrant).toBeUndefined();
+    expect(snapshot.record?.method).toBe("accept-all");
+    expect(JSON.stringify(window.localStorage.getItem(KEY))).toContain(
+      "accept-all",
+    );
+    again.destroy();
+    window.close();
+  });
+
+  it("reports no error when the binding is destroyed before its first read and mounted again", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "acceptAll");
+
+    const onError = vi.fn();
+    const fixture = createBinding(onError);
+    const { again, early } = await earlyDestroyThenRemount(fixture, document);
+    await expect(early.ready).resolves.toBeUndefined();
+    await expect(again.ready).resolves.toBeUndefined();
+    await settleDom();
+
+    expect(onError).not.toHaveBeenCalled();
+    again.destroy();
+    window.close();
+  });
+
+  it("still asks on a first visit after an early destroy and a later remount", async () => {
+    const { document, window } = page();
+
+    const fixture = createBinding();
+    const { again } = await earlyDestroyThenRemount(fixture, document);
+    await again.ready;
+    await settleDom();
+
+    expect(document.querySelector(".oc-bar")).not.toBeNull();
+    expect(fixture.client.getSnapshot().record).toBeUndefined();
+    again.destroy();
+    window.close();
+  });
+
+  it("writes nothing while the binding is unmounted after an early destroy", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "rejectAll");
+    const stored = window.localStorage.getItem(KEY);
+    expect(stored).not.toBeNull();
+    const setItem = vi.spyOn(window.localStorage, "setItem");
+    const removeItem = vi.spyOn(window.localStorage, "removeItem");
+
+    const fixture = createBinding();
+    expect(window.localStorage.getItem(KEY)).toBe(stored);
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+    expect(window.localStorage.getItem(KEY)).toBe(stored);
+
+    const again = fixture.binding.mount(fixture.mountOptions(document));
+    expect(window.localStorage.getItem(KEY)).toBe(stored);
+    await again.ready;
+    await settleDom();
+    expect(window.localStorage.getItem(KEY)).toBe(stored);
+    expect(setItem).not.toHaveBeenCalled();
+    expect(removeItem).not.toHaveBeenCalled();
+    again.destroy();
+    window.close();
+  });
+});
