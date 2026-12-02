@@ -210,6 +210,20 @@ function switchFor(panel: HTMLDialogElement, purposeId: string) {
   );
 }
 
+/** Turns a switch the way a visitor does, and tells the panel. */
+function turn(panel: HTMLDialogElement, purposeId: string, on: boolean): void {
+  const input = switchFor(panel, purposeId);
+  expect(input, `the ${purposeId} switch`).not.toBeNull();
+  if (input !== null && input.checked !== on) input.click();
+}
+
+/** Presses the panel's Save. */
+function saveFrom(panel: HTMLDialogElement): void {
+  const save = panel.querySelector<HTMLElement>('[data-oc-action="save"]');
+  expect(save, "the panel's Save").not.toBeNull();
+  save?.click();
+}
+
 /**
  * Presses the panel's Reject all. The panel has none today: Save, Withdraw
  * while a grant is stored, and Close. The brief asks for Reject all from the
@@ -282,13 +296,44 @@ describe("the settings panel under the region profile default", () => {
     expect(memory.entries.size).toBe(0);
   });
 
-  it("stores an explicit decision when the panel is saved, and analytics runs on that consent after a reload", async () => {
+  it("stores nothing when the panel is saved unchanged: the default stays, and analytics still runs under it after a reload", async () => {
     const memory = memoryStorage();
     const page = openPage(memory);
     const started = await start(page, memory);
 
     const panel = await openChoices(page);
-    panel.querySelector<HTMLElement>('[data-oc-action="save"]')?.click();
+    const announced = page.announcements.length;
+    saveFrom(panel);
+    await settle();
+
+    expect(memory.entries.size).toBe(0);
+    expect(started.client.getSnapshot().record).toBeUndefined();
+    expect(panel.open).toBe(false);
+    expect(page.announcements.length).toBe(announced);
+    expect(accessOf(started, "analytics-script")).toEqual({
+      access: "allowed",
+      basis: "opt-out-region",
+    });
+
+    const reloaded = openPage(memory);
+    const again = await start(reloaded, memory);
+
+    expect(active(reloaded)).toEqual(["analytics-script"]);
+    expect(accessOf(again, "analytics-script")).toEqual({
+      access: "allowed",
+      basis: "opt-out-region",
+    });
+    expect(reloaded.document.querySelector(".oc-bar")).toBeNull();
+  });
+
+  it("stores the switches as shown once the visitor changes one: advertising turned on stores both, and both run on that consent after a reload", async () => {
+    const memory = memoryStorage();
+    const page = openPage(memory);
+    const started = await start(page, memory);
+
+    const panel = await openChoices(page);
+    turn(panel, "advertising", true);
+    saveFrom(panel);
     await settle();
 
     const { lastPersistenceStatus, record } = started.client.getSnapshot();
@@ -301,18 +346,68 @@ describe("the settings panel under the region profile default", () => {
           decision.value,
         ]),
       ),
-    ).toEqual({ advertising: "denied", analytics: "granted" });
+    ).toEqual({ advertising: "granted", analytics: "granted" });
     expect(memory.entries.has(STORAGE_KEY)).toBe(true);
 
     const reloaded = openPage(memory);
     const again = await start(reloaded, memory);
 
-    expect(active(reloaded)).toEqual(["analytics-script"]);
+    expect(active(reloaded)).toEqual([
+      "advertising-script",
+      "analytics-script",
+    ]);
     expect(accessOf(again, "analytics-script")).toEqual({
       access: "allowed",
       basis: "explicit-consent",
     });
-    expect(again.client.getSnapshot().record?.method).toBe("granular");
+    expect(accessOf(again, "advertising-script")).toEqual({
+      access: "allowed",
+      basis: "explicit-consent",
+    });
+    expect(reloaded.document.querySelector(".oc-bar")).toBeNull();
+  });
+
+  it("treats a switch turned off and on again as no change: Save stores nothing", async () => {
+    const memory = memoryStorage();
+    const page = openPage(memory);
+    const started = await start(page, memory);
+
+    const panel = await openChoices(page);
+    turn(panel, "analytics", false);
+    turn(panel, "analytics", true);
+    saveFrom(panel);
+    await settle();
+
+    expect(memory.entries.size).toBe(0);
+    expect(started.client.getSnapshot().record).toBeUndefined();
+  });
+
+  it("stores analytics denied when its switch is turned off and saved, and analytics stays blocked after a reload", async () => {
+    const memory = memoryStorage();
+    const page = openPage(memory);
+    const started = await start(page, memory);
+
+    const panel = await openChoices(page);
+    turn(panel, "analytics", false);
+    saveFrom(panel);
+    await settle();
+
+    const { record } = started.client.getSnapshot();
+    expect(record?.method).toBe("granular");
+    expect(
+      Object.fromEntries(
+        (record?.decisions ?? []).map((decision) => [
+          decision.purposeId,
+          decision.value,
+        ]),
+      ),
+    ).toMatchObject({ analytics: "denied" });
+
+    const reloaded = openPage(memory);
+    const again = await start(reloaded, memory);
+
+    expect(active(reloaded)).toEqual([]);
+    expect(accessOf(again, "analytics-script").access).toBe("blocked");
     expect(reloaded.document.querySelector(".oc-bar")).toBeNull();
   });
 });

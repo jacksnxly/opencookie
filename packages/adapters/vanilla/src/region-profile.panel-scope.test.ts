@@ -143,6 +143,12 @@ describe("the settings outside the region profile default", () => {
 
     const underDefault = await settingsFrom(document, "open");
     expect(underDefault.actions).toEqual(["save", "reject-all", "close"]);
+    // A choice is made before Save, so Save stores it.
+    const advertising = document.querySelector<HTMLInputElement>(
+      'dialog.oc-panel input[name="opencookie-purpose"][value="advertising"]',
+    );
+    expect(advertising).not.toBeNull();
+    advertising?.click();
     document
       .querySelector<HTMLElement>('dialog.oc-panel [data-oc-action="save"]')
       ?.click();
@@ -150,6 +156,21 @@ describe("the settings outside the region profile default", () => {
 
     expect(await settingsFrom(document, "open")).toEqual({
       actions: ["save", "withdraw", "close"],
+      switches: { advertising: true, analytics: true },
+    });
+  });
+
+  it("keep offering Reject all after an unchanged Save under the default", async () => {
+    const { document } = await openPage(memoryStorage());
+
+    await settingsFrom(document, "open");
+    document
+      .querySelector<HTMLElement>('dialog.oc-panel [data-oc-action="save"]')
+      ?.click();
+    await settle();
+
+    expect(await settingsFrom(document, "open")).toEqual({
+      actions: ["save", "reject-all", "close"],
       switches: { advertising: false, analytics: true },
     });
   });
