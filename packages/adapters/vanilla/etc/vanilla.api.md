@@ -279,6 +279,4 @@ export interface VanillaOpenCookieMountOptions {
     readonly purposeStores?: Readonly<Record<string, readonly string[]>>;
 }
 
-// (No @packageDocumentation comment for this package)
-
 ```

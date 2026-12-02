@@ -61,6 +61,4 @@ export interface InstalledOpenCookiePolicy {
     readonly policyVersion: string;
 }
 
-// (No @packageDocumentation comment for this package)
-
 ```
