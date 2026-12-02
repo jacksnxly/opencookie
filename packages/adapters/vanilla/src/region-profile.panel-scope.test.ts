@@ -201,4 +201,27 @@ describe("the settings outside the region profile default", () => {
       switches: { advertising: false, analytics: false },
     });
   });
+
+  it("store a refusal of every optional purpose when the settings the bar opens are saved with nothing ticked, where the visitor's region is not listed", async () => {
+    const { document, started } = await openPage(memoryStorage(), {
+      ...PROFILE,
+      region: "CA",
+    });
+    expect(document.querySelector(".oc-bar")).not.toBeNull();
+
+    await settingsFrom(document, "settings");
+    document
+      .querySelector<HTMLElement>('dialog.oc-panel [data-oc-action="save"]')
+      ?.click();
+    await settle();
+
+    const { lastPersistenceStatus, record } = started.client.getSnapshot();
+    expect(lastPersistenceStatus).toBe("confirmed");
+    expect(record?.method).toBe("granular");
+    expect(record?.decisions.length).toBeGreaterThan(0);
+    expect(record?.decisions.map((decision) => decision.value)).toEqual(
+      record?.decisions.map(() => "denied"),
+    );
+    expect(document.querySelector(".oc-bar")).toBeNull();
+  });
 });
