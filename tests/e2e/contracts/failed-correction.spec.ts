@@ -5,9 +5,10 @@ import { expect, test, type Page } from "@playwright/test";
 // the script runs, and the decision then expires, as when the device slept.
 // The visitor saves the same choice again, but the write that activates the
 // new choice throws, so OpenCookie corrects the page: it blocks the script,
-// deletes what the script declared and tells the page. This test makes the
-// script's cookie undeletable. The page must still hear that analytics is
-// revoked. The page exists on the plain-cdn fixture alone.
+// deletes what the script declared and tells the page. Two tests drive it:
+// one where the script's cookie cannot be deleted, and one where it can. The
+// page must hear that analytics is revoked either way, and only after the
+// cleanup has run. The page exists on the plain-cdn fixture alone.
 const ROUTE = "/__failed-correction";
 const CHANGE_EVENT = "opencookie:change";
 const CONSENT_KEY = "opencookie.consent";
@@ -197,5 +198,23 @@ test("a purpose whose cookie cannot be deleted is announced revoked once, with t
   // The cookie the correction could not delete is still there when the page
   // hears the change.
   expect(afterPress[0]?.cookie).toContain(VENDOR_COOKIE);
+  expect(uncaught).toEqual([]);
+});
+
+test("a purpose whose cookie can be deleted is announced revoked once, after the cookie is gone, when its new choice fails to store", async ({
+  page,
+}) => {
+  const { afterPress, armedWrites, uncaught } = await saveAgainAfterExpiry(
+    page,
+    false,
+  );
+
+  expect(armedWrites.slice(0, 2).map(({ threw }) => threw)).toEqual([
+    false,
+    true,
+  ]);
+  expect(afterPress.map(({ detail }) => detail)).toEqual([REVOKED]);
+  // The drop-in deletes what the script declared before it tells the page.
+  expect(afterPress[0]?.cookie).not.toContain("oc_optional_loaded");
   expect(uncaught).toEqual([]);
 });
