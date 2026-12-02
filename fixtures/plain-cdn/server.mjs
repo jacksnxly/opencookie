@@ -214,7 +214,26 @@ export function createPlainFixtureServer() {
     localBundlePromise ??= readFile(bundleUrl);
     return localBundlePromise;
   };
-  const hostPrefix = hostPrefixReader();
+  // Loaded on first use; a failed load is forgotten so a later request retries.
+  let hostPrefixPromise;
+  const hostPrefix = () => {
+    if (hostPrefixPromise === undefined) {
+      const loading = hostPrefixReader();
+      hostPrefixPromise = loading;
+      loading.catch(() => {
+        if (hostPrefixPromise === loading) hostPrefixPromise = undefined;
+      });
+    }
+    return hostPrefixPromise;
+  };
+  const loadHostPrefix = async (response) => {
+    try {
+      return await hostPrefix();
+    } catch {
+      send(response, 500, "Host-prefix reader unavailable.");
+      return undefined;
+    }
+  };
   return http.createServer(async (request, response) => {
     const hostname = (request.headers.host ?? "").split(":")[0]?.toLowerCase();
     if (hostname === undefined || !allowedHosts.has(hostname)) {
@@ -301,17 +320,18 @@ export function createPlainFixtureServer() {
       }
 
       if (requestedUrl.pathname === `${HOST_PREFIX_ROUTE}/installed.json`) {
-        send(
-          response,
-          200,
-          JSON.stringify((await hostPrefix).installedPolicy),
-          { "content-type": "application/json; charset=utf-8" },
-        );
+        const loaded = await loadHostPrefix(response);
+        if (loaded === undefined) return;
+        send(response, 200, JSON.stringify(loaded.installedPolicy), {
+          "content-type": "application/json; charset=utf-8",
+        });
         return;
       }
 
       if (requestedUrl.pathname === `${HOST_PREFIX_ROUTE}/consent`) {
-        const result = (await hostPrefix).reader.read(request.headers.cookie, {
+        const loaded = await loadHostPrefix(response);
+        if (loaded === undefined) return;
+        const result = loaded.reader.read(request.headers.cookie, {
           now: Date.now(),
         });
         send(
@@ -322,7 +342,10 @@ export function createPlainFixtureServer() {
             permittedPurposeIds: result.permittedPurposeIds,
             status: result.status,
           }),
-          { "content-type": "application/json; charset=utf-8" },
+          {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+          },
         );
         return;
       }
