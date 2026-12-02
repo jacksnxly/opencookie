@@ -35,12 +35,12 @@ export const SIZE_BUDGET_AXES = Object.freeze([
   "vanilla programmatic route raw",
 ]);
 
-/** Published 0.4.0 measurements, the baseline each budget line reports against. */
+/** Published 0.5.0 measurements, the baseline each budget line reports against. */
 export const RELEASED_SIZES = Object.freeze({
-  "vanilla auto IIFE": 40_398,
-  "vanilla auto IIFE raw": 132_569,
-  "vanilla programmatic route": 45_145,
-  "vanilla programmatic route raw": 154_401,
+  "vanilla auto IIFE": 41_492,
+  "vanilla auto IIFE raw": 136_414,
+  "vanilla programmatic route": 46_786,
+  "vanilla programmatic route raw": 159_691,
 });
 
 /**
