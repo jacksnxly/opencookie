@@ -191,6 +191,16 @@ export function assertLiveSizeRatchet({
   return { axesChecked: axes.length, excessSlackCompared };
 }
 
+/**
+ * The output options the published minified builds use (core's and the
+ * drop-in's tsdown configs). rolldown keeps annotation comments in minified
+ * output since 1.2.9 and the published files leave them out, so each graph is
+ * measured as a site would bundle what OpenCookie publishes.
+ */
+export const consumerBundleOutputOptions = Object.freeze({
+  comments: Object.freeze({ annotation: false, jsdoc: false, legal: true }),
+});
+
 export const coreConsumerGraphs = Object.freeze([
   Object.freeze({
     limitBytes: 32_451,
