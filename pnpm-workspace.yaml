@@ -11,8 +11,6 @@ allowBuilds:
 linkWorkspacePackages: false
 audit:
   ignore:
-    # minimatch: the only fix is minimatch 11, which Verdaccio (local test registry) cannot run on.
-    - GHSA-g3hv-75wg-m249
     # picomatch: no fixed release yet (<=4.0.7); only dev tools and @nuxt/kit's file globbing reach it, never with attacker-written patterns. Drop it with the fixed version.
     - GHSA-fc5q-39xc-vjpf
 overrides:
@@ -20,6 +18,12 @@ overrides:
   "fast-uri@>=3.0.0 <3.1.9": 3.1.9
   "qs@>=6.0.0 <6.16.2": 6.16.2
   "srvx@0.10.1": 0.11.22
+  # minimatch 11 fixes GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4. These three
+  # still ask for 10.x but call only minimatch(), new Minimatch(), .match() and
+  # .hasMagic(), which 11 keeps. Drop a line once its tool asks for 11 itself.
+  "@microsoft/api-extractor>minimatch": 11.0.10
+  "@stryker-mutator/core>minimatch": 11.0.10
+  "readdir-glob@3>minimatch": 11.0.10
 minimumReleaseAgeExclude:
   - "@vue/language-core@3.3.11"
   - vue-tsc@3.3.11
