@@ -23,7 +23,10 @@ const AHEAD_LINE_PATTERN =
  * @param {{ versionMoved: boolean, integrityChanged: boolean }} change
  * @returns {string}
  */
-export function withAheadOfReleaseLine(readme, { versionMoved, integrityChanged }) {
+export function withAheadOfReleaseLine(
+  readme,
+  { versionMoved, integrityChanged },
+) {
   const present = AHEAD_LINE_PATTERN.test(readme);
   if (versionMoved) {
     return present ? readme.replace(AHEAD_LINE_PATTERN, "") : readme;
