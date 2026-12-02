@@ -1,3 +1,4 @@
+import ts from "typescript";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const nuxtKit = vi.hoisted(() => ({
@@ -33,6 +34,33 @@ function registeredTemplate(): PluginTemplate {
   const template = nuxtKit.addPluginTemplate.mock.calls[0]?.[0];
   if (template === undefined) throw new Error("plugin template not registered");
   return template as PluginTemplate;
+}
+
+// Nuxt reads a plugin's metadata at build time only from a function or an
+// object literal passed to defineNuxtPlugin. Since Nuxt 4.7 anything else,
+// such as a call, makes it warn NUXT_B2013 in the site's build.
+function defineNuxtPluginArguments(source: string): string[] {
+  const file = ts.createSourceFile(
+    "opencookie.plugin.mjs",
+    source,
+    ts.ScriptTarget.Latest,
+    false,
+    ts.ScriptKind.JS,
+  );
+  const kinds: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "defineNuxtPlugin"
+    ) {
+      const [plugin] = node.arguments;
+      kinds.push(plugin === undefined ? "none" : ts.SyntaxKind[plugin.kind]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return kinds;
 }
 
 function registeredTypeTemplate(): PluginTemplate {
@@ -80,8 +108,22 @@ describe("OpenCookie Nuxt module", () => {
       'from "@opencookie-dev/nuxt/runtime";',
     );
     expect(template.getContents()).toContain(
-      "defineNuxtPlugin(createOpenCookieNuxtPlugin(createOpenCookieStore))",
+      "createOpenCookieNuxtPlugin(createOpenCookieStore)",
     );
+  });
+
+  it("passes defineNuxtPlugin a function Nuxt can read at build time", async () => {
+    await definition.setup({ storeModule: "~/opencookie/store" });
+
+    const [plugin, ...others] = defineNuxtPluginArguments(
+      registeredTemplate().getContents(),
+    );
+    expect(others).toEqual([]);
+    expect([
+      "ArrowFunction",
+      "FunctionExpression",
+      "ObjectLiteralExpression",
+    ]).toContain(plugin);
   });
 
   it("serializes the module path as a JavaScript string literal", async () => {
