@@ -14,13 +14,17 @@ export interface OpenCookieNuxtModuleOptions {
   readonly storeModule: string;
 }
 
+// defineNuxtPlugin gets a function: Nuxt reads plugin metadata at build time
+// only from a function or an object literal, and warns (NUXT_B2013) otherwise.
 function runtimePluginSource(storeModule: string): string {
   return [
     'import { defineNuxtPlugin } from "#app/nuxt";',
     `import createOpenCookieStore from ${JSON.stringify(storeModule)};`,
     'import { createOpenCookieNuxtPlugin } from "@opencookie-dev/nuxt/runtime";',
     "",
-    "export default defineNuxtPlugin(createOpenCookieNuxtPlugin(createOpenCookieStore));",
+    "const openCookie = createOpenCookieNuxtPlugin(createOpenCookieStore);",
+    "",
+    "export default defineNuxtPlugin((nuxtApp) => openCookie(nuxtApp));",
     "",
   ].join("\n");
 }
