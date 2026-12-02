@@ -50,6 +50,11 @@ a changeset in your pull request is all a release needs from you.
   CI uses, with the candidate record copied into that checkout's `.release/`:
   `node scripts/verify-tier.mjs release --skip cdn-performance`. It must end
   with `VERIFY release PARTIAL` and skip only `cdn-performance`.
+  CI can run the same tier instead: push `C` to a branch of its own, such as
+  `release/<version>-gates`, and start the CI workflow there by hand
+  (`gh workflow run ci.yml --ref release/<version>-gates`). Its release jobs
+  skip `candidate`, which section 1 ran, and `cdn-performance`. Never start it
+  on `main`, which can move past `C` while the gates run.
 - [ ] Run the timing-bound step on a quiet desktop machine:
   `node scripts/verify-tier.mjs release --only cdn-performance`.
 - [ ] Review the release diff since the last tag and settle every finding.
