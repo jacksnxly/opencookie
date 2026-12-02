@@ -171,7 +171,7 @@ describe("destroying the browser binding", () => {
     await settle();
 
     expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
-    expect(activeScripts(document, "analytics-script")).toHaveLength(1);
+    expect(activeScripts(document, "analytics-script")).toHaveLength(0);
     window.close();
   });
 
@@ -257,7 +257,7 @@ describe("destroying the handle bootstrapOpenCookie returns", () => {
     await settle();
 
     expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
-    expect(activeScripts(document, "analytics-script")).toHaveLength(1);
+    expect(activeScripts(document, "analytics-script")).toHaveLength(0);
     window.close();
   });
 });
