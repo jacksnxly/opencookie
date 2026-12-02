@@ -4,13 +4,15 @@ The no-framework browser adapter for OpenCookie. It provides an accessible, them
 
 ## One-line CDN setup
 
+On `main`, this README is ahead of the latest release: its snippets carry the integrity of a drop-in that is not published yet, so browsers refuse to run them from the CDN. Copy the snippets from [the package page on npm](https://www.npmjs.com/package/@opencookie-dev/vanilla), which shows the README of the latest release.
+
 The auto IIFE contains the core client, persistent local storage, and the accessible interface. Add one deferred classic script. No inline JavaScript or build step is required:
 
 ```html
 <script
   defer
   src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.5.1/dist/auto.iife.js"
-  integrity="sha384-U6LLmZKxZ/jnmququiRAOCTCSarQJqUTnK6XC0jYwYem4nHXDqAYopO3RreUU1jI"
+  integrity="sha384-Lnsu0E8DctCAf2EECKxbSwbr39lje67tfXEOnH3/PhPtGdl87bBOEBjQib+Wuegl"
   crossorigin="anonymous"
 ></script>
 ```
@@ -33,7 +35,7 @@ The conservative starter catalogue contains one optional analytics purpose under
   data-oc-purpose-label="Analytics"
   data-oc-purpose-description="Understand aggregate site usage."
   data-oc-locale="de"
-  integrity="sha384-U6LLmZKxZ/jnmququiRAOCTCSarQJqUTnK6XC0jYwYem4nHXDqAYopO3RreUU1jI"
+  integrity="sha384-Lnsu0E8DctCAf2EECKxbSwbr39lje67tfXEOnH3/PhPtGdl87bBOEBjQib+Wuegl"
   crossorigin="anonymous"
   src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.5.1/dist/auto.iife.js"
 ></script>
@@ -50,7 +52,7 @@ Local storage is scoped to one origin. When sibling applications intentionally s
   data-oc-storage-key="site_consent"
   data-oc-cookie-domain="apps.example.com"
   data-oc-registrable-domain="example.com"
-  integrity="sha384-U6LLmZKxZ/jnmququiRAOCTCSarQJqUTnK6XC0jYwYem4nHXDqAYopO3RreUU1jI"
+  integrity="sha384-Lnsu0E8DctCAf2EECKxbSwbr39lje67tfXEOnH3/PhPtGdl87bBOEBjQib+Wuegl"
   crossorigin="anonymous"
   src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.5.1/dist/auto.iife.js"
 ></script>
