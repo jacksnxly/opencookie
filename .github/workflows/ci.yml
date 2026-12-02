@@ -10,8 +10,10 @@ on:
 permissions:
   contents: read
 
+# A push cancels an older run of its event on the same ref; a run started by
+# hand, such as the release gates, is cancelled only by another one.
 concurrency:
-  group: browser-qa-${{ github.workflow }}-${{ github.ref }}
+  group: browser-qa-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
