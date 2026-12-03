@@ -334,7 +334,8 @@ export function createOpenCookieBrowserBinding(
     storage: Object.freeze({
       getItem: (key: string) => {
         decisionKeys.add(key);
-        return availableStorage()?.getItem(key) ?? null;
+        // A read that did not happen is a failed read, never an empty store.
+        return requireAvailableStorage().getItem(key);
       },
       removeItem(key: string): void {
         decisionKeys.add(key);
