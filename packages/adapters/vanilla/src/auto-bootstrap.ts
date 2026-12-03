@@ -300,6 +300,11 @@ function configuredRegionProfile(
 ): AutoOpenCookieRuntimeOptions["regionProfile"] {
   const optOutRegions = optionalAttribute(script.dataset["ocOptOutRegions"]);
   if (optOutRegions === undefined) return undefined;
+  if (optionalAttribute(script.dataset["ocGpcPurposeId"]) === undefined) {
+    throw new TypeError(
+      "data-oc-opt-out-regions requires data-oc-gpc-purpose-id.",
+    );
+  }
   const region = script.dataset["ocRegion"];
   return {
     optOutPurposeIds: [purposeId],

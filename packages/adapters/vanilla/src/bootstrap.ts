@@ -88,11 +88,11 @@ function invalidConsentDuration(): never {
 }
 
 function assertGlobalPrivacyControlOption(
-  options: BootstrapOpenCookieOptions,
+  configured: BootstrapOpenCookieOptions["globalPrivacyControl"],
+  privacyRestrictions: BootstrapOpenCookieOptions["privacyRestrictions"],
 ): void {
-  const configured = options.globalPrivacyControl;
   if (configured === undefined) return;
-  if (options.privacyRestrictions !== undefined) {
+  if (privacyRestrictions !== undefined) {
     throw new TypeError(
       "globalPrivacyControl and privacyRestrictions cannot be used together.",
     );
@@ -115,7 +115,34 @@ function assertGlobalPrivacyControlOption(
 function assertBootstrapOptions(options: BootstrapOpenCookieOptions): void {
   assertBannerLinks(options.links);
   assertBannerCopy(options.copy);
-  assertGlobalPrivacyControlOption(options);
+  const configured = options.globalPrivacyControl;
+  const privacyRestrictions = options.privacyRestrictions;
+  assertGlobalPrivacyControlOption(configured, privacyRestrictions);
+  assertRegionProfileHasGpc(
+    options.regionProfile,
+    configured,
+    privacyRestrictions,
+  );
+}
+
+/**
+ * A region profile's purposes run until the visitor sends Global Privacy
+ * Control, so each needs the signal wired, unless the site resolves it itself.
+ * A malformed profile is left to core's own refusal.
+ */
+function assertRegionProfileHasGpc(
+  profile: BootstrapOpenCookieOptions["regionProfile"],
+  configured: BootstrapOpenCookieOptions["globalPrivacyControl"],
+  privacyRestrictions: BootstrapOpenCookieOptions["privacyRestrictions"],
+): void {
+  if (profile === undefined || privacyRestrictions !== undefined) return;
+  const profilePurposeIds: unknown = profile.optOutPurposeIds;
+  if (!Array.isArray(profilePurposeIds)) return;
+  const wired: readonly unknown[] = configured?.purposeIds ?? [];
+  if (profilePurposeIds.every((purposeId) => wired.includes(purposeId))) return;
+  throw new TypeError(
+    "regionProfile requires globalPrivacyControl for each of its purposes, or privacyRestrictions.",
+  );
 }
 
 /** One browser observation, resolved by the domain. Absent signal: no restriction. */
