@@ -56,6 +56,7 @@ function tab(
   extra: { readonly purposeIds?: readonly string[] } = {},
 ) {
   const calls: string[] = [];
+  const effects: { port: string; permitted: readonly string[] }[] = [];
   const holds: Holds = {};
   let writes = 0;
   let clock = 1_700_000_000_000;
@@ -93,8 +94,12 @@ function tab(
   }
   let sequence = 0;
   const client = createOpenCookie({
-    broadcast: () => {
+    broadcast: (effect) => {
       calls.push("broadcast");
+      effects.push({
+        permitted: effect.runtime.permittedPurposeIds,
+        port: "broadcast",
+      });
       // A loop that never yields would call this forever; stop it at a cap.
       if (calls.filter((call) => call === "broadcast").length > 50) {
         return new Promise<void>(() => undefined);
@@ -114,8 +119,12 @@ function tab(
       calls.push("receipt");
       return Promise.resolve();
     },
-    reconcile: () => {
+    reconcile: (effect) => {
       calls.push("reconcile");
+      effects.push({
+        permitted: effect.runtime.permittedPurposeIds,
+        port: "reconcile",
+      });
       if (holds.failReconcile) return Promise.reject(holds.failReconcile);
       return holds.reconcile ?? Promise.resolve();
     },
@@ -139,6 +148,7 @@ function tab(
   return {
     calls,
     client,
+    effects,
     holds,
     setClock: (at: number) => {
       clock = at;
@@ -540,6 +550,45 @@ describe("adopting a decision another tab stored", () => {
     const expired = other.client.getSnapshot();
     expect(expired.runtime.consentEvaluation.status).toBe("expired");
     expect(expired.runtime.permittedPurposeIds).toEqual([]);
+  });
+
+  it("keeps what the tab permitted when an adopted widening's activation conflicts", async () => {
+    const storage = new Map<string, string>();
+    const options = { purposeIds: ["analytics", "marketing"] };
+    const deciding = tab("deciding", storage, "policy-1", options);
+    const other = tab("other", storage, "policy-1", options);
+    const third = tab("third", storage, "policy-1", options);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    await deciding.client.savePreferences(["analytics"]);
+    expect(await other.client.adoptStoredDecision()).toBe("adopted");
+    await flush();
+    await deciding.client.savePreferences(["analytics", "marketing"]);
+    const held = gate();
+    other.holds.broadcast = held.held;
+    expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+      "adopted",
+    );
+    // A third tab loads meanwhile and stages the stored grant as a restore.
+    third.holds.broadcast = new Promise<void>(() => undefined);
+    void third.client.initialize();
+    await flush();
+    expect(storage.get("opencookie.consent")).toContain("pendingGrant");
+    // The adopted grant's own broadcast is the first one; what follows is its
+    // correction after the conflict.
+    const announced = other.effects.length;
+
+    held.release();
+    await flush();
+
+    const corrections = other.effects.slice(announced);
+    expect(corrections.length).toBeGreaterThan(0);
+    for (const { permitted } of corrections) {
+      expect(permitted).toEqual(["analytics"]);
+    }
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
   });
 
   describe("another tab's commit in progress", () => {
