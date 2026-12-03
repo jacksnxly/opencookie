@@ -223,6 +223,16 @@ export function createOpenCookieBrowserBinding(
       (resource) =>
         resource.access === "allowed" && resource.basis === "explicit-consent",
     );
+  // What decides a start: the pending grant's own effect once the client has
+  // handed it to the mount, otherwise the client's snapshot.
+  const authoritativeRuntime = (
+    effect: ConsentRuntimeTransitionEffect | undefined,
+    snapshot: ReturnType<OpenCookie["getSnapshot"]>,
+  ): ConsentRuntimeTransitionEffect["runtime"] =>
+    effect !== undefined &&
+    snapshot.pendingGrant?.transitionId === effect.transitionId
+      ? effect.runtime
+      : snapshot.runtime;
   const authoritativeAccess = (
     effect: ConsentRuntimeTransitionEffect,
   ): {
@@ -231,10 +241,7 @@ export function createOpenCookieBrowserBinding(
   } => {
     const snapshot = client.getSnapshot();
     return {
-      plan:
-        snapshot.pendingGrant?.transitionId === effect.transitionId
-          ? effect.runtime.effectiveAccess
-          : snapshot.runtime.effectiveAccess,
+      plan: authoritativeRuntime(effect, snapshot).effectiveAccess,
       snapshot,
     };
   };
@@ -419,13 +426,10 @@ export function createOpenCookieBrowserBinding(
           categoryResolver: expandCategorySelection,
           // What decides a start, without the mount check that throws.
           currentAuthority: () => {
-            const snapshot = client.getSnapshot();
-            const effect = mount.accessAuthority?.effect;
-            const runtime =
-              effect !== undefined &&
-              snapshot.pendingGrant?.transitionId === effect.transitionId
-                ? effect.runtime
-                : snapshot.runtime;
+            const runtime = authoritativeRuntime(
+              mount.accessAuthority?.effect,
+              client.getSnapshot(),
+            );
             return {
               allowedResourceIds: runtime.effectiveAccess.resources
                 .filter(({ access }) => access === "allowed")
