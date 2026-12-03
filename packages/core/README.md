@@ -53,15 +53,15 @@ The release verifier measures both individual entries and representative complet
 
 | Entry          | Measured gzip |   Hard limit |
 | -------------- | ------------: | -----------: |
-| root           |  28,253 bytes | 28,261 bytes |
+| root           |  28,315 bytes | 28,323 bytes |
 | domain         |  10,589 bytes | 10,597 bytes |
 | application    |  14,287 bytes | 14,295 bytes |
 | reconciliation |   7,922 bytes |  7,941 bytes |
 | infrastructure |   5,848 bytes |  5,851 bytes |
-| auto           |  26,702 bytes | 26,710 bytes |
+| auto           |  26,765 bytes | 26,773 bytes |
 | server         |  14,708 bytes | 14,716 bytes |
 
-The current graphs are 33,062 bytes for root plus infrastructure, 43,304 bytes for root plus domain plus infrastructure, and 33,087 bytes for domain plus application plus infrastructure. Their hard caps are 33,070, 43,312, and 33,095 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption. All three, and the infrastructure and auto entries, moved again by the measured cost of Consent Mode's `adsDataRedaction` option. All three moved by 11 to 23 bytes more with tsdown 0.23, whose bundler adds a small namespace-object helper where a graph imports core with `import * as`; the published entries did not grow. The root, domain, application, auto and server entries and all three graphs then moved by the measured cost of region profiles.
+The current graphs are 33,122 bytes for root plus infrastructure, 43,369 bytes for root plus domain plus infrastructure, and 33,087 bytes for domain plus application plus infrastructure. Their hard caps are 33,130, 43,377, and 33,095 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption. All three, and the infrastructure and auto entries, moved again by the measured cost of Consent Mode's `adsDataRedaction` option. All three moved by 11 to 23 bytes more with tsdown 0.23, whose bundler adds a small namespace-object helper where a graph imports core with `import * as`; the published entries did not grow. The root, domain, application, auto and server entries and all three graphs then moved by the measured cost of region profiles. The root and auto entries and the first two graphs moved again by the measured cost of broadcasting an expiry whose cleanup fails.
 
 ## Policy history and selective re-consent
 
