@@ -96,6 +96,7 @@ describe("Consent Mode at expiry when a declared cookie cannot be deleted", () =
       .mockImplementation(() => undefined);
     const gtagFailure = new Error("gtag failed");
     let failDenied = false;
+    let deniedAttempts = 0;
     let elapsed = 0;
     const reported: unknown[] = [];
     const started = bootstrapOpenCookie({
@@ -105,6 +106,7 @@ describe("Consent Mode at expiry when a declared cookie cannot be deleted", () =
         command: (...call: unknown[]) => {
           const values = call[2] as { analytics_storage?: string } | undefined;
           if (failDenied && values?.analytics_storage === "denied") {
+            deniedAttempts += 1;
             throw gtagFailure;
           }
         },
@@ -139,6 +141,8 @@ describe("Consent Mode at expiry when a declared cookie cannot be deleted", () =
       );
     });
     await expect(started.client.refresh()).rejects.toThrow("could not enforce");
+    // The denied update was attempted, so a skipped broadcast would fail here.
+    expect(deniedAttempts).toBeGreaterThan(0);
     started.destroy();
     consoleError.mockRestore();
     window.close();
