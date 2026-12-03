@@ -1,5 +1,23 @@
 # opencookie
 
+## 0.4.5
+
+### Patch Changes
+
+- 2a2e0a2: Update `oxc-parser`, which `opencookie init` uses to read the files it edits, to 0.160.0.
+- 4f136f7: Update `semver`, which `opencookie init` uses to check the framework version a project declares, to 7.8.6.
+- Updated dependencies [184e9fc]
+- Updated dependencies [655c09e]
+- Updated dependencies [f267fcd]
+- Updated dependencies [d69a2ea]
+- Updated dependencies [dfae9a7]
+- Updated dependencies [dfae9a7]
+- Updated dependencies [be847e3]
+- Updated dependencies [8d521c5]
+- Updated dependencies [40b31cf]
+  - @opencookie-dev/core@0.3.0
+  - @opencookie-dev/vanilla@0.6.0
+
 ## 0.4.4
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @opencookie-dev/vue
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [184e9fc]
+- Updated dependencies [f267fcd]
+- Updated dependencies [dfae9a7]
+- Updated dependencies [8d521c5]
+  - @opencookie-dev/core@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

@@ -1,5 +1,17 @@
 # @opencookie-dev/core
 
+## 0.3.0
+
+### Minor Changes
+
+- dfae9a7: A site can now name regions as opt-out. `createOpenCookie` takes `regionProfile`, with `optOutRegions`, `optOutPurposeIds` and the visitor's `region` as the site's server decided it. In a listed region, after a successful read that finds no stored record and before any choice on the page, the named purposes run until the visitor objects, with the new effective-access basis `"opt-out-region"` (never `"explicit-consent"`). Global Privacy Control, wired to those purposes, blocks them and their dependants (`createConsentCookieReader` takes either `globalPrivacyControl` for each of them, which throws a `TypeError` at creation when it leaves one out, or `privacyRestrictions` with each read, which throws a `TypeError` when a read leaves it out, and without `globalPrivacyControl` it ignores `Sec-GPC`; `createOpenCookie` cannot see the wiring, so give it `privacyRestrictions` resolved for them), nothing is stored for the default, and a missing, unknown or unlisted region stays opt-in. A malformed profile throws a `TypeError` when the client is created. Google Consent Mode grants a signal whose mapped resources are allowed under either basis, after the read. `createConsentCookieReader` takes the same `regionProfile` at creation and the visitor's `region` per `read`. The server reader's first-visit result now types `prompt` as `boolean` where it was `true`, and it is `false` from a listed region, so TypeScript code that narrowed on it must handle both values. The auto product's runtime options accept `regionProfile`. `ConsentRuntimeTransitionEffect.record` is now optional, because the default's effect carries no record, so a `broadcast`, `reconcile` or `onTransition` that reads `effect.record` must check it. `AllowedResourceAccess.basis` has the new value `"opt-out-region"`.
+
+### Patch Changes
+
+- 184e9fc: A `DefinedPolicy` typed by one of core's entry points is now accepted where another entry point expects one. Passing the result of `definePolicy` from `@opencookie-dev/core` to an API typed by `/auto`, `/application`, `/reconciliation` or `/domain` no longer fails with TS2741 in a strict consumer, in ESM or CommonJS.
+- f267fcd: When a decision expires, or the page adopts a narrower decision that another tab stored, and re-blocking a declared resource fails, as when a declared cookie cannot be deleted, the client now broadcasts the blocked state anyway. Before, Google Consent Mode's denied update and the `broadcast` callback were held back until the cleanup succeeded, so Google tags kept the granted signals while nothing was permitted. `refresh()` and `adoptStoredDecision()` still reject with the cleanup's failure, and when the broadcast then fails too, they reject with the cleanup's failure, not the broadcast's. After an expiry, a later `refresh()` retries only the steps that failed. As before, the client does not retry a narrowing it adopted from another tab.
+- 8d521c5: The server consent cookie reader takes the browser's `privacyRestrictions` with each read, so both restrict the same purposes. Pass the set the browser is given as `privacyRestrictions` in the options of `read`. It only restricts, and a malformed set throws a `TypeError`. It cannot be combined with the reader's `globalPrivacyControl`. A reader with a `regionProfile` can take `privacyRestrictions` with each read instead of `globalPrivacyControl`, and it then ignores `Sec-GPC`.
+
 ## 0.2.5
 
 ### Patch Changes
