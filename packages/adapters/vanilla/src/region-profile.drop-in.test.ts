@@ -449,12 +449,20 @@ describe("the drop-in with data-oc-region and data-oc-opt-out-regions", () => {
       value: true,
     });
     const writes: string[] = [];
-    const jar = Object.getOwnPropertyDescriptor(page.document, "cookie");
+    let owner: object | null = page.document;
+    let jar: PropertyDescriptor | undefined;
+    while (owner !== null && jar === undefined) {
+      jar = Object.getOwnPropertyDescriptor(owner, "cookie");
+      owner = Object.getPrototypeOf(owner) as object | null;
+    }
+    const nativeGet = jar?.get;
     const nativeSet = jar?.set;
-    if (nativeSet !== undefined) {
+    expect(nativeGet).toBeDefined();
+    expect(nativeSet).toBeDefined();
+    if (nativeGet !== undefined && nativeSet !== undefined) {
       Object.defineProperty(page.document, "cookie", {
         configurable: true,
-        get: jar?.get,
+        get: () => nativeGet.call(page.document) as string,
         set(value: string) {
           writes.push(value);
           nativeSet.call(page.document, value);
