@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  licenceIndexOf,
   runtimeClosureOf,
   shippedPackages,
   spdxDocument,
@@ -36,22 +37,9 @@ function runtimeClosure(name) {
   );
 }
 
-function licenceIndex() {
-  const groups = JSON.parse(pnpm("licenses", "list", "--json", "--prod"));
-  const index = new Map();
-  for (const [licence, entries] of Object.entries(groups)) {
-    for (const entry of entries) {
-      for (const version of entry.versions ?? []) {
-        index.set(`${entry.name}@${version}`, licence);
-      }
-    }
-  }
-  return index;
-}
-
 const packs = process.argv[2];
 const output = process.argv[3] ?? join(root, "sbom.spdx.json");
-const licences = licenceIndex();
+const licences = licenceIndexOf(pnpm);
 const shipped = shippedPackages(root, (path) =>
   JSON.parse(readFileSync(path, "utf8")),
 );

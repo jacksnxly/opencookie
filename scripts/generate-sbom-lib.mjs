@@ -25,6 +25,24 @@ export function shippedPackages(root, readJson) {
   });
 }
 
+/**
+ * The licence of every installed package, keyed `name@version`, from the
+ * groups `pnpm licenses list --json` prints. `runPnpm` runs pnpm in the
+ * repository root and returns its output.
+ */
+export function licenceIndexOf(runPnpm) {
+  const groups = JSON.parse(runPnpm("licenses", "list", "--json", "--prod"));
+  const index = new Map();
+  for (const [licence, entries] of Object.entries(groups)) {
+    for (const entry of entries) {
+      for (const version of entry.versions ?? []) {
+        index.set(`${entry.name}@${version}`, licence);
+      }
+    }
+  }
+  return index;
+}
+
 /** The optional peers a manifest declares and does not also depend on. */
 function optionalPeers(manifest) {
   const depended = new Set([
