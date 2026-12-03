@@ -12,7 +12,7 @@ The auto IIFE contains the core client, persistent local storage, and the access
 <script
   defer
   src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.5.1/dist/auto.iife.js"
-  integrity="sha384-52M+7JNjVDaYSLUS5+J73sL/NHq1z0A6quJV15/v3U9POP5ktMqrnakhDtGU+R05"
+  integrity="sha384-K/WJJNcZwAhB++rWEiS9xlcGUv37z5KZO8NZqvWlmaq1kNZiDrR/opZIsuJlGaMJ"
   crossorigin="anonymous"
 ></script>
 ```
@@ -35,7 +35,7 @@ The conservative starter catalogue contains one optional analytics purpose under
   data-oc-purpose-label="Analytics"
   data-oc-purpose-description="Understand aggregate site usage."
   data-oc-locale="de"
-  integrity="sha384-52M+7JNjVDaYSLUS5+J73sL/NHq1z0A6quJV15/v3U9POP5ktMqrnakhDtGU+R05"
+  integrity="sha384-K/WJJNcZwAhB++rWEiS9xlcGUv37z5KZO8NZqvWlmaq1kNZiDrR/opZIsuJlGaMJ"
   crossorigin="anonymous"
   src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.5.1/dist/auto.iife.js"
 ></script>
@@ -54,7 +54,7 @@ Local storage is scoped to one origin. When sibling applications intentionally s
   data-oc-storage-key="site_consent"
   data-oc-cookie-domain="apps.example.com"
   data-oc-registrable-domain="example.com"
-  integrity="sha384-52M+7JNjVDaYSLUS5+J73sL/NHq1z0A6quJV15/v3U9POP5ktMqrnakhDtGU+R05"
+  integrity="sha384-K/WJJNcZwAhB++rWEiS9xlcGUv37z5KZO8NZqvWlmaq1kNZiDrR/opZIsuJlGaMJ"
   crossorigin="anonymous"
   src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.5.1/dist/auto.iife.js"
 ></script>
