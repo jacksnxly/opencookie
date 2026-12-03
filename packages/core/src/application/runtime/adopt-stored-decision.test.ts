@@ -590,6 +590,122 @@ describe("adopting a decision another tab stored", () => {
     expect(other.client.getSnapshot().pendingGrant).toBeDefined();
   });
 
+  describe("an adoption that opens one purpose and revokes another", () => {
+    const widthOf = (
+      effects: readonly { port: string; permitted: readonly string[] }[],
+      port: string,
+      permitted: readonly string[],
+    ) =>
+      effects.findIndex(
+        (entry) =>
+          entry.port === port &&
+          entry.permitted.length === permitted.length &&
+          permitted.every((purposeId) => entry.permitted.includes(purposeId)),
+      );
+
+    it("narrows at once while the grant's broadcast is held, and opens after it", async () => {
+      const storage = new Map<string, string>();
+      const options = { purposeIds: ["analytics", "marketing"] };
+      const deciding = tab("deciding", storage, "policy-1", options);
+      const other = tab("other", storage, "policy-1", options);
+      await deciding.client.initialize();
+      await other.client.initialize();
+      await deciding.client.savePreferences(["analytics"]);
+      expect(await other.client.adoptStoredDecision()).toBe("adopted");
+      await flush();
+      await deciding.client.savePreferences(["marketing"]);
+      const held = gate();
+      other.holds.broadcast = held.held;
+      const mark = other.effects.length;
+
+      expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+        "adopted",
+      );
+      await flush();
+
+      const heard = other.effects.slice(mark);
+      const narrowing = widthOf(heard, "reconcile", []);
+      expect(narrowing).toBeGreaterThanOrEqual(0);
+      expect(widthOf(heard, "broadcast", [])).toBeGreaterThanOrEqual(0);
+      // The denied broadcast goes out before the grant's own.
+      const grantBroadcast = widthOf(heard, "broadcast", ["marketing"]);
+      expect(grantBroadcast).toBeGreaterThan(widthOf(heard, "broadcast", []));
+      expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+        [],
+      );
+      expect(other.client.getSnapshot().pendingGrant?.phase).toBe("broadcast");
+
+      held.release();
+      await flush();
+      expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+        "marketing",
+      ]);
+    });
+
+    it("keeps what both decisions permit while it narrows", async () => {
+      const storage = new Map<string, string>();
+      const options = { purposeIds: ["analytics", "ads", "marketing"] };
+      const deciding = tab("deciding", storage, "policy-1", options);
+      const other = tab("other", storage, "policy-1", options);
+      await deciding.client.initialize();
+      await other.client.initialize();
+      await deciding.client.savePreferences(["analytics", "ads"]);
+      expect(await other.client.adoptStoredDecision()).toBe("adopted");
+      await flush();
+      await deciding.client.savePreferences(["analytics", "marketing"]);
+      const held = gate();
+      other.holds.broadcast = held.held;
+      const mark = other.effects.length;
+
+      expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+        "adopted",
+      );
+      await flush();
+
+      const heard = other.effects.slice(mark);
+      expect(widthOf(heard, "reconcile", ["analytics"])).toBeGreaterThanOrEqual(
+        0,
+      );
+      for (const entry of heard.slice(
+        0,
+        widthOf(heard, "broadcast", ["analytics", "marketing"]),
+      )) {
+        expect(entry.permitted).not.toContain("ads");
+        expect(entry.permitted).not.toContain("marketing");
+      }
+    });
+
+    it("narrows when the settle adopts a stored state that revokes what the tab permits", async () => {
+      const storage = new Map<string, string>();
+      const options = { purposeIds: ["analytics", "marketing"] };
+      const deciding = tab("deciding", storage, "policy-1", options);
+      const other = tab("other", storage, "policy-1", options);
+      await deciding.client.initialize();
+      await other.client.initialize();
+      await deciding.client.savePreferences(["analytics"]);
+      expect(await other.client.adoptStoredDecision()).toBe("adopted");
+      await flush();
+      await deciding.client.savePreferences(["analytics", "marketing"]);
+      const held = gate();
+      other.holds.broadcast = held.held;
+      expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+        "adopted",
+      );
+      await deciding.client.savePreferences(["marketing"]);
+      const mark = other.effects.length;
+
+      held.release();
+      delete other.holds.broadcast;
+      await flush();
+
+      const heard = other.effects.slice(mark);
+      expect(widthOf(heard, "reconcile", [])).toBeGreaterThanOrEqual(0);
+      expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+        "marketing",
+      ]);
+    });
+  });
+
   describe("another tab's commit in progress", () => {
     const two = { purposeIds: ["analytics", "ads"] };
     const key = "opencookie.consent";
