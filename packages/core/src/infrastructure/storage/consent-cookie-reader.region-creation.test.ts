@@ -76,6 +76,9 @@ const INVALID = new TypeError("Invalid region profile.");
 
 const VALID = { optOutPurposeIds: ["analytics"], optOutRegions: ["US"] };
 
+/** Global Privacy Control wired to VALID's purpose, which a profile requires. */
+const GPC = { purposeIds: ["analytics"] };
+
 /** VALID's default: the one purpose it names, and no prompt. */
 const ANALYTICS_DEFAULT = {
   permittedPurposeIds: ["analytics"],
@@ -128,6 +131,7 @@ describe("creating a reader with a region profile", () => {
     "accepts a profile of %s, and reads its default",
     (_case, regionProfile, region, permittedPurposeIds) => {
       const reader = createConsentCookieReader({
+        globalPrivacyControl: { purposeIds: regionProfile.optOutPurposeIds },
         installedPolicy: INSTALLED,
         regionProfile,
       });
@@ -238,6 +242,27 @@ describe("creating a reader with a region profile", () => {
     expect(error).toEqual(INVALID);
   });
 
+  it("refuses a regionProfile without globalPrivacyControl for each of its purposes", () => {
+    const message =
+      "regionProfile requires globalPrivacyControl for each of its purposes.";
+
+    for (const globalPrivacyControl of [
+      undefined,
+      { purposeIds: ["advertising"] },
+    ]) {
+      const error = thrownBy(() =>
+        create({
+          ...(globalPrivacyControl === undefined ? {} : { globalPrivacyControl }),
+          installedPolicy: INSTALLED,
+          regionProfile: VALID,
+        }),
+      );
+
+      expect(error).toBeInstanceOf(TypeError);
+      expect(error).toEqual(new TypeError(message));
+    }
+  });
+
   it("refuses a profile the options hold only through an accessor or a prototype", () => {
     const getter = vi.fn(() => VALID);
     const accessor = Object.defineProperty(
@@ -272,6 +297,7 @@ describe("creating a reader with a region profile", () => {
   it("ignores a region given at creation: the visitor's region comes with each read", () => {
     const withRegion = { ...VALID, region: "US" };
     const reader = createConsentCookieReader({
+      globalPrivacyControl: GPC,
       installedPolicy: INSTALLED,
       regionProfile: withRegion,
     });
@@ -296,7 +322,11 @@ describe("creating a reader with a region profile", () => {
         get: getter,
       }),
     ]) {
-      const reader = create({ installedPolicy: INSTALLED, regionProfile });
+      const reader = create({
+        globalPrivacyControl: GPC,
+        installedPolicy: INSTALLED,
+        regionProfile,
+      });
 
       expect(reader.read(undefined, { now: NOW })).toEqual(FIRST_VISIT);
       expect(reader.read(undefined, { now: NOW, region: "US" })).toEqual(
@@ -310,6 +340,7 @@ describe("creating a reader with a region profile", () => {
     const optOutRegions = ["US"];
     const optOutPurposeIds = ["analytics"];
     const reader = createConsentCookieReader({
+      globalPrivacyControl: { purposeIds: ["analytics"] },
       installedPolicy: INSTALLED,
       regionProfile: { optOutPurposeIds, optOutRegions },
     });

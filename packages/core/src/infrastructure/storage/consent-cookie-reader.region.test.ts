@@ -129,7 +129,11 @@ const FIRST_VISIT = {
 } as const;
 
 const plain = createConsentCookieReader({ installedPolicy: INSTALLED });
+// A profile requires Global Privacy Control for its purposes. Wiring it is
+// not sending the signal: a read sends it only with secGpc.
+const GPC = { purposeIds: PROFILE.optOutPurposeIds };
 const listed = createConsentCookieReader({
+  globalPrivacyControl: GPC,
   installedPolicy: INSTALLED,
   regionProfile: PROFILE,
 });
@@ -166,6 +170,7 @@ describe("a request without a decision cookie, from a region the profile lists",
 
   it("permits only the purposes the profile names", () => {
     const reader = createConsentCookieReader({
+      globalPrivacyControl: { purposeIds: ["advertising"] },
       installedPolicy: INSTALLED,
       regionProfile: {
         optOutPurposeIds: ["advertising"],
@@ -189,6 +194,7 @@ describe("a request without a decision cookie, from a region the profile lists",
 
   it("finds the decision only under the reader's own cookie name", () => {
     const custom = createConsentCookieReader({
+      globalPrivacyControl: GPC,
       installedPolicy: INSTALLED,
       key: "site_consent",
       regionProfile: PROFILE,
@@ -237,6 +243,7 @@ describe("matching the visitor's region", () => {
     ['"GB-ENG" in the listed "GB-ENG"', ["GB-ENG"], "GB-ENG"],
   ] as const)("applies the default to %s", (_case, optOutRegions, region) => {
     const reader = createConsentCookieReader({
+      globalPrivacyControl: GPC,
       installedPolicy: INSTALLED,
       regionProfile: { ...PROFILE, optOutRegions },
     });
@@ -268,6 +275,7 @@ describe("matching the visitor's region", () => {
     "reads %s as today's first visit",
     (_case, optOutRegions, region) => {
       const reader = createConsentCookieReader({
+        globalPrivacyControl: GPC,
         installedPolicy: INSTALLED,
         regionProfile: { ...PROFILE, optOutRegions },
       });
@@ -344,7 +352,7 @@ describe("matching the visitor's region", () => {
 // the reader cannot trust read exactly as they do without a profile, from a
 // listed region or not, with Global Privacy Control or without.
 describe("a decision cookie from a region the profile lists", () => {
-  const gpc = { purposeIds: ["advertising"] };
+  const gpc = GPC;
   const today = createConsentCookieReader({
     globalPrivacyControl: gpc,
     installedPolicy: INSTALLED,
@@ -517,64 +525,56 @@ describe("a decision cookie from a region the profile lists", () => {
 });
 
 // As in the browser, Global Privacy Control removes the purposes the site
-// named for it, and every purpose that depends on one of them, directly or
-// through another. The signal never adds a purpose.
+// named for it, and every purpose that depends on one of them. A profile
+// requires the signal wired for each of its purposes, so a visitor who sends
+// it gets none of the profile's purposes. The signal never adds a purpose.
 describe("Global Privacy Control under the default", () => {
-  const withGpc = (purposeIds: readonly string[]) =>
+  const NOTHING = {
+    permittedPurposeIds: [],
+    prompt: false,
+    status: "first-visit",
+  } as const;
+  const withGpc = (
+    purposeIds: readonly string[],
+    optOutPurposeIds: readonly string[] = PROFILE.optOutPurposeIds,
+  ) =>
     createConsentCookieReader({
       globalPrivacyControl: { purposeIds },
       installedPolicy: INSTALLED,
-      regionProfile: PROFILE,
+      regionProfile: { ...PROFILE, optOutPurposeIds },
     });
   const signalled = (reader: ConsentCookieReader, secGpc = "1") =>
     reader.read(undefined, { now: NOW, region: "US-CA", secGpc });
 
-  it("removes a restricted purpose and every purpose that depends on it, directly or through another", () => {
-    expect(signalled(withGpc(["analytics"]))).toEqual({
-      permittedPurposeIds: ["advertising"],
-      prompt: false,
-      status: "first-visit",
-    });
-  });
-
-  it("keeps the purposes a restricted one depends on", () => {
-    expect(signalled(withGpc(["sharing"]))).toEqual({
-      permittedPurposeIds: ["advertising", "analytics"],
-      prompt: false,
-      status: "first-visit",
-    });
-  });
-
-  it("removes a purpose nothing depends on, alone", () => {
-    expect(signalled(withGpc(["advertising"]))).toEqual({
-      permittedPurposeIds: ["analytics", "resale", "sharing"],
-      prompt: false,
-      status: "first-visit",
-    });
-  });
-
   it("permits nothing, still without a prompt, when it restricts every purpose of the profile", () => {
-    const result = signalled(withGpc(["advertising", "analytics"]));
+    const result = signalled(withGpc(PROFILE.optOutPurposeIds));
 
-    expect(result).toEqual({
-      permittedPurposeIds: [],
-      prompt: false,
-      status: "first-visit",
-    });
+    expect(result).toEqual(NOTHING);
     expect(Object.isFrozen(result)).toBe(true);
     expect(Object.isFrozen(result.permittedPurposeIds)).toBe(true);
   });
 
-  it("never adds a purpose: restricting one outside the profile changes nothing", () => {
-    expect(signalled(withGpc(["functional"]))).toEqual(DEFAULT);
+  it("removes a restricted purpose alone, when the profile names only it", () => {
+    expect(signalled(withGpc(["advertising"], ["advertising"]))).toEqual(
+      NOTHING,
+    );
+  });
+
+  it("never adds a purpose: restricting one outside the profile changes nothing else", () => {
+    const outside = withGpc(["advertising", "functional"], ["advertising"]);
+
+    expect(signalled(outside)).toEqual(NOTHING);
+    expect(
+      outside.read(undefined, { now: NOW, region: "US-CA" }).permittedPurposeIds,
+    ).toEqual(["advertising"]);
   });
 
   it.each(["1", "1, 1", "0, 1", "1,1", "1 , 0"])(
     "carries the signal when any copy is exactly 1: %j",
     (secGpc) => {
-      const result = signalled(withGpc(["sharing"]), secGpc);
+      const result = signalled(withGpc(PROFILE.optOutPurposeIds), secGpc);
 
-      expect(result.permittedPurposeIds).toEqual(["advertising", "analytics"]);
+      expect(result.permittedPurposeIds).toEqual([]);
       expect(Object.isFrozen(result)).toBe(true);
       expect(Object.isFrozen(result.permittedPurposeIds)).toBe(true);
     },
@@ -584,7 +584,7 @@ describe("Global Privacy Control under the default", () => {
     "restricts nothing without the signal: %j",
     (secGpc) => {
       expect(
-        withGpc(["analytics"]).read(undefined, {
+        withGpc(PROFILE.optOutPurposeIds).read(undefined, {
           now: NOW,
           region: "US-CA",
           secGpc,
@@ -593,13 +593,9 @@ describe("Global Privacy Control under the default", () => {
     },
   );
 
-  it("is ignored by a reader the site gave no purposes for it", () => {
-    expect(signalled(listed)).toEqual(DEFAULT);
-  });
-
   it("restricts nothing outside a listed region, where nothing is permitted", () => {
     expect(
-      withGpc(["analytics"]).read(undefined, {
+      withGpc(PROFILE.optOutPurposeIds).read(undefined, {
         now: NOW,
         region: "DE",
         secGpc: "1",

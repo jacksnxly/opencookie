@@ -128,7 +128,13 @@ async function openTab(
   const started =
     regionProfile === undefined
       ? bootstrapOpenCookie(options)
-      : bootstrapOpenCookie({ ...options, regionProfile });
+      : bootstrapOpenCookie({
+          ...options,
+          // The profile requires Global Privacy Control for its purposes.
+          // Wiring it is not sending the signal.
+          globalPrivacyControl: { purposeIds: regionProfile.optOutPurposeIds },
+          regionProfile,
+        });
   cleanups.push(() => {
     started.destroy();
     window.close();

@@ -11,6 +11,10 @@ import {
   type RegionProfileOptions,
   type StorageLike,
 } from "@opencookie-dev/core";
+import {
+  resolveGpcRestrictions,
+  resolveGpcSignal,
+} from "@opencookie-dev/core/domain";
 import { Window } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -161,13 +165,44 @@ function configured(
   };
 }
 
+/**
+ * The options with Global Privacy Control wired to the profile's purposes,
+ * which a profile requires. Wiring it is not sending the signal. A site that
+ * brings its own privacyRestrictions or globalPrivacyControl keeps them.
+ */
+function withGpc(
+  options: BootstrapOpenCookieOptions,
+  regionProfile: RegionProfileOptions | undefined,
+): BootstrapOpenCookieOptions {
+  if (
+    regionProfile === undefined ||
+    options.globalPrivacyControl !== undefined ||
+    options.privacyRestrictions !== undefined
+  ) {
+    return options;
+  }
+  return {
+    ...options,
+    globalPrivacyControl: { purposeIds: regionProfile.optOutPurposeIds },
+  };
+}
+
+/** Restrictions a site resolved itself, for a page whose browser sends no signal. */
+function siteResolvedRestrictions(purposeIds: readonly string[]) {
+  const navigationId = "https://shop.example.test/";
+  return resolveGpcRestrictions({
+    resolution: resolveGpcSignal({ navigationId, observations: [] }),
+    whenEnabled: { purposeIds },
+  });
+}
+
 /** bootstrapOpenCookie on the page, with the profile when one is given. */
 function bootstrap(
   page: Page,
   options: BootstrapOpenCookieOptions = {},
   regionProfile?: RegionProfileOptions,
 ): BootstrappedOpenCookie {
-  const base = configured(page, options);
+  const base = configured(page, withGpc(options, regionProfile));
   const started =
     regionProfile === undefined
       ? bootstrapOpenCookie(base)
@@ -188,7 +223,7 @@ async function start(
   if (entry === "bootstrapOpenCookie") {
     return bootstrap(page, options, regionProfile);
   }
-  const base = configured(page, options);
+  const base = configured(page, withGpc(options, regionProfile));
   const started = await (regionProfile === undefined
     ? bootstrapOpenCookieFromHead(base)
     : bootstrapOpenCookieFromHead({ ...base, regionProfile }));
@@ -384,7 +419,17 @@ describe("bootstrapOpenCookie and bootstrapOpenCookieFromHead with a region prof
 
         let thrown: unknown;
         try {
-          await start(entry, page, { storage: memory.storage }, regionProfile);
+          await start(
+            entry,
+            page,
+            {
+              // A profile naming an unknown purpose cannot be wired to GPC,
+              // so the site resolves the signal itself.
+              privacyRestrictions: siteResolvedRestrictions(["analytics"]),
+              storage: memory.storage,
+            },
+            regionProfile,
+          );
         } catch (error) {
           thrown = error;
         }
@@ -595,5 +640,71 @@ describe("bootstrapOpenCookie and bootstrapOpenCookieFromHead with a region prof
         expect([...listedStorage.entries]).toEqual([...controlStorage.entries]);
       },
     );
+  });
+});
+
+describe("a regionProfile needs Global Privacy Control for its purposes", () => {
+  const MESSAGE =
+    "regionProfile requires globalPrivacyControl for each of its purposes, or privacyRestrictions.";
+
+  /** What the entry throws or rejects with for the options, and what mounted. */
+  async function refusal(
+    entry: Entry,
+    options: Partial<BootstrapOpenCookieOptions>,
+  ) {
+    const page = openPage();
+    const base = {
+      ...configured(page, {}),
+      ...options,
+      regionProfile: PROFILE,
+    };
+    let thrown: unknown;
+    try {
+      const started =
+        entry === "bootstrapOpenCookie"
+          ? bootstrapOpenCookie(base)
+          : await bootstrapOpenCookieFromHead(base);
+      cleanups.push(() => {
+        started.destroy();
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    await settle();
+    return {
+      root: page.document.querySelector("[data-oc-root]") !== null,
+      thrown,
+    };
+  }
+
+  describe.each(ENTRIES)("%s", (entry) => {
+    it("refuses a regionProfile without GPC for its purposes", async () => {
+      const result = await refusal(entry, {});
+
+      expect(result.thrown).toBeInstanceOf(TypeError);
+      expect(result.thrown).toEqual(new TypeError(MESSAGE));
+      expect(result.root).toBe(false);
+    });
+
+    it("refuses globalPrivacyControl.purposeIds that miss a purpose of the profile", async () => {
+      const result = await refusal(entry, {
+        globalPrivacyControl: { purposeIds: ["advertising"] },
+      });
+
+      expect(result.thrown).toBeInstanceOf(TypeError);
+      expect(result.thrown).toEqual(new TypeError(MESSAGE));
+      expect(result.root).toBe(false);
+    });
+
+    it("accepts a regionProfile with privacyRestrictions", async () => {
+      const page = openPage();
+      const privacyRestrictions = siteResolvedRestrictions(["analytics"]);
+
+      const started = await start(entry, page, { privacyRestrictions }, PROFILE);
+      const result = await shown(page, started);
+
+      expect(result.active).toEqual(["analytics-script"]);
+      expect(result.access["analytics-script"]).toBe("allowed:opt-out-region");
+    });
   });
 });

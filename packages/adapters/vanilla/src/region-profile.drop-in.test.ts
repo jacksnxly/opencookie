@@ -25,6 +25,7 @@ const ANALYTICS_SCRIPT = [
 ].join("");
 
 const LISTED = {
+  "data-oc-gpc-purpose-id": "analytics",
   "data-oc-opt-out-regions": "US",
   "data-oc-region": "US-CA",
 } as const;
@@ -198,6 +199,7 @@ describe("the drop-in with data-oc-region and data-oc-opt-out-regions", () => {
     const page = openPage();
 
     const result = await shown(page, {
+      "data-oc-gpc-purpose-id": "analytics",
       "data-oc-opt-out-regions": "  CA\n US\t",
       "data-oc-region": "US-NY",
     });
@@ -222,6 +224,30 @@ describe("the drop-in with data-oc-region and data-oc-opt-out-regions", () => {
     },
   );
 
+  it("refuses an opt-out region list without data-oc-gpc-purpose-id", async () => {
+    const withoutGpc = {
+      "data-oc-opt-out-regions": "US",
+      "data-oc-region": "US-CA",
+    } as const;
+    const refused = await failure(withoutGpc);
+
+    expect(refused).toEqual(REFUSED);
+    const page = openPage();
+    let thrown: unknown;
+    try {
+      const started = await startDropIn(page, withoutGpc, memoryStorage());
+      cleanups.push(() => {
+        started.destroy();
+      });
+      await started.ready;
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toEqual(
+      new TypeError("data-oc-opt-out-regions requires data-oc-gpc-purpose-id."),
+    );
+  });
+
   it.each([
     ["no region attributes", {}],
     [
@@ -231,7 +257,10 @@ describe("the drop-in with data-oc-region and data-oc-opt-out-regions", () => {
     ],
     [
       'data-oc-opt-out-regions="US" without data-oc-region',
-      { "data-oc-opt-out-regions": "US" },
+      {
+        "data-oc-gpc-purpose-id": "analytics",
+        "data-oc-opt-out-regions": "US",
+      },
     ],
     ["an empty data-oc-region", { ...LISTED, "data-oc-region": "" }],
     [
@@ -293,6 +322,7 @@ describe("the drop-in with data-oc-region and data-oc-opt-out-regions", () => {
 
     const result = await shown(page, {
       ...LISTED,
+      "data-oc-gpc-purpose-id": "measurement",
       "data-oc-purpose-id": "measurement",
     });
 

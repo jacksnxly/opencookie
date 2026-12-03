@@ -104,6 +104,7 @@ async function openPage(
     document,
     idGenerator: (kind) => `${kind}-${String((sequence += 1))}`,
     now: () => NOW,
+    globalPrivacyControl: { purposeIds: regionProfile.optOutPurposeIds },
     policyDefinition: POLICY,
     regionProfile,
     storage,

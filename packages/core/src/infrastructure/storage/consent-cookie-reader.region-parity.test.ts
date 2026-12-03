@@ -152,15 +152,16 @@ interface Signal {
 }
 
 const SIGNALS: readonly Signal[] = [
-  { on: false },
-  // Without the option the signal restricts nothing, on either side.
-  { on: true },
+  // A profile requires the signal wired for each of its purposes, so only
+  // the signals that cover the profile are compared.
   ...[
     ["analytics"],
     ["sharing"],
     ["advertising"],
     ["functional"],
     ["advertising", "analytics"],
+    ["sharing", "analytics"],
+    ["sharing", "analytics", "resale", "advertising"],
   ].flatMap((purposeIds) => [
     { on: false, purposeIds },
     { on: true, purposeIds },
@@ -250,11 +251,14 @@ describe("the server reader and the browser runtime under one region profile", (
       for (const optOutPurposeIds of PROFILE_PURPOSES) {
         const lists = { optOutPurposeIds, optOutRegions };
         for (const signal of SIGNALS) {
+          if (!optOutPurposeIds.every((id) => signal.purposeIds?.includes(id))) {
+            continue;
+          }
           const browser = await inTheBrowser(lists, region, signal);
           const label = JSON.stringify({ optOutPurposeIds, signal });
 
           expect(onTheServer(lists, region, signal), label).toEqual(browser);
-          if (!signal.on || signal.purposeIds === undefined) {
+          if (!signal.on) {
             // Without a restriction the browser permits the whole profile
             // in a listed region and nothing elsewhere, so the comparison
             // above is never between two empty reads alone.
