@@ -128,14 +128,17 @@ describe("Consent Mode at expiry when a declared cookie cannot be deleted", () =
     reported.length = 0;
 
     elapsed = 61_000;
+    // The page's own refresh, as a returning visitor triggers it, reports to
+    // onError. Only the cleanup's failure says a declared cookie stayed.
+    window.dispatchEvent(new window.Event("pageshow"));
+    await vi.waitFor(() => {
+      expect(reported).toContainEqual(
+        expect.objectContaining({
+          message: expect.stringContaining("could not enforce") as string,
+        }),
+      );
+    });
     await expect(started.client.refresh()).rejects.toThrow("could not enforce");
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(reported).toContainEqual(
-      expect.objectContaining({
-        message: expect.stringContaining("could not enforce") as string,
-      }),
-    );
     started.destroy();
     consoleError.mockRestore();
     window.close();
