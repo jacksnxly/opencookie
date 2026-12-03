@@ -4,6 +4,7 @@ description: Let the purposes a site names run until the visitor objects, only i
 ---
 
 import { Aside } from '@astrojs/starlight/components';
+import RunnableSample from '../../../components/RunnableSample.astro';
 
 OpenCookie is opt-in everywhere unless a site says otherwise. A region profile is how a site says otherwise: it lists the regions it treats as opt-out and the purposes that run there until the visitor objects or sends Global Privacy Control. Every other region, and every visitor whose region is not known, stays opt-in: nothing optional runs before consent.
 
@@ -17,18 +18,7 @@ The site's server decides the visitor's region, for example from its own edge or
 
 Pass `regionProfile` to `createOpenCookie`, or to `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead`, which hand it on as it is.
 
-```ts
-import type { RegionProfileOptions } from "@opencookie-dev/core";
-
-const regionProfile: RegionProfileOptions = {
-  // The visitor's region as the site's server decided it.
-  region: "US-CA",
-  // Regions the site names as opt-out.
-  optOutRegions: ["US"],
-  // Purposes that run in those regions until the visitor objects.
-  optOutPurposeIds: ["analytics"],
-};
-```
+<RunnableSample id="region-profiles" title="create-regional-client.ts" />
 
 - `region` is an ISO 3166-1 alpha-2 code such as `US`, or an ISO 3166-2 subdivision such as `US-CA`. It is compared after ASCII upper-casing. A visitor in `US-CA` matches a list entry of `US` or `US-CA`; a visitor in `US` does not match `US-CA`.
 - `optOutRegions` takes codes in the same form. `optOutPurposeIds` takes purpose ids of the policy.
@@ -41,12 +31,7 @@ The one-line drop-in has one purpose, `data-oc-purpose-id` (`analytics` unless y
 - `data-oc-opt-out-regions` lists the regions, separated by whitespace, for example `data-oc-opt-out-regions="US CA-ON"`. Without it, there is no profile. A malformed list stops the drop-in as its other malformed attributes do: it throws a `TypeError`, shows no banner and runs nothing optional.
 - `data-oc-region` is the visitor's region, written by the site's server into the page. Without it, or when it is empty, the region is unknown and the page is opt-in.
 
-Add both to the drop-in's script tag as [Plain HTML](/getting-started/plain-html/) shows it, with its pinned `integrity`, for a visitor in California on a site that lists the United States:
-
-```html
-data-oc-opt-out-regions="US"
-data-oc-region="US-CA"
-```
+For a visitor in California on a site that lists the United States, add `data-oc-opt-out-regions="US"` and `data-oc-region="US-CA"` to the drop-in's script tag as [Plain HTML](/getting-started/plain-html/) shows it, with its pinned `integrity`.
 
 ## When the default applies
 
