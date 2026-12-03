@@ -12,7 +12,11 @@ import type { AccessPolicyPurpose } from "./resolve-effective-access.js";
  * @public
  */
 export interface RegionProfileOptions {
-  /** The visitor's region as the site's server decided it, for example "US" or "US-CA". */
+  /**
+   * The visitor's region as the site's server decided it, for example "US" or
+   * "US-CA". A page or response that carries it must stay out of shared
+   * caches, or vary by region.
+   */
   readonly region?: string;
   /** Regions the site names as opt-out. A country code also covers its subdivisions. */
   readonly optOutRegions: readonly string[];
