@@ -416,4 +416,26 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     again.destroy();
     window.close();
   });
+
+  it("deletes what a refusal confirmed after an early destroy and a remount does not allow when that mount is destroyed", async () => {
+    const { document, window } = page();
+
+    const fixture = createBinding();
+    const { again } = await earlyDestroyThenRemount(fixture, document);
+    await again.ready;
+    await settleDom();
+    await fixture.client.rejectAll();
+    await settleDom();
+    expect(fixture.client.getSnapshot().lastPersistenceStatus).toBe(
+      "confirmed",
+    );
+
+    window.localStorage.setItem("an_3", "x");
+    again.destroy();
+    await aTurnLater();
+
+    expect(window.localStorage.getItem("an_3")).toBeNull();
+    expect(window.localStorage.getItem(KEY)).not.toBeNull();
+    window.close();
+  });
 });
