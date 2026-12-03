@@ -777,6 +777,8 @@ export function createOpenCookieKernel(
     });
     return at;
   };
+  const nextTransition = () =>
+    identifier(options.idGenerator("transition"), "transition");
   const listeners = new Set<() => void>();
   const attempts = new Set<Attempt>();
   let currentRecord = options.initialRecord;
@@ -2679,10 +2681,7 @@ export function createOpenCookieKernel(
               ({ decision }) => decision === "granted",
             );
           if (hasGrant) {
-            const transitionId = identifier(
-              options.idGenerator("transition"),
-              "transition",
-            );
+            const transitionId = nextTransition();
             const staged = frozenState({
               pendingGrant: { kind: "restore", transitionId },
               record: result.record,
@@ -2745,10 +2744,7 @@ export function createOpenCookieKernel(
                 events: EMPTY,
                 persistenceStatus: "confirmed" as const,
                 runtime,
-                transitionId: identifier(
-                  options.idGenerator("transition"),
-                  "transition",
-                ),
+                transitionId: nextTransition(),
               })
             : undefined;
           snapshot = makeSnapshot(
@@ -3045,10 +3041,7 @@ export function createOpenCookieKernel(
         }
         if (terminal && intent.s && !intent.t) {
           try {
-            intent.t = identifier(
-              options.idGenerator("transition"),
-              "transition",
-            );
+            intent.t = nextTransition();
           } catch (error) {
             materializeTerminalReservation(intent);
             throw error;
@@ -3134,16 +3127,11 @@ export function createOpenCookieKernel(
             identifier(options.idGenerator("record"), "record");
           const active = reentrant ?? intent.p ?? preactivation();
           const restore = active?.k === "restore" ? active : undefined;
-          let transitionId =
-            intent.t ??
-            restore?.t ??
-            identifier(options.idGenerator("transition"), "transition");
+          let transitionId = intent.t ?? restore?.t ?? nextTransition();
           const command = decision(at, method, recordId, granted);
           let prepared = prepare(base, command, at, transitionId);
           if (restore && prepared.k !== "bad" && prepared.k !== "same") {
-            transitionId =
-              intent.t ??
-              identifier(options.idGenerator("transition"), "transition");
+            transitionId = intent.t ?? nextTransition();
             prepared = prepare(base, command, at, transitionId);
           }
           if (prepared.k === "bad") {
@@ -3278,9 +3266,7 @@ export function createOpenCookieKernel(
         }
         if (!ownsCommand(intent)) return completed(superseded());
         const at = now();
-        const transitionId =
-          intent.t ??
-          identifier(options.idGenerator("transition"), "transition");
+        const transitionId = intent.t ?? nextTransition();
         const source = active
           ? (currentRecord ?? toConsentRecord(pendingCandidate ?? active.c))
           : durable;
@@ -3546,10 +3532,7 @@ export function createOpenCookieKernel(
         persistenceStatus: previous.lastPersistenceStatus ?? "confirmed",
         record: activeRecord,
         runtime,
-        transitionId: identifier(
-          options.idGenerator("transition"),
-          "transition",
-        ),
+        transitionId: nextTransition(),
       });
       const expiryOwner = claimSignal(expiryEffect);
       expiryOwner.d = true;
@@ -3615,10 +3598,7 @@ export function createOpenCookieKernel(
       frozenState({
         pendingGrant: {
           kind: "restore",
-          transitionId: identifier(
-            options.idGenerator("transition"),
-            "transition",
-          ),
+          transitionId: nextTransition(),
         },
         record: state.record as PersistedDecisionRecord,
       }),
@@ -3632,7 +3612,7 @@ export function createOpenCookieKernel(
     // are. What both decisions permit is that fallback, and what only the
     // tab's own permitted is revoked now, whatever the grant's broadcast does.
     const waiting = attempt.b;
-    attempt.b = Object.freeze({ ...attempt.b, runtime: baseline });
+    attempt.b = { ...attempt.b, runtime: baseline };
     reproject(attempt);
     const kept = attempt.b;
     if (
@@ -3666,7 +3646,7 @@ export function createOpenCookieKernel(
       runtime,
       transitionId: currentRecord
         ? `${currentRecord.recordId}:${String(currentRecord.revision)}`
-        : identifier(options.idGenerator("transition"), "transition"),
+        : nextTransition(),
       ...(currentRecord === undefined ? {} : { record: currentRecord }),
     });
     const owner = direct ? undefined : claimSignal(transition);
@@ -3725,7 +3705,7 @@ export function createOpenCookieKernel(
       currentRecord = state?.record ? toConsentRecord(state.record) : undefined;
       highWater = Math.max(highWater, stateTime(state));
       const runtime = runtimeFor(currentRecord, now());
-      if (state?.record && runtime.permittedPurposeIds.length > 0) {
+      if (state && runtime.permittedPurposeIds.length > 0) {
         pendAdopted(state, attempt.b.runtime);
       } else {
         showAdopted(runtime);
@@ -3781,8 +3761,7 @@ export function createOpenCookieKernel(
         return;
       }
       if (same(state, currentState)) return "unchanged" as const;
-      const baseline = snapshot.runtime;
-      const prior = baseline.permittedPurposeIds;
+      const prior = snapshot.runtime.permittedPurposeIds;
       adoptPersistedBase(base);
       // A grant that permits something new waits for its broadcast as a
       // restored one does: it is installed pending, so nothing it permits
@@ -3794,7 +3773,7 @@ export function createOpenCookieKernel(
           (purposeId) => !prior.includes(purposeId),
         )
       ) {
-        pendAdopted(state, baseline);
+        pendAdopted(state, snapshot.runtime);
       } else {
         showAdopted(runtime, "confirmed");
       }
