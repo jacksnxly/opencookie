@@ -1,0 +1,186 @@
+import {
+  CONSENT_RECORD_SCHEMA_VERSION,
+  createLocalStorageDecisionStore,
+  createOpenCookie,
+  createPolicySnapshot,
+  definePolicy,
+  defineResourcePolicy,
+  type OpenCookie,
+} from "@opencookie-dev/core";
+import { Window } from "happy-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { createOpenCookieBrowserBinding } from "./index.js";
+
+// Another tab widens its grant while this tab holds a grant for analytics.
+// This tab adopts the widening as a pending grant: what it already permitted
+// stays (no reload, no deleted storage, no second start) until the new
+// broadcast settles, then the added purpose starts once.
+
+const KEY = "opencookie.widening.test";
+const NOW = 1_700_000_000_000;
+
+const settle = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, 50));
+
+function declare(document: Document, purpose: string, prefix: string) {
+  const script = document.createElement("script");
+  script.type = "text/plain";
+  script.dataset["ocCategory"] = purpose;
+  script.dataset["ocResource"] = `${purpose}-script`;
+  script.dataset["ocStores"] = `local:${prefix}_*`;
+  script.textContent = `globalThis.__widening_${purpose} = true`;
+  document.body.append(script);
+}
+
+function openTab(name: string, shared: Map<string, string>) {
+  const window = new Window({ url: "https://shop.example.test/" });
+  Object.defineProperty(window, "BroadcastChannel", {
+    configurable: true,
+    value: globalThis.BroadcastChannel,
+  });
+  const reload = vi.fn();
+  vi.spyOn(window.location, "reload").mockImplementation(reload);
+  const document = window.document as unknown as Document;
+  // The decision key is one store every tab shares; other keys stay per tab.
+  const own = window.localStorage;
+  const getItem = own.getItem.bind(own);
+  const setItem = own.setItem.bind(own);
+  const removeItem = own.removeItem.bind(own);
+  vi.spyOn(own, "getItem").mockImplementation((key) =>
+    key === KEY ? (shared.get(key) ?? null) : getItem(key),
+  );
+  vi.spyOn(own, "setItem").mockImplementation((key, value) => {
+    if (key === KEY) shared.set(key, value);
+    else setItem(key, value);
+  });
+  vi.spyOn(own, "removeItem").mockImplementation((key) => {
+    if (key === KEY) shared.delete(key);
+    else removeItem(key);
+  });
+  declare(document, "analytics", "an");
+  declare(document, "marketing", "mk");
+  const holds: { broadcast?: Promise<void> } = {};
+  const policy = definePolicy({
+    dataCategories: [{ id: "usage-event" }],
+    operations: [{ id: "aggregate-measurement" }],
+    providers: [{ id: "site-operator" }],
+    purposes: ["analytics", "marketing"].map((id) => ({
+      dataCategoryIds: ["usage-event"],
+      disclosure: "Understand aggregate site usage.",
+      id,
+      label: id,
+      operationIds: ["aggregate-measurement"],
+      providerIds: ["site-operator"],
+      recipientIds: ["site-operator"],
+      retentionIds: ["session"],
+    })),
+    recipients: [{ id: "site-operator" }],
+    retentions: [{ id: "session" }],
+  });
+  if (!policy.ok) throw new Error("Test policy must be valid.");
+  const resourcePolicy = defineResourcePolicy({
+    policy: policy.policy,
+    resources: ["analytics", "marketing"].map((id) => ({
+      access: "optional" as const,
+      id: `${id}-script`,
+      purposeIds: [id],
+      serviceId: "measurement-service",
+    })),
+    services: [{ id: "measurement-service" }],
+  });
+  if (!resourcePolicy.ok) throw new Error("Test resource policy invalid.");
+  let client: OpenCookie | undefined;
+  const binding = createOpenCookieBrowserBinding({
+    createClient: (ports) => {
+      client = createOpenCookie({
+        broadcast: () => holds.broadcast ?? Promise.resolve(),
+        consentDurationMs: 86_400_000,
+        idGenerator: (kind) => `${kind}-${name}-${ports.idGenerator(kind)}`,
+        now: ports.now,
+        policySnapshot: createPolicySnapshot({
+          catalogueRevision: "catalogue-1",
+          policy: policy.policy,
+          policyVersion: "policy-1",
+        }),
+        reconcile: ports.reconcile,
+        resourcePolicy: resourcePolicy.resourcePolicy,
+        store: createLocalStorageDecisionStore({
+          key: KEY,
+          schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+          storage: ports.storage,
+        }),
+      });
+      return client;
+    },
+    now: () => NOW,
+  });
+  if (client === undefined) throw new Error("Client factory was not invoked.");
+  const active = () =>
+    document.querySelectorAll("script[data-oc-active-resource]").length;
+  return { active, binding, client, document, holds, reload, window };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("adopting another tab's widening", () => {
+  it("a mounted page that adopts another tab's widening keeps what it already permitted", async () => {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    const pageMount = page.binding.mount({ document: page.document });
+    await pageMount.ready;
+    const other = openTab("other", shared);
+    const otherMount = other.binding.mount({ document: other.document });
+    await otherMount.ready;
+
+    await other.client.savePreferences(["analytics"]);
+    await vi.waitFor(
+      () => {
+        expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+          "analytics",
+        ]);
+      },
+      { interval: 50, timeout: 2_000 },
+    );
+    await settle();
+    page.window.localStorage.setItem("an_1", "vendor-id");
+    expect(page.active()).toBe(1);
+
+    const held: { release: () => void } = { release: () => undefined };
+    page.holds.broadcast = new Promise<void>((resolve) => {
+      held.release = resolve;
+    });
+    await other.client.savePreferences(["analytics", "marketing"]);
+    await vi.waitFor(
+      () => {
+        expect(page.client.getSnapshot().pendingGrant?.phase).toBe("broadcast");
+      },
+      { interval: 50, timeout: 2_000 },
+    );
+    await settle();
+
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
+    expect(page.active()).toBe(1);
+
+    held.release();
+    await vi.waitFor(
+      () => {
+        expect(page.active()).toBe(2);
+      },
+      { interval: 50, timeout: 2_000 },
+    );
+    await settle();
+
+    expect(page.active()).toBe(2);
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
+
+    pageMount.destroy();
+    otherMount.destroy();
+    page.window.close();
+    other.window.close();
+  });
+});

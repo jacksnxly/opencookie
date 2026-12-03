@@ -14,43 +14,77 @@ import {
 // ports in the order a decision needs (Consent Mode before resources start; a
 // narrowing blocks first). A record this tab cannot verify is not adopted.
 
+// A port a test can hold, fail or release; no hold means it settles at once.
+interface Holds {
+  broadcast?: Promise<void>;
+  failBroadcast?: boolean;
+  reconcile?: Promise<void>;
+}
+
+function gate() {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { held, release };
+}
+
+const flush = async () => {
+  for (let turn = 0; turn < 4; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+};
+
+// Resolves with "hung" when the promise has not settled after a few turns.
+const withinTurns = async <Value>(promise: Promise<Value>) => {
+  const outcome = await Promise.race([
+    promise,
+    new Promise<"hung">((resolve) => {
+      setTimeout(() => {
+        resolve("hung");
+      }, 100);
+    }),
+  ]);
+  return outcome;
+};
+
 function tab(
   name: string,
   storage: Map<string, string>,
   policyVersion = "policy-1",
+  extra: { readonly purposeIds?: readonly string[] } = {},
 ) {
   const calls: string[] = [];
+  const holds: Holds = {};
   let writes = 0;
+  let clock = 1_700_000_000_000;
+  const purposeIds = extra.purposeIds ?? ["analytics"];
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
     operations: [{ id: "aggregate-measurement" }],
     providers: [{ id: "site-operator" }],
-    purposes: [
-      {
-        dataCategoryIds: ["usage-event"],
-        disclosure: "Understand aggregate site usage.",
-        id: "analytics",
-        label: "Analytics",
-        operationIds: ["aggregate-measurement"],
-        providerIds: ["site-operator"],
-        recipientIds: ["site-operator"],
-        retentionIds: ["session"],
-      },
-    ],
+    purposes: purposeIds.map((id) => ({
+      dataCategoryIds: ["usage-event"],
+      disclosure: "Understand aggregate site usage.",
+      id,
+      label: id,
+      operationIds: ["aggregate-measurement"],
+      providerIds: ["site-operator"],
+      recipientIds: ["site-operator"],
+      retentionIds: ["session"],
+    })),
     recipients: [{ id: "site-operator" }],
     retentions: [{ id: "session" }],
   });
   if (!policy.ok) throw new Error("Test policy must be valid.");
   const resourcePolicy = defineResourcePolicy({
     policy: policy.policy,
-    resources: [
-      {
-        access: "optional",
-        id: "analytics-script",
-        purposeIds: ["analytics"],
-        serviceId: "measurement-service",
-      },
-    ],
+    resources: purposeIds.map((id) => ({
+      access: "optional" as const,
+      id: `${id}-script`,
+      purposeIds: [id],
+      serviceId: "measurement-service",
+    })),
     services: [{ id: "measurement-service" }],
   });
   if (!resourcePolicy.ok) {
@@ -60,11 +94,12 @@ function tab(
   const client = createOpenCookie({
     broadcast: () => {
       calls.push("broadcast");
-      return Promise.resolve();
+      if (holds.failBroadcast) return Promise.reject(new Error("broadcast"));
+      return holds.broadcast ?? Promise.resolve();
     },
     consentDurationMs: 86_400_000,
     idGenerator: (kind) => `${kind}-${name}-${String((sequence += 1))}`,
-    now: () => 1_700_000_000_000,
+    now: () => clock,
     policySnapshot: createPolicySnapshot({
       catalogueRevision: "catalogue-1",
       policy: policy.policy,
@@ -76,7 +111,7 @@ function tab(
     },
     reconcile: () => {
       calls.push("reconcile");
-      return Promise.resolve();
+      return holds.reconcile ?? Promise.resolve();
     },
     resourcePolicy: resourcePolicy.resourcePolicy,
     store: createLocalStorageDecisionStore({
@@ -95,7 +130,16 @@ function tab(
       },
     }),
   });
-  return { calls, client, writes: () => writes };
+  return {
+    calls,
+    client,
+    holds,
+    setClock: (at: number) => {
+      clock = at;
+    },
+    storage,
+    writes: () => writes,
+  };
 }
 
 describe("adopting a decision another tab stored", () => {
@@ -112,6 +156,7 @@ describe("adopting a decision another tab stored", () => {
     const result = await other.client.adoptStoredDecision();
 
     expect(result).toBe("adopted");
+    await flush();
     const adopted = other.client.getSnapshot();
     expect(adopted.record?.method).toBe("accept-all");
     expect(adopted.record?.recordId).toBe(
@@ -169,5 +214,192 @@ describe("adopting a decision another tab stored", () => {
     expect(result).toBe("unavailable");
     expect(older.client.getSnapshot().record).toBeUndefined();
     expect(older.calls).toEqual([]);
+  });
+
+  it("adopts a grant without waiting for its ports", async () => {
+    const storage = new Map<string, string>();
+    const deciding = tab("deciding", storage);
+    const other = tab("other", storage);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    other.calls.length = 0;
+    const writesBefore = other.writes();
+    await deciding.client.acceptAll();
+    const held = gate();
+    other.holds.broadcast = held.held;
+
+    expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+      "adopted",
+    );
+    await flush();
+
+    const pending = other.client.getSnapshot();
+    expect(pending.pendingGrant?.phase).toBe("broadcast");
+    expect(pending.grantActivation).toBe("pending");
+    expect(pending.runtime.permittedPurposeIds).toEqual([]);
+
+    held.release();
+    await flush();
+
+    const adopted = other.client.getSnapshot();
+    expect(adopted.runtime.permittedPurposeIds).toEqual(["analytics"]);
+    expect(other.calls).toEqual(["broadcast", "reconcile"]);
+    expect(other.writes()).toBe(writesBefore);
+  });
+
+  it("adopts a widening as a pending grant", async () => {
+    const storage = new Map<string, string>();
+    const options = { purposeIds: ["analytics", "marketing"] };
+    const deciding = tab("deciding", storage, "policy-1", options);
+    const other = tab("other", storage, "policy-1", options);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    await deciding.client.savePreferences(["analytics"]);
+    expect(await other.client.adoptStoredDecision()).toBe("adopted");
+    await flush();
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+    other.calls.length = 0;
+    const writesBefore = other.writes();
+    await deciding.client.savePreferences(["analytics", "marketing"]);
+    const held = gate();
+    other.holds.broadcast = held.held;
+
+    expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+      "adopted",
+    );
+    await flush();
+
+    const pending = other.client.getSnapshot();
+    expect(pending.pendingGrant?.phase).toBe("broadcast");
+    expect(pending.grantActivation).toBe("pending");
+    expect(pending.runtime.permittedPurposeIds).toEqual([]);
+
+    held.release();
+    await flush();
+
+    expect(
+      [...other.client.getSnapshot().runtime.permittedPurposeIds].sort(),
+    ).toEqual(["analytics", "marketing"]);
+    expect(other.writes()).toBe(writesBefore);
+  });
+
+  it("adopts a narrowing without waiting for its ports", async () => {
+    const storage = new Map<string, string>();
+    const deciding = tab("deciding", storage);
+    const other = tab("other", storage);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    await deciding.client.acceptAll();
+    expect(await other.client.adoptStoredDecision()).toBe("adopted");
+    await flush();
+    other.calls.length = 0;
+    const writesBefore = other.writes();
+    await deciding.client.withdrawConsent();
+    const held = gate();
+    other.holds.reconcile = held.held;
+
+    expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+      "adopted",
+    );
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+
+    held.release();
+    await flush();
+
+    expect(other.calls).toEqual(["reconcile", "broadcast"]);
+    expect(other.writes()).toBe(writesBefore);
+  });
+
+  it("writes nothing when the adopted grant's broadcast fails", async () => {
+    const storage = new Map<string, string>();
+    const deciding = tab("deciding", storage);
+    const other = tab("other", storage);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    other.calls.length = 0;
+    await deciding.client.acceptAll();
+    const bytes = storage.get("opencookie.consent");
+    const writesBefore = other.writes();
+    other.holds.failBroadcast = true;
+
+    expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+      "adopted",
+    );
+    await flush();
+
+    const failed = other.client.getSnapshot();
+    expect(failed.pendingGrant).toBeDefined();
+    expect(failed.runtime.permittedPurposeIds).toEqual([]);
+    expect(storage.get("opencookie.consent")).toBe(bytes);
+    expect(other.writes()).toBe(writesBefore);
+    expect(other.calls).not.toContain("receipt");
+
+    other.holds.failBroadcast = false;
+    await other.client.refresh();
+    await flush();
+    // refresh does not retry a pending grant; retryPendingGrant does.
+    expect(other.client.getSnapshot().pendingGrant).toBeDefined();
+    await other.client.retryPendingGrant();
+    await flush();
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+    expect(storage.get("opencookie.consent")).toBe(bytes);
+    expect(other.writes()).toBe(writesBefore);
+    expect(other.calls).not.toContain("receipt");
+  });
+
+  it("writes nothing when an adopted grant expires before it activates", async () => {
+    const storage = new Map<string, string>();
+    const deciding = tab("deciding", storage);
+    const other = tab("other", storage);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    other.calls.length = 0;
+    await deciding.client.acceptAll();
+    const bytes = storage.get("opencookie.consent");
+    const writesBefore = other.writes();
+    const held = gate();
+    other.holds.broadcast = held.held;
+
+    expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+      "adopted",
+    );
+    other.setClock(1_700_000_000_000 + 86_400_001);
+    held.release();
+    await flush();
+
+    expect(other.writes()).toBe(writesBefore);
+    expect(storage.get("opencookie.consent")).toBe(bytes);
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(other.calls).not.toContain("receipt");
+  });
+
+  it("lets a decision stored during a pending adoption win", async () => {
+    const storage = new Map<string, string>();
+    const deciding = tab("deciding", storage);
+    const other = tab("other", storage);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    other.calls.length = 0;
+    await deciding.client.acceptAll();
+    const writesBefore = other.writes();
+    const held = gate();
+    other.holds.broadcast = held.held;
+    expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+      "adopted",
+    );
+
+    await deciding.client.rejectAll();
+    const refusal = storage.get("opencookie.consent");
+    held.release();
+    await flush();
+
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(other.writes()).toBe(writesBefore);
+    expect(storage.get("opencookie.consent")).toBe(refusal);
+    expect(refusal).toContain("reject-all");
   });
 });
