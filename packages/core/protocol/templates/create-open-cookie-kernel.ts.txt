@@ -82,6 +82,7 @@ interface Attempt {
   H: boolean;
   // Adopted from another tab's stored decision: nothing here writes the store.
   I?: true;
+  S?: true;
   a: PersistedConsentState;
   b: RecordedEffect;
   c: PersistedDecisionRecord;
@@ -3463,6 +3464,10 @@ export function createOpenCookieKernel(
   const refresh = async () => {
     const reentrantExpiry = invokingExpiry;
     await initialize();
+    // An adopted grant left pending by another tab's commit settles to what
+    // the store holds now; one whose steps are running is left alone.
+    const stuck = pending;
+    if (stuck?.S && !stuck.q) await settleAdopted(stuck);
     await retrySignalFailures();
     const prepared = await queue(0, () => {
       if (terminalPending) return "terminal" as const;
@@ -3670,7 +3675,12 @@ export function createOpenCookieKernel(
     }
     // Another tab's commit in progress is not a decision yet: adopting it
     // again would only conflict again, so the grant stays pending.
-    if (state === undefined || state?.pendingGrant) return;
+    if (state === undefined) return;
+    if (state?.pendingGrant) {
+      // Left pending for refresh to settle once that commit has finished.
+      attempt.S = true;
+      return;
+    }
     await queue(0, () => {
       // A choice made meanwhile has taken the grant over.
       if (pending !== attempt || attempt.x) return;

@@ -953,6 +953,18 @@ export function createVanillaBrowserRuntime(
     const baseline = knownDecision;
     if (baseline === undefined) return;
     const [known, stored] = await Promise.all([baseline, readDecision()]);
+    // A stored value the tab already knows can still leave an adopted grant
+    // pending, when another tab's commit ended at that value. Refreshing
+    // settles it and leaves a grant whose broadcast is in flight alone.
+    if (
+      stored === known &&
+      baseline === knownDecision &&
+      !destroyed &&
+      client.getSnapshot().pendingGrant !== undefined
+    ) {
+      void client.refresh().catch(reportError);
+      return;
+    }
     // A comparison that started earlier can reload while this read is in flight.
     if (
       (reloadedFor !== undefined && stored === reloadedFor.stored) ||
