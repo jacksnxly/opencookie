@@ -147,7 +147,6 @@ export type CookieDomainScope = {
 
 // @public (undocumented)
 export interface CookieJarLike {
-    // (undocumented)
     readonly read: () => string;
     // (undocumented)
     readonly write: (serializedCookie: string) => void;
