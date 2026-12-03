@@ -98,7 +98,13 @@ function configuredConsentDuration(script: HTMLScriptElement): number {
 
 function documentCookieJar(document: Document): AutoBootstrapCookieJar {
   return Object.freeze({
-    read: () => document.cookie,
+    read: () => {
+      // A browser that ignores cookies keeps none, so that is a failed read and not an empty store.
+      if (document.defaultView?.navigator.cookieEnabled === false) {
+        throw new Error("The browser ignores cookies.");
+      }
+      return document.cookie;
+    },
     write: (serializedCookie: string) => {
       document.cookie = serializedCookie;
     },
