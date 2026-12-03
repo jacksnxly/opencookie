@@ -29,9 +29,14 @@ export function shippedPackages(root, readJson) {
  * The licence of every installed package, keyed `name@version`, from the
  * groups `pnpm licenses list --json` prints. `runPnpm` runs pnpm in the
  * repository root and returns its output.
+ *
+ * Run in a workspace, `pnpm licenses list` covers only the project it runs
+ * in, and the root ships nothing, so the list must cover every project.
  */
 export function licenceIndexOf(runPnpm) {
-  const groups = JSON.parse(runPnpm("licenses", "list", "--json", "--prod"));
+  const groups = JSON.parse(
+    runPnpm("licenses", "list", "--json", "--prod", "--recursive"),
+  );
   const index = new Map();
   for (const [licence, entries] of Object.entries(groups)) {
     for (const entry of entries) {
