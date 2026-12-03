@@ -513,6 +513,35 @@ describe("adopting a decision another tab stored", () => {
     expect(other.calls).toEqual(["reconcile"]);
   });
 
+  it("applies expiry on refresh after an adopted narrowing whose broadcast never settles", async () => {
+    const storage = new Map<string, string>();
+    const options = { purposeIds: ["analytics", "ads"] };
+    const deciding = tab("deciding", storage, "policy-1", options);
+    const other = tab("other", storage, "policy-1", options);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    await deciding.client.acceptAll();
+    expect(await other.client.adoptStoredDecision()).toBe("adopted");
+    await flush();
+    await deciding.client.savePreferences(["analytics"]);
+    other.holds.broadcast = new Promise<void>(() => undefined);
+    expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+      "adopted",
+    );
+    await flush();
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+
+    other.setClock(1_700_000_000_000 + 2 * 86_400_000);
+    void other.client.refresh().catch(() => undefined);
+    await flush();
+
+    const expired = other.client.getSnapshot();
+    expect(expired.runtime.consentEvaluation.status).toBe("expired");
+    expect(expired.runtime.permittedPurposeIds).toEqual([]);
+  });
+
   describe("another tab's commit in progress", () => {
     const two = { purposeIds: ["analytics", "ads"] };
     const key = "opencookie.consent";
