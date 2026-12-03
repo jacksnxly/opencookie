@@ -69,6 +69,8 @@ interface Options {
   readonly initialRecord?: "analytics";
   /** A decision another tab stored before this page loaded. */
   readonly stored?: "grant" | "pending" | "refusal";
+  /** Holds the page's reconcile port until `release` is called. */
+  readonly hold?: boolean;
 }
 
 /** A page whose client cannot read its stored decision once, then can. */
@@ -118,6 +120,10 @@ function failedStart(options: Options = {}) {
   });
   let reads = 0;
   let ids = 0;
+  let release = (): void => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const create = (
     name: string,
     read: typeof inner.read,
@@ -131,6 +137,8 @@ function failedStart(options: Options = {}) {
         : { initialRecord: granted(snapshot, ["analytics"]) }),
       now: () => 1_700_000_000_000,
       policySnapshot: snapshot,
+      broadcast: () =>
+        name === "page" && options.hold === true ? held : Promise.resolve(),
       reconcile: () => Promise.resolve(),
       resourcePolicy: resourcePolicy.resourcePolicy,
       store: { ...store, read },
@@ -188,6 +196,7 @@ function failedStart(options: Options = {}) {
     document,
     mounted,
     posts,
+    release,
     reload,
     window,
   };
@@ -199,7 +208,7 @@ afterEach(() => {
 
 describe("a page whose start failed to read the stored decision", () => {
   it("deletes at once what a refused purpose's vendor wrote after the failure", async () => {
-    const { client, mounted, window } = failedStart();
+    const { client, mounted, reload, window } = failedStart();
     await expect(mounted.ready).rejects.toThrow();
     await settle();
     window.localStorage.setItem("an_1", "vendor-id");
@@ -208,6 +217,7 @@ describe("a page whose start failed to read the stored decision", () => {
     await settle();
 
     expect(window.localStorage.getItem("an_1")).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
     mounted.destroy();
     window.close();
   });
@@ -510,6 +520,88 @@ describe("the browser runtime, when a late adoption restores a grant", () => {
     expect(window.localStorage.getItem("_ad")).toBeNull();
     expect(window.localStorage.getItem("_an")).toBe("written by a tag");
     started.destroy();
+    window.close();
+  });
+});
+
+describe("a page whose start failed, guards for the late read", () => {
+  it("posts nothing and runs no hook when the late read resumes a pending grant", async () => {
+    const { client, mounted, posts, reload, window } = failedStart({
+      stored: "pending",
+    });
+    await expect(mounted.ready).rejects.toThrow();
+    await settle();
+
+    await client.refresh();
+    await settle();
+
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+    expect(posts).toEqual([]);
+    expect(reload).not.toHaveBeenCalled();
+    mounted.destroy();
+    window.close();
+  });
+
+  it("posts a refusal made while the resumed grant is pending, and deletes", async () => {
+    const { client, mounted, posts, release, window } = failedStart({
+      hold: true,
+      stored: "pending",
+    });
+    await expect(mounted.ready).rejects.toThrow();
+    await settle();
+    window.localStorage.setItem("an_1", "vendor-id");
+
+    void client.refresh();
+    await settle();
+    expect(client.getSnapshot().pendingGrant).toBeDefined();
+    const refusal = client.rejectAll();
+    release();
+    await refusal;
+    await settle();
+
+    expect(posts).toHaveLength(1);
+    expect(window.localStorage.getItem("an_1")).toBeNull();
+    mounted.destroy();
+    window.close();
+  });
+
+  it("deletes what a refusal does not permit after a late restore", async () => {
+    const { client, mounted, window } = failedStart({ stored: "grant" });
+    await expect(mounted.ready).rejects.toThrow();
+    await settle();
+    await client.refresh();
+    await settle();
+    window.localStorage.setItem("an_1", "vendor-id");
+    await settle();
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+
+    await client.rejectAll();
+    await settle();
+
+    expect(window.localStorage.getItem("an_1")).toBeNull();
+    mounted.destroy();
+    window.close();
+  });
+
+  it("adopts another tab's announcement once the store recovers", async () => {
+    const { changes, mounted, posts, window } = failedStart({
+      stored: "grant",
+    });
+    await expect(mounted.ready).rejects.toThrow();
+    await settle();
+
+    const other = new BroadcastChannel("opencookie-decision");
+    other.postMessage("record-other-1:1");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    other.close();
+
+    expect(changes).toEqual([
+      { permitted: ["analytics"], restored: false, revoked: [] },
+    ]);
+    expect(posts).toEqual([]);
+    mounted.destroy();
     window.close();
   });
 });
