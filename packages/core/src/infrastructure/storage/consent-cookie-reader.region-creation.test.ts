@@ -263,6 +263,20 @@ describe("creating a reader with a region profile", () => {
       expect(error).toBeInstanceOf(TypeError);
       expect(error).toEqual(new TypeError(message));
     }
+
+    // Wiring only some of the profile's purposes is not enough.
+    expect(
+      thrownBy(() =>
+        create({
+          globalPrivacyControl: { purposeIds: ["advertising"] },
+          installedPolicy: INSTALLED,
+          regionProfile: {
+            optOutPurposeIds: ["functional", "advertising"],
+            optOutRegions: ["US"],
+          },
+        }),
+      ),
+    ).toEqual(new TypeError(message));
   });
 
   it("refuses a profile the options hold only through an accessor or a prototype", () => {

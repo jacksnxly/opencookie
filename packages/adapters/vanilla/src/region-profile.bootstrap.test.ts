@@ -651,12 +651,13 @@ describe("a regionProfile needs Global Privacy Control for its purposes", () => 
   async function refusal(
     entry: Entry,
     options: Partial<BootstrapOpenCookieOptions>,
+    regionProfile: RegionProfileOptions = PROFILE,
   ) {
     const page = openPage();
     const base = {
       ...configured(page, {}),
       ...options,
-      regionProfile: PROFILE,
+      regionProfile,
     };
     let thrown: unknown;
     try {
@@ -692,6 +693,17 @@ describe("a regionProfile needs Global Privacy Control for its purposes", () => 
       });
 
       expect(result.thrown).toBeInstanceOf(TypeError);
+      expect(result.thrown).toEqual(new TypeError(MESSAGE));
+      expect(result.root).toBe(false);
+    });
+
+    it("refuses globalPrivacyControl.purposeIds that cover only some purposes of the profile", async () => {
+      const result = await refusal(
+        entry,
+        { globalPrivacyControl: { purposeIds: ["analytics"] } },
+        { ...PROFILE, optOutPurposeIds: ["analytics", "advertising"] },
+      );
+
       expect(result.thrown).toEqual(new TypeError(MESSAGE));
       expect(result.root).toBe(false);
     });
