@@ -535,4 +535,35 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     last.destroy();
     window.close();
   });
+
+  it("deletes what a refusal confirmed after a failed adoption does not allow when that mount is destroyed", async () => {
+    const { document, window } = page();
+
+    const adoption = vi.fn(() =>
+      Promise.reject(new Error("The adoption failed.")),
+    );
+    const fixture = createBinding(undefined, adoption);
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+
+    const again = fixture.binding.mount(fixture.mountOptions(document));
+    await again.ready;
+    await settleDom();
+    expect(adoption).toHaveBeenCalledTimes(1);
+    await fixture.client.rejectAll();
+    await settleDom();
+    expect(fixture.client.getSnapshot().lastPersistenceStatus).toBe(
+      "confirmed",
+    );
+
+    window.localStorage.setItem("an_1", "vendor-id");
+    again.destroy();
+    await aTurnLater();
+
+    expect(window.localStorage.getItem("an_1")).toBeNull();
+    expect(window.localStorage.getItem(KEY)).toContain("reject-all");
+    window.close();
+  });
 });
