@@ -805,6 +805,9 @@ export function createOpenCookieKernel(
   let initializingTerminal: CommandIntent | undefined;
   let terminalPending: TerminalTask | undefined;
   let signalRetry: Promise<void> | undefined;
+  // The steps of the last adoption that opened nothing; refresh waits for them
+  // so that it retries what they could not finish.
+  let adoptionSteps: Promise<void> | undefined;
   let retryingSignals = false;
   let terminalStoreTail = Promise.resolve();
   let terminalAftercareTail = Promise.resolve();
@@ -3507,6 +3510,7 @@ export function createOpenCookieKernel(
   const refresh = async () => {
     const reentrantExpiry = invokingExpiry;
     await initialize();
+    await adoptionSteps;
     await retrySignalFailures();
     const prepared = await queue(0, () => {
       if (terminalPending) return "terminal" as const;
@@ -3641,7 +3645,7 @@ export function createOpenCookieKernel(
     const owner = claimSignal(transition);
     owner.d = true;
     const captured = ports();
-    void queue(1, async () => {
+    adoptionSteps = queue(1, async () => {
       for (const port of STEPS.expiry) {
         try {
           await ownedPort(owner, captured, port, transition);
