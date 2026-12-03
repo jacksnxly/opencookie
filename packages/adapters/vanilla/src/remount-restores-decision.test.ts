@@ -52,6 +52,7 @@ function page() {
 function createBinding(
   onError?: (error: unknown) => void,
   adoptStoredDecision?: OpenCookie["adoptStoredDecision"],
+  snapshotFails?: () => boolean,
 ) {
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
@@ -108,9 +109,19 @@ function createBinding(
       });
       // The binding calls the client's methods unbound, so a copy with one
       // method replaced behaves as the client otherwise.
-      return adoptStoredDecision === undefined
-        ? client
-        : Object.freeze({ ...client, adoptStoredDecision });
+      const shared: OpenCookie =
+        adoptStoredDecision === undefined
+          ? client
+          : Object.freeze({ ...client, adoptStoredDecision });
+      if (snapshotFails === undefined) return shared;
+      const read = shared.getSnapshot;
+      return Object.freeze({
+        ...shared,
+        getSnapshot: () => {
+          if (snapshotFails()) throw new Error("The snapshot cannot be read.");
+          return read();
+        },
+      });
     },
     now: () => NOW,
   });
@@ -435,6 +446,28 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     await aTurnLater();
 
     expect(window.localStorage.getItem("an_3")).toBeNull();
+    expect(window.localStorage.getItem(KEY)).not.toBeNull();
+    window.close();
+  });
+
+  it("deletes nothing when the snapshot cannot be read at a destroy after a read made while no mount existed", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "acceptAll");
+    window.localStorage.setItem("an_1", "vendor-id");
+
+    let broken = false;
+    const fixture = createBinding(
+      () => undefined,
+      undefined,
+      () => broken,
+    );
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    broken = true;
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
     expect(window.localStorage.getItem(KEY)).not.toBeNull();
     window.close();
   });
