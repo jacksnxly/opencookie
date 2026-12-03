@@ -1635,7 +1635,11 @@ export function mountOpenCookieHost(
     if (!restored) noteLoadedGrant();
     render();
     if (restored) announcePermitted();
-    if (client.getSnapshot().lastPersistenceStatus !== "confirmed") return;
+    // A decision shown as read back from the store has no persistence status:
+    // an adopted grant that could not activate settles to what the store
+    // holds, as a fresh read shows it. A pending or failed write waits.
+    const persistence = client.getSnapshot().lastPersistenceStatus;
+    if (persistence !== "confirmed" && persistence !== undefined) return;
     const identity = decisionIdentity();
     if (identity === announcedDecision) return;
     announcedDecision = identity;
