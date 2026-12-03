@@ -1239,9 +1239,10 @@ export function mountOpenCookieHost(
   let settlingRead = false;
   // The transitions of the grants that were pending when the page loaded: a
   // decision it restores, or a stored choice it resumes. Only `initialize()`
-  // leaves a grant pending before it resolves: a choice waits for it, and an
-  // adoption never leaves one. So a grant seen pending until then, or still
-  // pending when it resolves, is one of these.
+  // leaves a grant pending before it resolves: a choice waits for it. An
+  // adoption of a widening leaves one pending after it resolves, so a grant
+  // seen pending until the start settles, or still pending when it resolves,
+  // is one of these.
   const loadedTransitions = new Set<string>();
   const noteLoadedGrant = (): void => {
     const { pendingGrant } = client.getSnapshot();
