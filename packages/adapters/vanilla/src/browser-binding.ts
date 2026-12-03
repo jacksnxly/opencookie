@@ -424,8 +424,16 @@ export function createOpenCookieBrowserBinding(
           ),
         );
       const precedingRuntimeCleanup = previousRuntimeCleanup;
+      // Every key the client reads holds nothing. A plain peek, so it records
+      // no key and sets no mark; false when it cannot look.
+      const storeIsEmpty = (): boolean => {
+        if (decisionKeys.size === 0) return false;
+        return [...decisionKeys].every((key) => storage.peek(key) === null);
+      };
       // After a blind read the stored decision is adopted, once the preceding
-      // cleanup has settled, before this mount presents.
+      // cleanup has settled, before this mount presents. The mark clears only
+      // while this mount is active, on "adopted" or "unchanged", or on
+      // "unavailable" when every decision key holds nothing.
       const adoptAfterBlindRead = (): Promise<void> =>
         precedingRuntimeCleanup
           .catch(() => undefined)
@@ -433,13 +441,13 @@ export function createOpenCookieBrowserBinding(
             const adopt = client.adoptStoredDecision;
             if (adopt === undefined || activeMount !== mount) return;
             try {
-              await adopt();
-              // Whatever it answered, the page has now read with storage
-              // available, so the mark no longer stands.
-              blindRead = false;
+              const result = await adopt();
+              if (activeMount !== mount) return;
+              if (result !== "unavailable" || storeIsEmpty()) {
+                blindRead = false;
+              }
             } catch {
-              // The mount presents as before; the mark stays, as it does when the
-              // mount ended before the adoption ran.
+              // The mount presents as before; the mark stays.
             }
           });
       const presentationTurn = blindRead ? adoptAfterBlindRead() : undefined;
@@ -512,8 +520,8 @@ export function createOpenCookieBrowserBinding(
           // "nothing stored".
           // After a read made while no mount existed, what the client knows
           // is not the stored decision, so a destroy keeps every name until
-          // an adoption has answered (adopted, unchanged or unavailable) or a
-          // confirmed write has stored one.
+          // an adoption has adopted or kept the stored decision, or found the
+          // store empty, or a confirmed write has stored one.
           keepStorageName: (name) => {
             if (decisionKeys.has(name)) return true;
             if (activeMount === mount) return false;
