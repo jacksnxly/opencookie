@@ -5,6 +5,12 @@
 ```ts
 
 import { ConsentPolicyReconciliation } from '@opencookie-dev/core/reconciliation';
+import { DefinedPolicy } from '@opencookie-dev/core';
+import { DefinedPolicyCategory } from '@opencookie-dev/core';
+import { DefinedPolicyPurpose } from '@opencookie-dev/core';
+import { DefinedPolicyReference } from '@opencookie-dev/core';
+import { PolicyCategoryTranslation } from '@opencookie-dev/core';
+import { PolicyPurposeTranslation } from '@opencookie-dev/core';
 
 // @public (undocumented)
 export type AccessBlockReason = "invalid-policy" | "first-visit" | "policy-change" | "withdrawn" | "expired" | "denied" | "purpose-dependency" | "service-preference" | "privacy-signal";
@@ -585,70 +591,13 @@ export type DecisionStoreWriteResult = {
     readonly status: "written";
 };
 
-// @public (undocumented)
-export interface DefinedPolicy {
-    // (undocumented)
-    readonly [definedPolicyBrand]: true;
-    // (undocumented)
-    readonly categories: readonly DefinedPolicyCategory[];
-    // (undocumented)
-    readonly dataCategories: readonly DefinedPolicyReference[];
-    // (undocumented)
-    readonly operations: readonly DefinedPolicyReference[];
-    // (undocumented)
-    readonly presentationRootCategoryIds: readonly string[];
-    // (undocumented)
-    readonly providers: readonly DefinedPolicyReference[];
-    // (undocumented)
-    readonly purposes: readonly DefinedPolicyPurpose[];
-    // (undocumented)
-    readonly recipients: readonly DefinedPolicyReference[];
-    // (undocumented)
-    readonly retentions: readonly DefinedPolicyReference[];
-}
+export { DefinedPolicy }
 
-// @public (undocumented)
-export interface DefinedPolicyCategory {
-    // (undocumented)
-    readonly categoryIds: readonly string[];
-    // (undocumented)
-    readonly id: string;
-    readonly label?: string;
-    // (undocumented)
-    readonly purposeIds: readonly string[];
-    readonly translations?: readonly PolicyCategoryTranslation[];
-}
+export { DefinedPolicyCategory }
 
-// @public (undocumented)
-export interface DefinedPolicyPurpose {
-    // (undocumented)
-    readonly dataCategoryIds: readonly string[];
-    // (undocumented)
-    readonly dependsOn: readonly string[];
-    // (undocumented)
-    readonly disclosure: string;
-    // (undocumented)
-    readonly editorialNote: string;
-    // (undocumented)
-    readonly id: string;
-    // (undocumented)
-    readonly label: string;
-    // (undocumented)
-    readonly operationIds: readonly string[];
-    // (undocumented)
-    readonly providerIds: readonly string[];
-    // (undocumented)
-    readonly recipientIds: readonly string[];
-    // (undocumented)
-    readonly retentionIds: readonly string[];
-    readonly translations?: readonly PolicyPurposeTranslation[];
-}
+export { DefinedPolicyPurpose }
 
-// @public (undocumented)
-export interface DefinedPolicyReference {
-    // (undocumented)
-    readonly id: string;
-}
+export { DefinedPolicyReference }
 
 // @public (undocumented)
 export type DefinedPolicyResource = {
@@ -1091,21 +1040,9 @@ export type PersistedPendingGrant = {
 // @public (undocumented)
 export function persistGrant(store: DecisionStore, expected: PersistedDecisionRecord | null, candidate: PersistedDecisionRecord): Promise<GrantPersistenceResult>;
 
-// @public
-export interface PolicyCategoryTranslation {
-    // (undocumented)
-    readonly label: string;
-    readonly locale: string;
-}
+export { PolicyCategoryTranslation }
 
-// @public
-export interface PolicyPurposeTranslation {
-    // (undocumented)
-    readonly disclosure: string;
-    // (undocumented)
-    readonly label: string;
-    readonly locale: string;
-}
+export { PolicyPurposeTranslation }
 
 // @public (undocumented)
 export interface PolicySnapshot {
