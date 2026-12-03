@@ -229,15 +229,16 @@ function writableStore(initial: unknown): {
 
 describe("a choice the browser has not read back yet, under the same privacyRestrictions", () => {
   it("permits nothing while unconfirmed, and what the browser permits once confirmed", async () => {
-    // The record accepts all; the unconfirmed choice turns analytics off.
+    // The record grants advertising and its measurement; the unconfirmed
+    // choice grants advertising and analytics, and drops the measurement.
     const unconfirmed = {
       pendingGrant: {
         candidate: record({
           decidedAt: NOW - 800,
           decisions: {
             advertising: "granted",
-            "advertising-measurement": "granted",
-            analytics: "denied",
+            "advertising-measurement": "denied",
+            analytics: "granted",
           },
           method: "granular",
           revision: 2,
@@ -246,7 +247,14 @@ describe("a choice the browser has not read back yet, under the same privacyRest
         receiptOccurredAt: NOW - 700,
         transitionId: "transition-2",
       },
-      record: record(),
+      record: record({
+        decisions: {
+          advertising: "granted",
+          "advertising-measurement": "granted",
+          analytics: "denied",
+        },
+        method: "granular",
+      }),
       schemaVersion: 1,
     };
     const held = writableStore({
@@ -258,24 +266,28 @@ describe("a choice the browser has not read back yet, under the same privacyRest
     });
     const options = { now: NOW, privacyRestrictions: ADVERTISING };
 
-    // The cookie still holds the unconfirmed choice. With the set it permits
-    // nothing; without one, only what the record and the choice both grant.
+    // The cookie still holds the unconfirmed choice. It permits what the
+    // record and the choice both grant, with dependencies kept, less the set.
     expect(
       reader().read(cookie(unconfirmed), options).permittedPurposeIds,
     ).toEqual([]);
     expect(
       reader().read(cookie(unconfirmed), { now: NOW }).permittedPurposeIds,
-    ).toEqual(["advertising", "advertising-measurement"]);
+    ).toEqual(["advertising"]);
 
     // The browser then confirms it: the cookie holds the confirmed record.
     const settled = held.state() as { readonly pendingGrant?: unknown };
     expect(settled.pendingGrant).toBeUndefined();
+    expect(
+      (settled as { readonly record: { readonly decisions: unknown } }).record
+        .decisions,
+    ).toEqual(unconfirmed.pendingGrant.candidate.decisions);
     const server = reader().read(
       cookie({ ...settled, schemaVersion: 1 }),
       options,
     ).permittedPurposeIds;
     expect(server).toEqual(browser);
-    expect(server).toEqual([]);
+    expect(server).toEqual(["analytics"]);
   });
 });
 
@@ -432,6 +444,7 @@ describe("the profile rule holds for every read", () => {
 
     expect(error).toBeInstanceOf(TypeError);
     expect((error as TypeError).message).toContain("privacyRestrictions");
+    expect((error as TypeError).message).toContain("regionProfile");
   });
 
   it("ignores secGpc without globalPrivacyControl, so the set alone decides", () => {
