@@ -18,6 +18,7 @@ import {
 interface Holds {
   broadcast?: Promise<void>;
   failBroadcast?: boolean;
+  failReconcile?: Error | undefined;
   reconcile?: Promise<void>;
 }
 
@@ -111,6 +112,7 @@ function tab(
     },
     reconcile: () => {
       calls.push("reconcile");
+      if (holds.failReconcile) return Promise.reject(holds.failReconcile);
       return holds.reconcile ?? Promise.resolve();
     },
     resourcePolicy: resourcePolicy.resourcePolicy,
@@ -404,5 +406,106 @@ describe("adopting a decision another tab stored", () => {
     expect(other.writes()).toBe(writesBefore);
     expect(storage.get("opencookie.consent")).toBe(refusal);
     expect(refusal).toContain("reject-all");
+  });
+
+  // What a page shows of its decision: the same for a tab that adopted it and
+  // a tab that read it fresh.
+  const view = (client: ReturnType<typeof tab>["client"]) => {
+    const snapshot = client.getSnapshot();
+    return {
+      lastPersistenceStatus: snapshot.lastPersistenceStatus,
+      method: snapshot.record?.method,
+      pendingGrant: snapshot.pendingGrant,
+      permitted: snapshot.runtime.permittedPurposeIds,
+      preferencesOpen: snapshot.preferencesOpen,
+      prompt:
+        snapshot.runtime.policyReconciliation?.prompt ??
+        snapshot.runtime.consentEvaluation.prompt,
+      recordId: snapshot.record?.recordId,
+    };
+  };
+
+  it("adopts a decision stored while an adopted grant was pending", async () => {
+    const storage = new Map<string, string>();
+    const deciding = tab("deciding", storage);
+    const other = tab("other", storage);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    await deciding.client.acceptAll();
+    const writesBefore = other.writes();
+    const held = gate();
+    other.holds.broadcast = held.held;
+    expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+      "adopted",
+    );
+
+    await deciding.client.rejectAll();
+    held.release();
+    await flush();
+
+    const fresh = tab("fresh", storage);
+    await fresh.client.initialize();
+    expect(view(other.client)).toEqual(view(fresh.client));
+    expect(other.client.getSnapshot().pendingGrant).toBeUndefined();
+    expect(other.client.getSnapshot().record?.method).toBe("reject-all");
+    expect(other.writes()).toBe(writesBefore);
+  });
+
+  it("settles an adopted grant that expired before it activated as a fresh read does", async () => {
+    const storage = new Map<string, string>();
+    const deciding = tab("deciding", storage);
+    const other = tab("other", storage);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    await deciding.client.acceptAll();
+    const bytes = storage.get("opencookie.consent");
+    const writesBefore = other.writes();
+    const held = gate();
+    other.holds.broadcast = held.held;
+    expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+      "adopted",
+    );
+    const late = 1_700_000_000_000 + 86_400_001;
+    other.setClock(late);
+    held.release();
+    await flush();
+
+    const fresh = tab("fresh", storage);
+    fresh.setClock(late);
+    await fresh.client.initialize();
+    expect(view(other.client)).toEqual(view(fresh.client));
+    expect(other.client.getSnapshot().pendingGrant).toBeUndefined();
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(other.writes()).toBe(writesBefore);
+    expect(storage.get("opencookie.consent")).toBe(bytes);
+  });
+
+  it("retries a narrowing adoption's failed cleanup on refresh", async () => {
+    const storage = new Map<string, string>();
+    const deciding = tab("deciding", storage);
+    const other = tab("other", storage);
+    await deciding.client.initialize();
+    await other.client.initialize();
+    await deciding.client.acceptAll();
+    expect(await other.client.adoptStoredDecision()).toBe("adopted");
+    await flush();
+    await deciding.client.rejectAll();
+    other.calls.length = 0;
+    const failure = new Error("reconcile failed");
+    other.holds.failReconcile = failure;
+
+    expect(await other.client.adoptStoredDecision()).toBe("adopted");
+    await flush();
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(other.calls).toEqual(["reconcile", "broadcast"]);
+
+    other.calls.length = 0;
+    await expect(other.client.refresh()).rejects.toBe(failure);
+    expect(other.calls).toEqual(["reconcile"]);
+
+    other.holds.failReconcile = undefined;
+    other.calls.length = 0;
+    await expect(other.client.refresh()).resolves.toBeDefined();
+    expect(other.calls).toEqual(["reconcile"]);
   });
 });
