@@ -430,7 +430,12 @@ export interface BootstrapOpenCookieOptions {
    * Regions the site names as opt-out, the purposes that run there until the
    * visitor objects, and the visitor's region as the site's server decided
    * it. Handed to `createOpenCookie` as it is, which refuses a malformed
-   * profile with a `TypeError` before anything is mounted. While its default
+   * profile with a `TypeError` before anything is mounted. It also requires
+   * `globalPrivacyControl` with each of the profile's purposes in
+   * `purposeIds`, or `privacyRestrictions`, and throws a `TypeError` before
+   * anything is mounted without either. With `privacyRestrictions`, the
+   * site's own resolution alone decides which purposes the signal restricts.
+   * While its default
    * applies, the banner stays closed and the settings show those purposes on,
    * with Reject all.
    */
