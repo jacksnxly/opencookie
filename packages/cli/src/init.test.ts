@@ -391,7 +391,7 @@ describe("planInitialization", () => {
       plan.files.find((file) => file.path === ".opencookie/snippet.html")
         ?.content,
     ).toBe(
-      '<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.5.1/dist/auto.iife.js" integrity="sha384-xdOtytbw0Vv8+htqelnyxr0DHXpbvPthqI0lOvhqfXQmJy/bWSh2osinCjPA7WLJ" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>\n<script type="text/plain" data-src="/opencookie-demo.js" data-oc-resource="opencookie-demo-script" data-oc-category="analytics"></script>\n',
+      '<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.5.1/dist/auto.iife.js" integrity="sha384-52M+7JNjVDaYSLUS5+J73sL/NHq1z0A6quJV15/v3U9POP5ktMqrnakhDtGU+R05" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>\n<script type="text/plain" data-src="/opencookie-demo.js" data-oc-resource="opencookie-demo-script" data-oc-category="analytics"></script>\n',
     );
     expect(plan.files).toEqual(
       expect.arrayContaining([
