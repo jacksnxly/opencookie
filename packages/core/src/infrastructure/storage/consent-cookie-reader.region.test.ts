@@ -565,7 +565,8 @@ describe("Global Privacy Control under the default", () => {
 
     expect(signalled(outside)).toEqual(NOTHING);
     expect(
-      outside.read(undefined, { now: NOW, region: "US-CA" }).permittedPurposeIds,
+      outside.read(undefined, { now: NOW, region: "US-CA" })
+        .permittedPurposeIds,
     ).toEqual(["advertising"]);
   });
 
