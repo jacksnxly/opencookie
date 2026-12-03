@@ -35,6 +35,36 @@ const VERDACCIO_CONFIGURATION = path.join(
 const IGNORED_PACKAGE_DIRECTORIES = new Set([".git", "dist", "node_modules"]);
 const IGNORED_STAGING_DIRECTORIES = new Set([".git", "node_modules"]);
 
+const DEFINED_POLICY_BRAND =
+  /declare const definedPolicyBrand(?:\$\d+)?: unique symbol/gu;
+
+/**
+ * The brand of `DefinedPolicy` must be declared once, in the root entry, or a
+ * policy from one entry point stops being accepted by another.
+ */
+export async function assertSingleDefinedPolicyBrand(distDirectory) {
+  const files = (await readdir(distDirectory))
+    .filter((name) => /\.d\.(?:ts|cts|mts)$/u.test(name))
+    .sort();
+  for (const file of files) {
+    const source = await readFile(path.join(distDirectory, file), "utf8");
+    const count = [...source.matchAll(DEFINED_POLICY_BRAND)].length;
+    const expected = file === "index.d.ts" || file === "index.d.cts" ? 1 : 0;
+    if (count !== expected) {
+      throw new PackageVerificationError(
+        `${file} declares the DefinedPolicy brand ${count} time(s); expected ${expected}.`,
+      );
+    }
+  }
+  for (const required of ["index.d.ts", "index.d.cts"]) {
+    if (!files.includes(required)) {
+      throw new PackageVerificationError(
+        `${required} is missing, so the DefinedPolicy brand is not declared there.`,
+      );
+    }
+  }
+}
+
 export async function discoverPublicPackages(repositoryRoot) {
   const packagesRoot = path.join(repositoryRoot, "packages");
   const discoveredPackages = [];
@@ -289,6 +319,17 @@ export async function runPackageVerification({
               packages: publicPackages,
               repositoryRoot: resolvedRepositoryRoot,
             });
+            if (consumer.name === "types") {
+              await assertSingleDefinedPolicyBrand(
+                path.join(
+                  consumer.directory,
+                  "node_modules",
+                  "@opencookie-dev",
+                  "core",
+                  "dist",
+                ),
+              );
+            }
             const consumerArguments =
               consumer.name === "types" || consumer.name === "types-cjs"
                 ? [
@@ -899,6 +940,8 @@ const policy = core.definePolicy({ categories: [], purposes: [] });
 declare const rootPolicy: core.DefinedPolicy;
 const autoPolicy: auto.DefinedPolicy = rootPolicy;
 const domainPolicy: domain.DefinedPolicy = rootPolicy;
+const applicationPolicy: application.DefinedPolicy = rootPolicy;
+const reconciliationPolicy: reconciliation.DefinedPolicy = rootPolicy;
 const autoFactory = auto.createAutoOpenCookieFactory({ consentDurationMs: 1_000 });
 const autoClient = autoFactory.create({
   idGenerator: (kind) => kind,
@@ -958,6 +1001,8 @@ const infrastructureDiffDecisions = infrastructure.diffDecisions;
 void policy;
 void autoPolicy;
 void domainPolicy;
+void applicationPolicy;
+void reconciliationPolicy;
 void autoFactory;
 void autoClient;
 void autoCreateOpenCookie;
