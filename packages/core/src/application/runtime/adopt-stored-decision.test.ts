@@ -95,6 +95,10 @@ function tab(
   const client = createOpenCookie({
     broadcast: () => {
       calls.push("broadcast");
+      // A loop that never yields would call this forever; stop it at a cap.
+      if (calls.filter((call) => call === "broadcast").length > 50) {
+        return new Promise<void>(() => undefined);
+      }
       if (holds.failBroadcast) return Promise.reject(new Error("broadcast"));
       return holds.broadcast ?? Promise.resolve();
     },
@@ -507,5 +511,80 @@ describe("adopting a decision another tab stored", () => {
     other.calls.length = 0;
     await expect(other.client.refresh()).resolves.toBeDefined();
     expect(other.calls).toEqual(["reconcile"]);
+  });
+
+  describe("another tab's commit in progress", () => {
+    const two = { purposeIds: ["analytics", "ads"] };
+    const key = "opencookie.consent";
+    // The deciding tab has stored analytics, this tab adopted it with its
+    // broadcast held, and the deciding tab then starts to accept all with a
+    // broadcast that never settles: the store holds its staged state.
+    async function staged() {
+      const storage = new Map<string, string>();
+      const deciding = tab("deciding", storage, "policy-1", two);
+      const other = tab("other", storage, "policy-1", two);
+      await deciding.client.initialize();
+      await other.client.initialize();
+      await deciding.client.savePreferences(["analytics"]);
+      const held = gate();
+      other.holds.broadcast = held.held;
+      expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+        "adopted",
+      );
+      const commit = gate();
+      deciding.holds.broadcast = commit.held;
+      void deciding.client.acceptAll();
+      await flush();
+      expect(storage.get(key)).toContain("pendingGrant");
+      return { commit, deciding, held, other, storage };
+    }
+
+    it("leaves an adopted grant pending when the store holds another tab's staged state", async () => {
+      const { held, other, storage } = await staged();
+      const bytes = storage.get(key);
+      const writesBefore = other.writes();
+
+      held.release();
+      await flush();
+      let ticked = false;
+      setTimeout(() => {
+        ticked = true;
+      }, 0);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+
+      expect(ticked).toBe(true);
+      expect(other.calls.filter((call) => call === "broadcast")).toHaveLength(
+        1,
+      );
+      const snapshot = other.client.getSnapshot();
+      expect(snapshot.pendingGrant?.phase).toBe("broadcast");
+      expect(snapshot.runtime.permittedPurposeIds).toEqual([]);
+      expect(other.writes()).toBe(writesBefore);
+      expect(storage.get(key)).toBe(bytes);
+    });
+
+    it("settles to what the store holds once the other tab's commit has finished", async () => {
+      const { commit, deciding, held, other, storage } = await staged();
+      const writesBefore = other.writes();
+      held.release();
+      await flush();
+      commit.release();
+      await flush();
+      expect(storage.get(key)).not.toContain("pendingGrant");
+
+      await other.client.adoptStoredDecision();
+      await flush();
+
+      const fresh = tab("fresh", storage, "policy-1", two);
+      await fresh.client.initialize();
+      expect(other.client.getSnapshot().pendingGrant).toBeUndefined();
+      expect(other.client.getSnapshot().record?.recordId).toBe(
+        deciding.client.getSnapshot().record?.recordId,
+      );
+      expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+        fresh.client.getSnapshot().runtime.permittedPurposeIds,
+      );
+      expect(other.writes()).toBe(writesBefore);
+    });
   });
 });
