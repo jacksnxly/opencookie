@@ -470,18 +470,34 @@ export function createOpenCookieBrowserBinding(
           // The client's store keeps its decision under Web Storage keys of
           // its own, which a declared pattern can match; they are never
           // deleted. A cookie store's name does not pass through the port.
-          // A mount destroyed before its client has read the stored decision
-          // cannot know the keys the client uses, so it keeps every name:
-          // nothing optional runs before the first reconcile, and the next
-          // cleanup deletes what is still unpermitted. While a mount lives, a
-          // cleanup keeps only those keys, so a page that cannot read its
-          // decision still deletes. The binding never reads on its own: an
-          // early read of a mount that then throws would be memoized as
+          // The client's store keeps its decision under Web Storage keys of
+          // its own, which a declared pattern can match; they are never
+          // deleted. A mount destroyed before its client has read the stored
+          // decision cannot know the keys the client uses, so it keeps every
+          // name: nothing optional runs before the first reconcile, and the
+          // next cleanup deletes what is still unpermitted. While a mount
+          // lives, a cleanup keeps only those keys, so a page that cannot
+          // read its decision still deletes. When the snapshot cannot be read
+          // at a destroy, two cases: while no decision key is known the
+          // client has not used the port, so any name may hold its decision
+          // and the error propagates and nothing is deleted; once a decision
+          // key is known, a name that is not one is not kept here, and the
+          // runtime's allowed-resource keep decides it (it keeps nothing when
+          // it cannot read). A store whose names do not pass through the port
+          // (a cookie store) therefore keeps every name when the snapshot
+          // cannot be read at a destroy. The binding never reads on its own:
+          // an early read of a mount that then throws would be memoized as
           // "nothing stored".
-          keepStorageName: (name) =>
-            decisionKeys.has(name) ||
-            (activeMount !== mount &&
-              client.getSnapshot().readiness === "uninitialized"),
+          keepStorageName: (name) => {
+            if (decisionKeys.has(name)) return true;
+            if (activeMount === mount) return false;
+            try {
+              return client.getSnapshot().readiness === "uninitialized";
+            } catch (error) {
+              if (decisionKeys.size === 0) throw error;
+              return false;
+            }
+          },
           ...(ownEntryPoint === undefined ? {} : { ownEntryPoint }),
           beforeResourceReconciliation: () => precedingRuntimeCleanup,
           prepareProduct:
