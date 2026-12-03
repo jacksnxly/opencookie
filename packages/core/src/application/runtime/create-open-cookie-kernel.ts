@@ -3571,7 +3571,7 @@ export function createOpenCookieKernel(
           await completion;
           prepared.c[port] = true;
         } catch (error) {
-          if (port !== "reconcile") throw error;
+          if (port !== "reconcile") throw cleanup ? cleanup.e : error;
           cleanup = { e: error };
         } finally {
           if (activeExpiry === active) activeExpiry = undefined;
@@ -3676,7 +3676,9 @@ export function createOpenCookieKernel(
         try {
           await ownedPort(ready.owner, ready.captured, port, ready.transition);
         } catch (error) {
-          if (ready.opened || port !== "reconcile") throw error;
+          if (ready.opened || port !== "reconcile") {
+            throw cleanup ? cleanup.e : error;
+          }
           cleanup = { e: error };
         }
       }
