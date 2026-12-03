@@ -159,7 +159,13 @@ async function start(
     storage: memory.storage,
     ...options,
   };
-  const started = bootstrapOpenCookie({ ...base, regionProfile: PROFILE });
+  const started = bootstrapOpenCookie({
+    ...base,
+    // The profile requires Global Privacy Control for its purposes. Wiring it
+    // is not sending the signal.
+    globalPrivacyControl: { purposeIds: PROFILE.optOutPurposeIds },
+    regionProfile: PROFILE,
+  });
   cleanups.push(() => {
     started.destroy();
   });

@@ -3,6 +3,10 @@ import type {
   RegionProfileOptions,
   StorageLike,
 } from "@opencookie-dev/core";
+import {
+  resolveGpcRestrictions,
+  resolveGpcSignal,
+} from "@opencookie-dev/core/domain";
 import { Window } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -185,6 +189,11 @@ async function start(
     now: () => NOW,
     policyDefinition: POLICY,
     storage: timelineStorage(page),
+    // The profile requires Global Privacy Control for its purposes. Wiring
+    // it is not sending the signal; a test that brings its own keeps it.
+    ...(options.privacyRestrictions === undefined
+      ? { globalPrivacyControl: { purposeIds: PROFILE.optOutPurposeIds } }
+      : {}),
     ...options,
   };
   const started =
@@ -243,11 +252,39 @@ describe("privacy signals under a region profile", () => {
       expect(page.events.flatMap((event) => event.permitted)).toEqual([]);
     });
 
+    it("stops the default when the visitor sends GPC", async () => {
+      const page = openPage(true);
+
+      await start("bootstrapOpenCookie", page, {
+        globalPrivacyControl: { purposeIds: ["analytics"] },
+      });
+
+      expect(active(page)).toEqual([]);
+      expect(page.document.querySelector(".oc-bar")).toBeNull();
+      expect(page.timeline).not.toContain("storage:write");
+    });
+
     it("lets the signal restrict only the purposes it names: advertising restricted leaves analytics on the default", async () => {
       const page = openPage(true);
 
+      // The profile requires GPC for analytics, so a signal that restricts
+      // only advertising is one the site resolved itself.
+      const navigationId = "https://shop.example.test/";
       const started = await start("bootstrapOpenCookie", page, {
-        globalPrivacyControl: { purposeIds: ["advertising"] },
+        privacyRestrictions: resolveGpcRestrictions({
+          resolution: resolveGpcSignal({
+            navigationId,
+            observations: [
+              {
+                navigationId,
+                observedAtMs: NOW,
+                source: "browser",
+                value: "enabled",
+              },
+            ],
+          }),
+          whenEnabled: { purposeIds: ["advertising"] },
+        }),
       });
 
       expect(active(page)).toEqual(["analytics-script"]);
