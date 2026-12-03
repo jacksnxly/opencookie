@@ -49,6 +49,40 @@ function runtimePolicy() {
   return { policySnapshot, resourcePolicy: resources.resourcePolicy };
 }
 
+function twoPurposePolicy() {
+  const catalogue = definePolicy(
+    completeTestPolicyDefinition({
+      purposes: [{ id: "analytics" }, { id: "advertising" }],
+    }),
+  );
+  if (!catalogue.ok) throw new Error("Policy must be valid.");
+  const policySnapshot = createPolicySnapshot({
+    catalogueRevision: "catalogue-1",
+    policy: catalogue.policy,
+    policyVersion: "policy-1",
+  });
+  const resources = defineResourcePolicy({
+    policy: catalogue.policy,
+    resources: [
+      {
+        access: "optional",
+        id: "analytics-script",
+        purposeIds: ["analytics"],
+        serviceId: "metrics",
+      },
+      {
+        access: "optional",
+        id: "ads-script",
+        purposeIds: ["advertising"],
+        serviceId: "ads",
+      },
+    ],
+    services: [{ id: "metrics" }, { id: "ads" }],
+  });
+  if (!resources.ok) throw new Error("Resource policy must be valid.");
+  return { policySnapshot, resourcePolicy: resources.resourcePolicy };
+}
+
 function grantRecord(): PersistedDecisionRecord {
   const { policySnapshot } = runtimePolicy();
   return {
@@ -236,13 +270,18 @@ describe("createOpenCookie after an expiry whose cleanup fails", () => {
     async (decision) => {
       let now = 9_999;
       let transition = 0;
-      const calls: { port: string; permitted: readonly string[] }[] = [];
+      const calls: {
+        port: string;
+        permitted: readonly string[];
+        transitionId: string;
+      }[] = [];
       let rejectHeld: ((reason: unknown) => void) | undefined;
       let held = true;
       const record = (port: string, effect: ConsentRuntimeTransitionEffect) => {
         calls.push({
           port,
           permitted: [...effect.runtime.permittedPurposeIds],
+          transitionId: effect.transitionId,
         });
       };
       const client = createOpenCookie({
@@ -279,6 +318,7 @@ describe("createOpenCookie after an expiry whose cleanup fails", () => {
       await vi.waitFor(() => {
         expect(calls.map((call) => call.port)).toEqual(["reconcile"]);
       });
+      const expiryId = calls[0]?.transitionId;
       const decided =
         decision === "accept" ? client.acceptAll() : client.rejectAll();
       await Promise.resolve();
@@ -287,7 +327,7 @@ describe("createOpenCookie after an expiry whose cleanup fails", () => {
       await decided;
       const permitted = decision === "accept" ? ["analytics"] : [];
       await vi.waitFor(() => {
-        expect(calls.at(-1)).toEqual({ permitted, port: "reconcile" });
+        expect(calls.at(-1)).toMatchObject({ permitted, port: "reconcile" });
       });
       await client.refresh().catch(() => undefined);
 
@@ -300,22 +340,23 @@ describe("createOpenCookie after an expiry whose cleanup fails", () => {
       expect(
         calls.filter((call) => call.port === "reconcile").at(-1)?.permitted,
       ).toEqual(permitted);
-      // No expiry broadcast comes after the newer decision's broadcast.
+      // No expiry broadcast comes after the newer decision's broadcast. The
+      // expiry is told apart by its transition, since a refusal permits
+      // nothing too.
       const decidedBroadcasts = calls
         .map((call, index) => ({ call, index }))
         .filter(
           ({ call }) =>
-            call.port === "broadcast" &&
-            call.permitted.length === permitted.length,
+            call.port === "broadcast" && call.transitionId !== expiryId,
         );
       const last = decidedBroadcasts.at(-1)?.index ?? -1;
+      expect(last).toBeGreaterThanOrEqual(0);
       expect(
         calls
           .slice(last + 1)
           .filter(
             (call) =>
-              call.port === "broadcast" &&
-              call.permitted.length !== permitted.length,
+              call.port === "broadcast" && call.transitionId === expiryId,
           ),
       ).toEqual([]);
     },
@@ -429,4 +470,129 @@ describe("adopting a narrowing whose cleanup fails", () => {
       [],
     );
   });
+
+  it.each(["accept", "reject"] as const)(
+    "lets a newer %s win over a narrowing adoption whose cleanup is still failing",
+    async (decision) => {
+      const storage = new Map<string, string>();
+      const store = createLocalStorageDecisionStore({
+        key: "opencookie.consent",
+        schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+        storage: {
+          getItem: (key) => storage.get(key) ?? null,
+          removeItem: (key) => {
+            storage.delete(key);
+          },
+          setItem: (key, value) => {
+            storage.set(key, value);
+          },
+        },
+      });
+      let sequence = 0;
+      const calls: {
+        port: string;
+        permitted: readonly string[];
+        transitionId: string;
+      }[] = [];
+      let hold = false;
+      let rejectHeld: ((reason: unknown) => void) | undefined;
+      const record = (port: string, effect: ConsentRuntimeTransitionEffect) => {
+        calls.push({
+          port,
+          permitted: [...effect.runtime.permittedPurposeIds],
+          transitionId: effect.transitionId,
+        });
+      };
+      const base = {
+        consentDurationMs: 86_400_000,
+        idGenerator: (kind: string) => `${kind}-${String((sequence += 1))}`,
+        now: () => 5_000,
+        ...twoPurposePolicy(),
+        store,
+      };
+      const deciding = createOpenCookie(base);
+      const other = createOpenCookie({
+        ...base,
+        broadcast: (effect) => {
+          record("broadcast", effect);
+          return Promise.resolve();
+        },
+        reconcile: (effect) => {
+          record("reconcile", effect);
+          if (!hold) return Promise.resolve();
+          hold = false;
+          return new Promise<void>((_resolve, reject) => {
+            rejectHeld = reject;
+          });
+        },
+      });
+      await deciding.initialize();
+      await other.initialize();
+      await deciding.acceptAll();
+      expect(await other.adoptStoredDecision()).toBe("adopted");
+      // Another tab keeps analytics only. This tab adopts it, and its cleanup
+      // of advertising hangs, then fails.
+      await deciding.savePreferences(["analytics"]);
+      calls.length = 0;
+      hold = true;
+      const adopting = other.adoptStoredDecision().then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      await vi.waitFor(() => {
+        expect(rejectHeld).toBeDefined();
+      });
+      const adoptedId = calls[0]?.transitionId;
+      expect(calls).toEqual([
+        {
+          permitted: ["analytics"],
+          port: "reconcile",
+          transitionId: adoptedId,
+        },
+      ]);
+      const decided =
+        decision === "accept" ? other.acceptAll() : other.rejectAll();
+      const permitted =
+        decision === "accept" ? ["advertising", "analytics"] : [];
+      // A refusal skips the queue, so its broadcast goes out while the
+      // adoption's cleanup still hangs. A grant waits for it.
+      await vi.waitFor(() => {
+        expect(storage.get("opencookie.consent")).toContain(
+          decision === "accept" ? '"accept-all"' : '"reject-all"',
+        );
+      });
+      if (decision === "reject") {
+        await vi.waitFor(() => {
+          expect(
+            calls.some(
+              (call) =>
+                call.port === "broadcast" && call.transitionId !== adoptedId,
+            ),
+          ).toBe(true);
+        });
+      }
+      rejectHeld?.(CLEANUP_FAILED);
+
+      expect(await adopting).toBe(CLEANUP_FAILED);
+      await decided;
+      expect(other.getSnapshot().runtime.permittedPurposeIds).toEqual(
+        permitted,
+      );
+      // The newer choice's broadcast is the last word. An adoption broadcast
+      // after a refusal would tell Consent Mode that analytics is granted.
+      const decidedBroadcasts = calls
+        .map((call, index) => ({ call, index }))
+        .filter(
+          ({ call }) =>
+            call.port === "broadcast" && call.transitionId !== adoptedId,
+        );
+      const last = decidedBroadcasts.at(-1);
+      expect(last?.call.permitted).toEqual(permitted);
+      expect(
+        calls
+          .slice((last?.index ?? -1) + 1)
+          .filter((call) => call.port === "broadcast"),
+      ).toEqual([]);
+    },
+  );
 });
