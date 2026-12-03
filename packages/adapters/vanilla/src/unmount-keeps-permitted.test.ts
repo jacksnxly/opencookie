@@ -446,7 +446,7 @@ describe("what a destroy keeps of an allowed resource", () => {
     window.localStorage.setItem("site.consent", withdrawal ?? "");
 
     mounted.destroy();
-    document.querySelectorAll("script").forEach((node) => node.remove());
+    for (const node of document.querySelectorAll("script")) node.remove();
     await settle();
 
     expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
