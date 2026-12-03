@@ -81,6 +81,21 @@ test("stages the application declaration as a sibling public product", () => {
       readFileSync(join(stage, "reconciliation-external.d.ts"), "utf8"),
       /declare module "@opencookie-dev\/core\/reconciliation"/u,
     );
+    const external = readFileSync(
+      join(stage, "reconciliation-external.d.ts"),
+      "utf8",
+    );
+    assert.match(external, /declare module "@opencookie-dev\/core" \{/u);
+    for (const name of [
+      "DefinedPolicy",
+      "DefinedPolicyCategory",
+      "DefinedPolicyPurpose",
+      "DefinedPolicyReference",
+      "PolicyCategoryTranslation",
+      "PolicyPurposeTranslation",
+    ]) {
+      assert.match(external, new RegExp(`export type ${name} = object;`, "u"));
+    }
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
