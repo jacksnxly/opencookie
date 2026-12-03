@@ -17,6 +17,10 @@ import {
 
 /** @public */
 export interface CookieJarLike {
+  /**
+   * Throw when the browser ignores cookies (`navigator.cookieEnabled` is
+   * false): the store then reports a failed read, not an empty store.
+   */
   readonly read: () => string;
   readonly write: (serializedCookie: string) => void;
 }

@@ -67,7 +67,10 @@ export interface OpenCookieOptions {
   /**
    * Regions the site names as opt-out. After a successful read of an empty
    * store, before any choice, the profile's purposes run there until the
-   * visitor objects. A malformed profile throws a TypeError here.
+   * visitor objects. A malformed profile throws a TypeError here. Give
+   * `privacyRestrictions` resolved for each of its purposes: this function
+   * sees only the visitor's resolved restrictions, so it cannot tell whether
+   * Global Privacy Control is wired.
    */
   readonly regionProfile?: RegionProfileOptions;
   readonly resourcePolicy: DefinedResourcePolicy;

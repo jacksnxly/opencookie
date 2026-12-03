@@ -62,7 +62,8 @@ export interface ConsentCookieReaderOptions {
    * Regions the site names as opt-out, and the purposes that run there until
    * the visitor objects, as the browser's `regionProfile` option names them.
    * It is checked against the installed policy's purposes as the browser
-   * checks it, and a malformed profile throws a `TypeError` here. Without a
+   * checks it, and a malformed profile throws a `TypeError` here. It also throws one
+   * unless `globalPrivacyControl` lists each of `optOutPurposeIds`. Without a
    * decision cookie, a request from a region it lists permits these
    * purposes, less those `globalPrivacyControl` restricts for `Sec-GPC: 1`
    * and every purpose that depends on one, and does not prompt. Every

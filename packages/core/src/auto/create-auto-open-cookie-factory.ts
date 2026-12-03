@@ -152,7 +152,10 @@ export interface AutoOpenCookieRuntimeOptions {
   /**
    * Opt-out regions for the captured purpose, validated as createOpenCookie
    * validates its regionProfile. Its shape is that option's
-   * RegionProfileOptions, written out so the auto entry adds no type.
+   * RegionProfileOptions, written out so the auto entry adds no type. Pass
+   * `gpc` with it: without `gpc`, Global Privacy Control restricts none of its
+   * purposes. The drop-in refuses `data-oc-opt-out-regions` without
+   * `data-oc-gpc-purpose-id` before it calls `create`.
    */
   readonly regionProfile?: {
     readonly optOutPurposeIds: readonly string[];
