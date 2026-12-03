@@ -471,4 +471,68 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     expect(window.localStorage.getItem(KEY)).not.toBeNull();
     window.close();
   });
+
+  it("deletes what a refusal does not allow when the visitor accepts, then rejects and the mount is destroyed in the same turn, after an early destroy on a first visit", async () => {
+    const { document, window } = page();
+
+    const fixture = createBinding();
+    const { again } = await earlyDestroyThenRemount(fixture, document);
+    await again.ready;
+    await settleDom();
+    await fixture.client.acceptAll();
+    await settleDom();
+    expect(fixture.client.getSnapshot().lastPersistenceStatus).toBe(
+      "confirmed",
+    );
+    window.localStorage.setItem("an_1", "vendor-id");
+
+    const refusal = fixture.client.rejectAll();
+    again.destroy();
+    await refusal.catch(() => undefined);
+    await aTurnLater();
+
+    expect(window.localStorage.getItem("an_1")).toBeNull();
+    expect(window.localStorage.getItem(KEY)).toContain("reject-all");
+    window.close();
+  });
+
+  it("deletes declared storage when a mount that asked on a first visit after an early destroy is destroyed without a choice", async () => {
+    const { document, window } = page();
+
+    const fixture = createBinding();
+    const { again } = await earlyDestroyThenRemount(fixture, document);
+    await again.ready;
+    await settleDom();
+    window.localStorage.setItem("an_3", "x");
+    again.destroy();
+    await aTurnLater();
+
+    expect(window.localStorage.getItem("an_3")).toBeNull();
+    window.close();
+  });
+
+  it("keeps a stored grant's storage and starts its script once when a remount is destroyed before its adoption runs", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "acceptAll");
+    window.localStorage.setItem("an_1", "vendor-id");
+
+    const fixture = createBinding();
+    const { again } = await earlyDestroyThenRemount(fixture, document);
+    again.destroy();
+    void again.ready.catch(() => undefined);
+    await aTurnLater();
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+
+    const last = fixture.binding.mount(fixture.mountOptions(document));
+    await last.ready;
+    await settleDom();
+
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+    expect(fixture.client.getSnapshot().record?.method).toBe("accept-all");
+    expect(
+      document.querySelectorAll("script[data-oc-active-resource]"),
+    ).toHaveLength(1);
+    last.destroy();
+    window.close();
+  });
 });
