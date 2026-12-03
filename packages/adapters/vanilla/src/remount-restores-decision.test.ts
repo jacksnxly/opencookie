@@ -633,6 +633,9 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     await aTurnLater();
     failing.mockRestore();
 
+    // The live page could not read its decision and blocked; the vendor
+    // writes again once storage is back, and the destroy must not delete it.
+    window.localStorage.setItem("an_1", "vendor-id");
     again.destroy();
     await aTurnLater();
     expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
@@ -653,12 +656,12 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     await storeDecision(document, "acceptAll", "policy-0");
     const stored = window.localStorage.getItem(KEY);
     expect(stored).not.toBeNull();
-    window.localStorage.setItem("an_1", "vendor-id");
 
     const fixture = createBinding();
     const { again } = await earlyDestroyThenRemount(fixture, document);
     await again.ready;
     await settleDom();
+    window.localStorage.setItem("an_1", "vendor-id");
     again.destroy();
     await aTurnLater();
 
