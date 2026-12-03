@@ -68,7 +68,7 @@ interface Options {
   /** A record the client starts from, before it reads anything. */
   readonly initialRecord?: "analytics";
   /** A decision another tab stored before this page loaded. */
-  readonly stored?: "grant" | "refusal";
+  readonly stored?: "grant" | "pending" | "refusal";
 }
 
 /** A page whose client cannot read its stored decision once, then can. */
@@ -118,7 +118,11 @@ function failedStart(options: Options = {}) {
   });
   let reads = 0;
   let ids = 0;
-  const create = (name: string, read: typeof inner.read) =>
+  const create = (
+    name: string,
+    read: typeof inner.read,
+    store: typeof inner = inner,
+  ) =>
     createOpenCookie({
       consentDurationMs: 86_400_000,
       idGenerator: (kind) => `${kind}-${name}-${String((ids += 1))}`,
@@ -129,7 +133,7 @@ function failedStart(options: Options = {}) {
       policySnapshot: snapshot,
       reconcile: () => Promise.resolve(),
       resourcePolicy: resourcePolicy.resourcePolicy,
-      store: { ...inner, read },
+      store: { ...store, read },
     });
   // The decision is stored just before the page's first read fails, as if
   // another tab had stored it while this page loaded.
@@ -150,12 +154,32 @@ function failedStart(options: Options = {}) {
   });
   const dialog = () => document.querySelector("dialog");
   /** Stores a decision as another tab would, through a client of its own. */
-  const storeElsewhere = async (decision: "grant" | "refusal") => {
-    const other = create("other", (...args) => inner.read(...args));
+  const storeElsewhere = async (decision: "grant" | "pending" | "refusal") => {
+    // A pending choice is one whose staging write lands and whose activation
+    // write throws, as a page that stopped mid-choice leaves it.
+    let writes = 0;
+    const store =
+      decision === "pending"
+        ? createLocalStorageDecisionStore({
+            key: "opencookie.consent",
+            schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+            storage: {
+              getItem: (key) => window.localStorage.getItem(key),
+              removeItem: (key) => {
+                window.localStorage.removeItem(key);
+              },
+              setItem: (key, value) => {
+                if ((writes += 1) >= 2) throw new Error("Write unavailable.");
+                window.localStorage.setItem(key, value);
+              },
+            },
+          })
+        : inner;
+    const other = create("other", (...args) => store.read(...args), store);
     await other.initialize();
-    await (decision === "grant"
-      ? other.savePreferences(["analytics"])
-      : other.rejectAll());
+    await (decision === "refusal"
+      ? other.rejectAll()
+      : other.savePreferences(["analytics"]));
   };
   return {
     changes,
@@ -189,7 +213,7 @@ describe("a page whose start failed to read the stored decision", () => {
   });
 
   it("announces a grant stored after the failure, as not restored", async () => {
-    const { changes, client, mounted, window } = failedStart();
+    const { changes, client, mounted, posts, window } = failedStart();
     await expect(mounted.ready).rejects.toThrow();
     await settle();
 
@@ -199,6 +223,7 @@ describe("a page whose start failed to read the stored decision", () => {
     expect(changes).toEqual([
       { permitted: ["analytics"], restored: false, revoked: [] },
     ]);
+    expect(posts).toHaveLength(1);
     mounted.destroy();
     window.close();
   });
@@ -361,6 +386,129 @@ describe("the browser runtime after a failed start", () => {
 
     expect(window.localStorage.getItem("an_1")).toBeNull();
     expect(reload).not.toHaveBeenCalled();
+    started.destroy();
+    window.close();
+  });
+});
+
+describe("a page whose start failed, when its late read restores a grant", () => {
+  it("compares the next refusal against what the restored grant allowed", async () => {
+    const { changes, client, mounted, reload, window } = failedStart({
+      stored: "grant",
+    });
+    await expect(mounted.ready).rejects.toThrow();
+    await settle();
+
+    await client.refresh();
+    await settle();
+    expect(changes).toEqual([
+      { permitted: ["analytics"], restored: false, revoked: [] },
+    ]);
+    expect(reload).not.toHaveBeenCalled();
+
+    await client.rejectAll();
+    await settle();
+
+    expect(changes.at(-1)).toEqual({
+      permitted: [],
+      restored: false,
+      revoked: ["analytics"],
+    });
+    expect(reload).toHaveBeenCalledTimes(1);
+    mounted.destroy();
+    window.close();
+  });
+
+  it("keeps the storage of a stored pending grant it finds, while it is pending and after", async () => {
+    const { client, mounted, window } = failedStart({ stored: "pending" });
+    await expect(mounted.ready).rejects.toThrow();
+    await settle();
+    window.localStorage.setItem("an_1", "vendor-id");
+    const seen: (string | null)[] = [];
+    client.subscribe(() => {
+      seen.push(window.localStorage.getItem("an_1"));
+    });
+
+    await client.refresh();
+    await settle();
+
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((value) => value === "vendor-id")).toBe(true);
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+    mounted.destroy();
+    window.close();
+  });
+});
+
+describe("the browser runtime, when a late adoption restores a grant", () => {
+  const CONTAINER =
+    '<script type="text/plain" data-src="https://tags.example.test/container.js" data-oc-resource="container" data-oc-category="analytics advertising" data-oc-match="any" data-oc-stores="advertising=local:_ad analytics=local:_an"></script>';
+  const KEY = "opencookie.consent";
+
+  it("reloads and deletes what the container declared for a purpose the next choice turns off", async () => {
+    // Another tab's grant, stored through a page of its own.
+    const elsewhere = new Window({ url: "https://app.example.test/" });
+    elsewhere.document.body.innerHTML = "<main></main>";
+    const seed = bootstrapOpenCookie({
+      document: elsewhere.document as unknown as Document,
+      policyDefinition: POLICY,
+    });
+    await seed.ready;
+    await seed.client.savePreferences(["advertising", "analytics"]);
+    await settle();
+    const grant = elsewhere.localStorage.getItem(KEY);
+    expect(grant).not.toBeNull();
+    seed.destroy();
+    elsewhere.close();
+
+    const window = new Window({ url: "https://app.example.test/" });
+    window.document.body.innerHTML = CONTAINER;
+    const document = window.document as unknown as Document;
+    const reload = vi
+      .spyOn(window.location, "reload")
+      .mockImplementation(() => undefined);
+    const inner = createLocalStorageDecisionStore({
+      key: KEY,
+      schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+      storage: window.localStorage,
+    });
+    let reads = 0;
+    const started = bootstrapOpenCookie({
+      document,
+      onError: () => undefined,
+      policyDefinition: POLICY,
+      store: {
+        ...inner,
+        read: (...args) =>
+          (reads += 1) === 1
+            ? Promise.reject(new Error("The decision store is offline."))
+            : inner.read(...args),
+      },
+    });
+    await expect(started.ready).rejects.toThrow();
+    await settle();
+
+    // The store recovers and the tab hears of the other tab's decision.
+    window.localStorage.setItem(KEY, grant ?? "");
+    window.dispatchEvent(new window.Event("storage"));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(started.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "advertising",
+      "analytics",
+    ]);
+    expect(reload).not.toHaveBeenCalled();
+    window.localStorage.setItem("_ad", "written by a tag");
+    window.localStorage.setItem("_an", "written by a tag");
+
+    await started.client.savePreferences(["analytics"]);
+    await settle();
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem("_ad")).toBeNull();
+    expect(window.localStorage.getItem("_an")).toBe("written by a tag");
     started.destroy();
     window.close();
   });
