@@ -386,4 +386,101 @@ describe("the drop-in with data-oc-region and data-oc-opt-out-regions", () => {
     ).not.toContain("opt-out-region");
     expect(page.document.querySelector(".oc-bar")).not.toBeNull();
   });
+  /** A browser that ignores cookies: reads are empty, writes are dropped. */
+  function ignoreCookies(page: Page): string[] {
+    const writes: string[] = [];
+    Object.defineProperty(page.window.navigator, "cookieEnabled", {
+      configurable: true,
+      value: false,
+    });
+    Object.defineProperty(page.document, "cookie", {
+      configurable: true,
+      get: () => "",
+      set: (value: string) => {
+        writes.push(value);
+      },
+    });
+    return writes;
+  }
+
+  async function startCookieDropIn(page: Page, attributes: Attributes) {
+    let sequence = 0;
+    const started = await startAutoBootstrapInTurns(
+      page.document,
+      dropInScript(page, { ...attributes, "data-oc-storage": "cookie" }),
+      {
+        idGenerator: (kind) => `${kind}-${String((sequence += 1))}`,
+        now: () => NOW,
+      },
+    );
+    cleanups.push(() => {
+      started.destroy();
+    });
+    await started.ready;
+    await settle();
+    return started;
+  }
+
+  const bases = (started: Awaited<ReturnType<typeof startCookieDropIn>>) =>
+    started.client
+      .getSnapshot()
+      .runtime.effectiveAccess.resources.map((resource) =>
+        resource.access === "allowed" ? resource.basis : "blocked",
+      );
+
+  it('does not apply the default when the browser ignores cookies with data-oc-storage="cookie"', async () => {
+    const page = openPage();
+    ignoreCookies(page);
+
+    const started = await startCookieDropIn(page, LISTED);
+
+    expect(active(page)).toEqual([]);
+    expect(bases(started)).not.toContain("opt-out-region");
+    expect(page.document.querySelector(".oc-bar")).not.toBeNull();
+    expect(started.client.getSnapshot()).toMatchObject({
+      diagnostics: [{ code: "stored-consent-invalid", reason: "read-failed" }],
+    });
+  });
+
+  it('applies the default with data-oc-storage="cookie" when the browser keeps cookies', async () => {
+    const page = openPage();
+    Object.defineProperty(page.window.navigator, "cookieEnabled", {
+      configurable: true,
+      value: true,
+    });
+    const writes: string[] = [];
+    const jar = Object.getOwnPropertyDescriptor(page.document, "cookie");
+    const nativeSet = jar?.set;
+    if (nativeSet !== undefined) {
+      Object.defineProperty(page.document, "cookie", {
+        configurable: true,
+        get: jar?.get,
+        set(value: string) {
+          writes.push(value);
+          nativeSet.call(page.document, value);
+        },
+      });
+    }
+
+    const started = await startCookieDropIn(page, LISTED);
+
+    expect(active(page)).toEqual(["analytics-script"]);
+    expect(bases(started)).toContain("opt-out-region");
+    expect(page.document.querySelector(".oc-bar")).toBeNull();
+    expect(writes).toEqual([]);
+  });
+
+  it("reports a failed read without a profile when the browser ignores cookies", async () => {
+    const page = openPage();
+    ignoreCookies(page);
+
+    const started = await startCookieDropIn(page, {});
+
+    expect(started.client.getSnapshot()).toMatchObject({
+      diagnostics: [{ code: "stored-consent-invalid", reason: "read-failed" }],
+      readiness: "invalid",
+    });
+    expect(active(page)).toEqual([]);
+    expect(page.document.querySelector(".oc-bar")).not.toBeNull();
+  });
 });
