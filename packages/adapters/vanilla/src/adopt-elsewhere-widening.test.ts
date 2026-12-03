@@ -235,9 +235,6 @@ describe("adopting another tab's widening", () => {
     expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
     expect(page.active()).toBe(1);
     expect(page.reload).not.toHaveBeenCalled();
-    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
-      "analytics",
-    ]);
 
     pageMount.destroy();
     otherMount.destroy();

@@ -3599,7 +3599,10 @@ export function createOpenCookieKernel(
   // A grant tells Consent Mode before resources start; anything else blocks first.
   // An adopted grant installed as a pending restore. Its stored state already
   // is the activated one, so nothing here stages or writes.
-  const pendAdopted = (state: PersistedConsentState) => {
+  const pendAdopted = (
+    state: PersistedConsentState,
+    baseline: ConsentRuntimeProjection,
+  ) => {
     const attempt = resumed(
       frozenState({
         pendingGrant: {
@@ -3617,6 +3620,18 @@ export function createOpenCookieKernel(
     attempt.I = true;
     attempt.p = ports();
     install(attempt, state);
+    // A correction after a conflict falls back to what the tab permitted
+    // before, not to nothing: that state's storage and scripts stay as they
+    // are. The snapshot just published still permits nothing for now.
+    attempt.b = effect(
+      Object.freeze({
+        events: EMPTY,
+        record: attempt.b.record,
+        runtime: baseline,
+      }),
+      "pending",
+      attempt.t,
+    );
     void schedule(attempt);
   };
   // A stored decision that permits nothing new is shown and its ports run on
@@ -3687,7 +3702,7 @@ export function createOpenCookieKernel(
       highWater = Math.max(highWater, stateTime(state));
       const runtime = runtimeFor(currentRecord, now());
       if (state?.record && runtime.permittedPurposeIds.length > 0) {
-        pendAdopted(state);
+        pendAdopted(state, attempt.b.runtime);
       } else {
         showAdopted(runtime);
       }
@@ -3743,7 +3758,8 @@ export function createOpenCookieKernel(
         return;
       }
       if (same(state, currentState)) return "unchanged" as const;
-      const prior = snapshot.runtime.permittedPurposeIds;
+      const baseline = snapshot.runtime;
+      const prior = baseline.permittedPurposeIds;
       adoptPersistedBase(base);
       // A grant that permits something new waits for its broadcast as a
       // restored one does: it is installed pending, so nothing it permits
@@ -3755,7 +3771,7 @@ export function createOpenCookieKernel(
           (purposeId) => !prior.includes(purposeId),
         )
       ) {
-        pendAdopted(state);
+        pendAdopted(state, baseline);
       } else {
         showAdopted(runtime, "confirmed");
       }
