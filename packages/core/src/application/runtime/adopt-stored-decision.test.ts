@@ -624,12 +624,9 @@ describe("adopting a decision another tab stored", () => {
       await flush();
 
       const heard = other.effects.slice(mark);
-      const narrowing = widthOf(heard, "reconcile", []);
-      expect(narrowing).toBeGreaterThanOrEqual(0);
+      expect(widthOf(heard, "reconcile", [])).toBeGreaterThanOrEqual(0);
       expect(widthOf(heard, "broadcast", [])).toBeGreaterThanOrEqual(0);
-      // The denied broadcast goes out before the grant's own.
-      const grantBroadcast = widthOf(heard, "broadcast", ["marketing"]);
-      expect(grantBroadcast).toBeGreaterThan(widthOf(heard, "broadcast", []));
+      expect(widthOf(heard, "broadcast", ["marketing"])).toBe(-1);
       expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
         [],
       );
@@ -637,6 +634,11 @@ describe("adopting a decision another tab stored", () => {
 
       held.release();
       await flush();
+      // The denied broadcast went out before the grant's own.
+      const all = other.effects.slice(mark);
+      expect(widthOf(all, "broadcast", ["marketing"])).toBeGreaterThan(
+        widthOf(all, "broadcast", []),
+      );
       expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
         "marketing",
       ]);

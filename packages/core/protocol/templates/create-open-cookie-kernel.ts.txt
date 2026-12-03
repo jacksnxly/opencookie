@@ -3572,15 +3572,46 @@ export function createOpenCookieKernel(
     );
     attempt.I = true;
     attempt.p = ports();
-    install(attempt, state);
     // A correction after a conflict falls back to what the tab permitted
     // before, not to nothing: that state's storage and scripts stay as they
-    // are. The snapshot just published still permits nothing for now.
+    // are. What both decisions permit is that fallback, and what only the
+    // tab's own permitted is revoked now, whatever the grant's broadcast does.
+    const waiting = attempt.b;
     attempt.b = effect(
       Object.freeze({ events: EMPTY, record: attempt.b.record, runtime: baseline }),
       "pending",
       attempt.t,
     );
+    reproject(attempt);
+    const kept = attempt.b;
+    if (kept.runtime.permittedPurposeIds.length < baseline.permittedPurposeIds.length) {
+      // The ports hear it directly: the grant owns the signal, and a signal
+      // that permits something is not the narrowing's to send. A failed port
+      // does not stop the next, and the runtime enforces the settled state.
+      snapshot = makeSnapshot("ready", kept.runtime, "confirmed");
+      publish();
+      const heard = Object.freeze({
+        events: EMPTY,
+        persistenceStatus: "confirmed" as const,
+        record: kept.record,
+        runtime: kept.runtime,
+        transitionId: identifier(options.idGenerator("transition"), "transition"),
+      });
+      const captured = attempt.p;
+      void queue(1, async () => {
+        for (const port of STEPS.expiry) {
+          try {
+            await captured[port](heard);
+          } catch {
+            // Enforced again once the grant settles.
+          }
+        }
+      });
+    }
+    attempt.b = waiting;
+    install(attempt, state);
+    // The snapshot just published still permits nothing for now.
+    attempt.b = kept;
     void schedule(attempt);
   };
   // A stored decision that permits nothing new is shown and its ports run on
