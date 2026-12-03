@@ -470,9 +470,7 @@ export function createOpenCookieBrowserBinding(
           // The client's store keeps its decision under Web Storage keys of
           // its own, which a declared pattern can match; they are never
           // deleted. A cookie store's name does not pass through the port.
-          // The client's store keeps its decision under Web Storage keys of
-          // its own, which a declared pattern can match; they are never
-          // deleted. A mount destroyed before its client has read the stored
+          // A mount destroyed before its client has read the stored
           // decision cannot know the keys the client uses, so it keeps every
           // name: nothing optional runs before the first reconcile, and the
           // next cleanup deletes what is still unpermitted. While a mount
