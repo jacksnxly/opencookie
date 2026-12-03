@@ -3673,7 +3673,9 @@ export function createOpenCookieKernel(
     } catch {
       // Left pending below.
     }
-    if (state === undefined) return;
+    // Another tab's commit in progress is not a decision yet: adopting it
+    // again would only conflict again, so the grant stays pending.
+    if (state === undefined || state?.pendingGrant) return;
     await queue(0, () => {
       // A choice made meanwhile has taken the grant over.
       if (pending !== attempt || attempt.x) return;
@@ -3702,6 +3704,10 @@ export function createOpenCookieKernel(
     activeExpiry !== undefined;
   const adoptStoredDecision = async (): Promise<OpenCookieAdoptionResult> => {
     await initialize();
+    // An adopted grant left pending (another tab's commit was in progress)
+    // settles to what the store holds now, before a new adoption.
+    const stuck = pending;
+    if (stuck?.I && !stuck.q) await settleAdopted(stuck);
     const ready = await queue(0, async () => {
       if (adoptionBusy()) return;
       // A withdrawal or rejection skips this queue. Remember the decision
