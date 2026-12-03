@@ -299,6 +299,9 @@ describe("a privacyRestrictions set never grants", () => {
       reader().read(cookie(REFUSAL), asReadOptions(options))
         .permittedPurposeIds,
     ).toEqual([]);
+    expect(
+      reader().read(cookie(REFUSAL), { now: NOW }).permittedPurposeIds,
+    ).toEqual([]);
   });
 
   it("reads an empty set as no set", () => {
@@ -444,6 +447,25 @@ describe("the profile rule holds for every read", () => {
 
     expect(error).toBeInstanceOf(TypeError);
     expect((error as TypeError).message).toContain("privacyRestrictions");
+    expect((error as TypeError).message).toContain("regionProfile");
+  });
+
+  it.each([
+    ["no cookie, from a listed region", undefined],
+    ["an accept-all cookie", cookie(ACCEPT_ALL)],
+  ])("throws for an explicit undefined set with %s", (_case, header) => {
+    const error = thrownBy(() =>
+      profiled().read(
+        header,
+        asReadOptions({
+          now: NOW,
+          privacyRestrictions: undefined,
+          region: "US",
+        }),
+      ),
+    );
+
+    expect(error).toBeInstanceOf(TypeError);
     expect((error as TypeError).message).toContain("regionProfile");
   });
 
