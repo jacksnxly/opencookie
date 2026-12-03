@@ -1,7 +1,7 @@
 {
   "algorithm": "sha384",
   "file": "dist/auto.iife.js",
-  "integrity": "sha384-K/WJJNcZwAhB++rWEiS9xlcGUv37z5KZO8NZqvWlmaq1kNZiDrR/opZIsuJlGaMJ",
+  "integrity": "sha384-2PL5ivYuN1ra0PFXpG5EU6KE0wJkSeeRT2l4Qgu3myR+lxjlqOagg3hkwdaY1nVg",
   "package": "@opencookie-dev/vanilla",
   "version": "0.6.0"
 }
