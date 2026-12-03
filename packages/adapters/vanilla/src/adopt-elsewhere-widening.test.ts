@@ -372,4 +372,87 @@ describe("adopting another tab's widening", () => {
       other.window.close();
     },
   );
+
+  it("settles an adopted grant that met another tab's staged restore once that restore ends at the same value", async () => {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    const pageMount = page.binding.mount({ document: page.document });
+    await pageMount.ready;
+    const other = openTab("other", shared);
+    const otherMount = other.binding.mount({ document: other.document });
+    await otherMount.ready;
+    await other.client.savePreferences(["analytics"]);
+    await vi.waitFor(
+      () => {
+        expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+          "analytics",
+        ]);
+      },
+      { interval: 50, timeout: 2_000 },
+    );
+    await settle();
+    page.window.localStorage.setItem("an_1", "vendor-id");
+
+    const pageHeld: { release: () => void } = { release: () => undefined };
+    page.holds.broadcast = new Promise<void>((resolve) => {
+      pageHeld.release = resolve;
+    });
+    await other.client.savePreferences(["analytics", "marketing"]);
+    await vi.waitFor(
+      () => {
+        expect(page.client.getSnapshot().pendingGrant?.phase).toBe("broadcast");
+      },
+      { interval: 20, timeout: 2_000 },
+    );
+    // A third tab loads and stages its restore of that state.
+    const third = openTab("third", shared);
+    const thirdHeld: { release: () => void } = { release: () => undefined };
+    third.holds.broadcast = new Promise<void>((resolve) => {
+      thirdHeld.release = resolve;
+    });
+    const thirdMount = third.binding.mount({ document: third.document });
+    void thirdMount.ready.catch(() => undefined);
+    await vi.waitFor(
+      () => {
+        expect(shared.get(KEY)).toContain("pendingGrant");
+      },
+      { interval: 10, timeout: 2_000 },
+    );
+    const storageEvent = () =>
+      page.window.dispatchEvent(
+        new page.window.StorageEvent("storage", { key: KEY }),
+      );
+    storageEvent();
+    pageHeld.release();
+    await settle();
+    thirdHeld.release();
+    await vi.waitFor(
+      () => {
+        expect(shared.get(KEY)).not.toContain("pendingGrant");
+      },
+      { interval: 10, timeout: 2_000 },
+    );
+    storageEvent();
+    await vi.waitFor(
+      () => {
+        expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+          "analytics",
+          "marketing",
+        ]);
+      },
+      { interval: 50, timeout: 4_000 },
+    );
+    await settle();
+
+    expect(page.client.getSnapshot().pendingGrant).toBeUndefined();
+    expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
+    expect(page.active()).toBe(2);
+    expect(page.reload).not.toHaveBeenCalled();
+    pageMount.destroy();
+    otherMount.destroy();
+    thirdMount.destroy();
+    page.window.close();
+    other.window.close();
+    third.window.close();
+  }, 15_000);
 });
