@@ -783,5 +783,57 @@ describe("adopting a decision another tab stored", () => {
       );
       expect(other.writes()).toBe(writesBefore);
     });
+
+    it("settles a stuck adopted grant on refresh once the other tab's commit has finished", async () => {
+      const { commit, deciding, held, other, storage } = await staged();
+      const writesBefore = other.writes();
+      held.release();
+      await flush();
+      commit.release();
+      await flush();
+      expect(storage.get(key)).not.toContain("pendingGrant");
+      expect(other.client.getSnapshot().pendingGrant?.phase).toBe("broadcast");
+
+      void other.client.refresh().catch(() => undefined);
+      await flush();
+
+      const fresh = tab("fresh", storage, "policy-1", two);
+      await fresh.client.initialize();
+      expect(other.client.getSnapshot().pendingGrant).toBeUndefined();
+      expect(other.client.getSnapshot().record?.recordId).toBe(
+        deciding.client.getSnapshot().record?.recordId,
+      );
+      expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+        fresh.client.getSnapshot().runtime.permittedPurposeIds,
+      );
+      expect(other.writes()).toBe(writesBefore);
+    });
+
+    it("leaves an adopted grant whose broadcast is in flight alone on refresh", async () => {
+      const storage = new Map<string, string>();
+      const deciding = tab("deciding", storage, "policy-1", two);
+      const other = tab("other", storage, "policy-1", two);
+      await deciding.client.initialize();
+      await other.client.initialize();
+      await deciding.client.savePreferences(["analytics"]);
+      const held = gate();
+      other.holds.broadcast = held.held;
+      expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+        "adopted",
+      );
+      await flush();
+      const before = other.calls.length;
+
+      void other.client.refresh().catch(() => undefined);
+      await flush();
+
+      expect(other.calls).toHaveLength(before);
+      expect(other.client.getSnapshot().pendingGrant?.phase).toBe("broadcast");
+      held.release();
+      await flush();
+      expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+        "analytics",
+      ]);
+    });
   });
 });
