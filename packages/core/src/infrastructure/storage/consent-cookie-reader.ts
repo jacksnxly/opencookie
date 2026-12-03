@@ -106,8 +106,10 @@ export interface ConsentCookieReadOptions {
    * (`purposeIds`, `resourceIds`, `serviceIds`). Every purpose that depends on
    * a restricted one is restricted too. It only restricts, never grants, and
    * an empty set restricts nothing. Only an own data property is read. An
-   * absent or `undefined` value means none, and a malformed value, or one held
-   * through an accessor, throws a `TypeError`. It cannot be passed to a reader
+   * absent or `undefined` value means none, except on a reader with a
+   * `regionProfile` and no `globalPrivacyControl`, where a read without the
+   * set throws a `TypeError`. A malformed value, or one held through an
+   * accessor, throws a `TypeError`. It cannot be passed to a reader
    * created with `globalPrivacyControl`, which throws a `TypeError`; the
    * browser bootstrap refuses the same pair.
    */
@@ -115,7 +117,9 @@ export interface ConsentCookieReadOptions {
   /**
    * The request's `Sec-GPC` header. Only exactly `1` is the signal. A request
    * that repeats the header, joined with commas, carries it when any copy is
-   * exactly `1`.
+   * exactly `1`. A reader created without `globalPrivacyControl` ignores it,
+   * including one with a `regionProfile`: the site resolves the signal into
+   * `privacyRestrictions` itself.
    */
   readonly secGpc?: string | null | undefined;
 }
