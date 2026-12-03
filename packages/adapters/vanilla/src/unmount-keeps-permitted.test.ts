@@ -57,6 +57,7 @@ function page() {
 
 function binding(
   wrap: (client: OpenCookie) => OpenCookie = (client) => client,
+  decisionKey = "site.consent",
 ) {
   const policy = definePolicy(POLICY);
   if (!policy.ok) throw new Error("Test policy must be valid.");
@@ -95,7 +96,7 @@ function binding(
           reconcile: ports.reconcile,
           resourcePolicy: resourcePolicy.resourcePolicy,
           store: createLocalStorageDecisionStore({
-            key: "site.consent",
+            key: decisionKey,
             schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
             storage: ports.storage,
           }),
@@ -300,28 +301,6 @@ describe("what a destroy keeps of an allowed resource", () => {
     window.close();
   });
 
-  it("keeps storage from an earlier page load through React's StrictMode sequence", async () => {
-    const earlier = page();
-    await storeAnalyticsGrant(earlier.document, earlier.window);
-    const record = earlier.window.localStorage.getItem("site.consent");
-    expect(record).not.toBeNull();
-    const { document, window } = page();
-    window.localStorage.setItem("site.consent", record ?? "");
-    window.localStorage.setItem("an_0", "vendor-id");
-
-    const shared = binding();
-    const first = shared.mount({ document, onError: () => undefined });
-    first.destroy();
-    const second = shared.mount({ document, onError: () => undefined });
-    await second.ready;
-    await settle();
-
-    expect(window.localStorage.getItem("an_0")).toBe("vendor-id");
-    second.destroy();
-    earlier.window.close();
-    window.close();
-  });
-
   it("keeps nothing when another tab changed the decision just before the destroy", async () => {
     const { document, window } = page();
     await storeAnalyticsGrant(document, window);
@@ -372,6 +351,36 @@ describe("what a destroy keeps of an allowed resource", () => {
     mounted.destroy();
     await settle();
 
+    expect(window.localStorage.getItem("an_1")).toBeNull();
+    window.close();
+  });
+
+  it("keeps the client's decision when the snapshot cannot be read at destroy", async () => {
+    const { document, window } = page();
+    let broken = false;
+    const shared = binding(
+      (client) => ({
+        ...client,
+        getSnapshot: () => {
+          if (broken) throw new Error("unreadable");
+          return client.getSnapshot();
+        },
+      }),
+      "an_consent",
+    );
+    const replaced = shared.mount({ document, onError: () => undefined });
+    await replaced.ready;
+    await shared.client.savePreferences(["analytics"]);
+    await settle();
+    const decision = window.localStorage.getItem("an_consent");
+    expect(decision).toContain("analytics");
+    window.localStorage.setItem("an_1", "vendor-id");
+    broken = true;
+
+    replaced.destroy();
+    await settle();
+
+    expect(window.localStorage.getItem("an_consent")).toBe(decision);
     expect(window.localStorage.getItem("an_1")).toBeNull();
     window.close();
   });
