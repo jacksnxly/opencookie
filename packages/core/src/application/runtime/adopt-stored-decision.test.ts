@@ -553,8 +553,10 @@ describe("adopting a decision another tab stored", () => {
       await new Promise((resolve) => setTimeout(resolve, 5));
 
       expect(ticked).toBe(true);
+      // The adopted grant's own broadcast, then the corrective one that tells
+      // the host nothing is permitted.
       expect(other.calls.filter((call) => call === "broadcast")).toHaveLength(
-        1,
+        2,
       );
       const snapshot = other.client.getSnapshot();
       expect(snapshot.pendingGrant?.phase).toBe("broadcast");
