@@ -60,7 +60,7 @@ function openTab(name: string, shared: Map<string, string>) {
   });
   declare(document, "analytics", "an");
   declare(document, "marketing", "mk");
-  const holds: { broadcast?: Promise<void> } = {};
+  const holds: { broadcast?: Promise<void>; failBroadcast?: boolean } = {};
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
     operations: [{ id: "aggregate-measurement" }],
@@ -94,7 +94,10 @@ function openTab(name: string, shared: Map<string, string>) {
   const binding = createOpenCookieBrowserBinding({
     createClient: (ports) => {
       client = createOpenCookie({
-        broadcast: () => holds.broadcast ?? Promise.resolve(),
+        broadcast: () =>
+          holds.failBroadcast
+            ? Promise.reject(new Error("broadcast failed"))
+            : (holds.broadcast ?? Promise.resolve()),
         consentDurationMs: 86_400_000,
         idGenerator: (kind) => `${kind}-${name}-${ports.idGenerator(kind)}`,
         now: ports.now,
@@ -304,5 +307,69 @@ describe("adopting another tab's widening", () => {
       other.window.close();
     },
     15_000,
+  );
+
+  it.each([
+    ["hangs", "hang"],
+    ["rejects", "reject"],
+    ["settles", "settle"],
+  ] as const)(
+    "stops what an adopted decision revokes at once while its broadcast %s, and reloads once",
+    async (_name, mode) => {
+      const shared = new Map<string, string>();
+      const page = openTab("page", shared);
+      const pageMount = page.binding.mount({
+        document: page.document,
+        onError: () => undefined,
+      });
+      await pageMount.ready;
+      const other = openTab("other", shared);
+      const otherMount = other.binding.mount({ document: other.document });
+      await otherMount.ready;
+      await other.client.savePreferences(["analytics"]);
+      await vi.waitFor(
+        () => {
+          expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+            ["analytics"],
+          );
+        },
+        { interval: 50, timeout: 2_000 },
+      );
+      await settle();
+      page.window.localStorage.setItem("an_1", "vendor-id");
+      expect(page.active()).toBe(1);
+      expect(page.reload).not.toHaveBeenCalled();
+
+      if (mode === "hang") page.holds.broadcast = new Promise<void>(() => {});
+      if (mode === "reject") page.holds.failBroadcast = true;
+      await other.client.savePreferences(["marketing"]);
+      await vi.waitFor(
+        () => {
+          expect(page.reload).toHaveBeenCalledTimes(1);
+        },
+        { interval: 50, timeout: 3_000 },
+      );
+      await settle();
+      await settle();
+
+      expect(page.window.localStorage.getItem("an_1")).toBeNull();
+      expect(
+        page.document.querySelectorAll(
+          'script[data-oc-active-resource="analytics-script"]',
+        ).length,
+      ).toBe(0);
+      if (mode !== "settle") {
+        expect(
+          page.document.querySelectorAll(
+            'script[data-oc-active-resource="marketing-script"]',
+          ).length,
+        ).toBe(0);
+      }
+      expect(page.reload).toHaveBeenCalledTimes(1);
+      pageMount.destroy();
+      otherMount.destroy();
+      page.window.close();
+      other.window.close();
+    },
   );
 });
