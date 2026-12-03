@@ -385,6 +385,76 @@ describe("what a destroy keeps of an allowed resource", () => {
     window.close();
   });
 
+  it("deletes nothing and reports the error when destroyed before the first read while the snapshot cannot be read", async () => {
+    const { document, window } = page();
+    const earlier = binding(undefined, "an_consent");
+    const earlierMount = earlier.mount({ document });
+    await earlierMount.ready;
+    await earlier.client.savePreferences(["analytics"]);
+    await settle();
+    const decision = window.localStorage.getItem("an_consent");
+    expect(decision).toContain("analytics");
+    earlierMount.destroy();
+    await settle();
+    document.body.innerHTML = `<main></main>${SCRIPTS}`;
+    const failure = new Error("unreadable");
+    const errors: unknown[] = [];
+    let broken = false;
+    const shared = binding(
+      (client) => ({
+        ...client,
+        getSnapshot: () => {
+          if (broken) throw failure;
+          return client.getSnapshot();
+        },
+      }),
+      "an_consent",
+    );
+
+    const mounted = shared.mount({
+      document,
+      onError: (error) => errors.push(error),
+    });
+    broken = true;
+    mounted.destroy();
+    await mounted.ready.catch((error: unknown) => errors.push(error));
+    await settle();
+
+    expect(window.localStorage.getItem("an_consent")).toBe(decision);
+    expect(errors).toContain(failure);
+    window.close();
+  });
+
+  it("keeps an allowed resource's storage by the decision the page last applied when its declaration leaves with the destroy", async () => {
+    const { document, window } = page();
+    await storeAnalyticsGrant(document, window);
+    const other = new Window({ url: "https://app.example.test/" });
+    const otherDocument = other.document as unknown as Document;
+    otherDocument.body.innerHTML = `<main></main>${SCRIPTS}`;
+    const withdrawing = binding();
+    const otherMount = withdrawing.mount({ document: otherDocument });
+    await otherMount.ready;
+    await withdrawing.client.savePreferences([]);
+    await settle();
+    const withdrawal = other.localStorage.getItem("site.consent");
+    expect(withdrawal).not.toBeNull();
+
+    const mounted = binding().mount({ document, onError: () => undefined });
+    await mounted.ready;
+    await settle();
+    window.localStorage.setItem("an_1", "vendor-id");
+    window.localStorage.setItem("site.consent", withdrawal ?? "");
+
+    mounted.destroy();
+    document.querySelectorAll("script").forEach((node) => node.remove());
+    await settle();
+
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+    otherMount.destroy();
+    other.close();
+    window.close();
+  });
+
   it("keeps an allowed iframe's declared storage on destroy and deletes a refused one's", async () => {
     const { document, window } = page();
     document.body.innerHTML =
