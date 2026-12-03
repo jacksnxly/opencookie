@@ -183,4 +183,129 @@ describe("adopting another tab's widening", () => {
     page.window.close();
     other.window.close();
   });
+
+  it("keeps what the page permitted when another tab's load stages the stored grant during the widening", async () => {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    const pageMount = page.binding.mount({ document: page.document });
+    await pageMount.ready;
+    const other = openTab("other", shared);
+    const otherMount = other.binding.mount({ document: other.document });
+    await otherMount.ready;
+    await other.client.savePreferences(["analytics"]);
+    await vi.waitFor(
+      () => {
+        expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+          "analytics",
+        ]);
+      },
+      { interval: 50, timeout: 2_000 },
+    );
+    await settle();
+    page.window.localStorage.setItem("an_1", "vendor-id");
+    expect(page.active()).toBe(1);
+
+    const held: { release: () => void } = { release: () => undefined };
+    page.holds.broadcast = new Promise<void>((resolve) => {
+      held.release = resolve;
+    });
+    await other.client.savePreferences(["analytics", "marketing"]);
+    await vi.waitFor(
+      () => {
+        expect(page.client.getSnapshot().pendingGrant?.phase).toBe("broadcast");
+      },
+      { interval: 50, timeout: 2_000 },
+    );
+    // A third tab loads and stages the stored grant while the page waits.
+    const third = openTab("third", shared);
+    third.holds.broadcast = new Promise<void>(() => undefined);
+    const thirdMount = third.binding.mount({ document: third.document });
+    void thirdMount.ready.catch(() => undefined);
+    await vi.waitFor(
+      () => {
+        expect(shared.get(KEY)).toContain("pendingGrant");
+      },
+      { interval: 50, timeout: 2_000 },
+    );
+
+    held.release();
+    await settle();
+    await settle();
+
+    expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
+    expect(page.active()).toBe(1);
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+
+    pageMount.destroy();
+    otherMount.destroy();
+    thirdMount.destroy();
+    page.window.close();
+    other.window.close();
+    third.window.close();
+  });
+
+  it.each([
+    ["through a widening that cannot activate", true],
+    ["adopted directly", false],
+  ] as const)(
+    "reloads the tab once when a refusal reaches it %s",
+    async (_name, widening) => {
+      const shared = new Map<string, string>();
+      const page = openTab("page", shared);
+      const pageMount = page.binding.mount({ document: page.document });
+      await pageMount.ready;
+      const other = openTab("other", shared);
+      const otherMount = other.binding.mount({ document: other.document });
+      await otherMount.ready;
+      await other.client.savePreferences(["analytics"]);
+      await vi.waitFor(
+        () => {
+          expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+            ["analytics"],
+          );
+        },
+        { interval: 50, timeout: 2_000 },
+      );
+      await settle();
+      expect(page.active()).toBe(1);
+      expect(page.reload).not.toHaveBeenCalled();
+
+      const held: { release: () => void } = { release: () => undefined };
+      if (widening) {
+        page.holds.broadcast = new Promise<void>((resolve) => {
+          held.release = resolve;
+        });
+        await other.client.savePreferences(["analytics", "marketing"]);
+        await vi.waitFor(
+          () => {
+            expect(page.client.getSnapshot().pendingGrant?.phase).toBe(
+              "broadcast",
+            );
+          },
+          { interval: 50, timeout: 2_000 },
+        );
+      }
+      await other.client.rejectAll();
+      if (widening) {
+        held.release();
+      }
+      await vi.waitFor(
+        () => {
+          expect(page.client.getSnapshot().record?.method).toBe("reject-all");
+        },
+        { interval: 50, timeout: 3_000 },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
+
+      expect(page.reload).toHaveBeenCalledTimes(1);
+      pageMount.destroy();
+      otherMount.destroy();
+      page.window.close();
+      other.window.close();
+    },
+    15_000,
+  );
 });
