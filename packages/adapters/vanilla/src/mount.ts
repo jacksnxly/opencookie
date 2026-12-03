@@ -1231,8 +1231,12 @@ export function mountOpenCookieHost(
   // decision.
   let restored = false;
   // True after a start that failed to read the stored decision, until a later
-  // read settles. Core reads again on its next refresh, adoption or choice.
+  // read shows in the snapshot. Core reads again on its next refresh,
+  // adoption or choice. `settlingRead` then holds until the grant that read
+  // restored, if any, is no longer pending, when the baselines for the next
+  // decision are taken.
   let awaitingRead = false;
+  let settlingRead = false;
   // The transitions of the grants that were pending when the page loaded: a
   // decision it restores, or a stored choice it resumes. Only `initialize()`
   // leaves a grant pending before it resolves: a choice waits for it, and an
@@ -1594,14 +1598,30 @@ export function mountOpenCookieHost(
   });
   const unsubscribe = client.subscribe(() => {
     if (awaitingRead && client.getSnapshot().readiness !== "uninitialized") {
-      // The late read restores the stored decision, as the start would have.
-      // It is announced as a change but not sent to other tabs, which hold
-      // the record already, and it is no choice made here, so no hook runs.
+      // The late read settles like a start. It is announced as a change but
+      // not sent to other tabs, which hold the record already, and it is no
+      // choice made here, so no hook runs. A grant it shows pending is one the
+      // page loaded with, and keeps its storage while it is pending.
       awaitingRead = false;
+      settlingRead = true;
       announcedDecision = decisionIdentity();
-      allowedWhenStored = allowedResources();
-      permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
+      noteLoadedGrant();
       if (!destroyed) deleteUnpermittedStores();
+    }
+    if (settlingRead) {
+      const { pendingGrant } = client.getSnapshot();
+      if (
+        pendingGrant === undefined ||
+        !loadedTransitions.has(pendingGrant.transitionId)
+      ) {
+        // The restored grant has activated, or failed and been replaced, or
+        // the read restored none. What it allows is what the next decision
+        // is compared against.
+        settlingRead = false;
+        allowedWhenStored = allowedResources();
+        permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
+        if (!destroyed) deleteUnpermittedStores();
+      }
     }
     // Until the page has loaded, a pending grant is one it loaded with.
     if (!restored) noteLoadedGrant();
@@ -1638,11 +1658,14 @@ export function mountOpenCookieHost(
     },
     (error: unknown) => {
       // A page that cannot read its stored decision has settled as one that
-      // permits nothing. Record that as announced, with no event, so the
-      // failure itself announces nothing. Until a later read succeeds, the
-      // client announces nothing, whatever it started from. That read is
-      // handled in the subscription above, and a choice after it is announced
-      // and cleaned up like any other. Its purposes lose their storage now.
+      // permits nothing, unless its client was created with an initial
+      // record: the client's uninitialized snapshot still permits what that
+      // record permits, so that storage is kept until a read succeeds.
+      // Record the empty list as announced, with no event, so the failure
+      // itself announces nothing. Until a later read succeeds, the client
+      // announces nothing. That read is handled in the subscription above,
+      // and a choice after it is announced and cleaned up like any other.
+      // What the runtime does not permit loses its storage now.
       announcedPermitted = Object.freeze([]);
       restored = true;
       awaitingRead = true;
