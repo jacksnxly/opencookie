@@ -369,13 +369,13 @@ export function createVanillaBrowserRuntime(
   // Every element's cleanup keeps what this runtime keeps.
   const keepOptionFor = (resourceId: string): VanillaControllerKeep => ({
     keepStorageName: (name, purposeId) => {
-      if (!destroyed) return options.keepStorageName?.(name) === true;
-      // After a destroy a keep that cannot be decided keeps nothing.
+      // The runtime's own keep (the decision keys and the first read) throws
+      // as before; the error is not swallowed.
+      if (options.keepStorageName?.(name) === true) return true;
+      if (!destroyed) return false;
+      // An allowed resource's keep that cannot be decided keeps nothing.
       try {
-        return (
-          options.keepStorageName?.(name) === true ||
-          (!decisionStale && resourceKept(resourceId, purposeId))
-        );
+        return !decisionStale && resourceKept(resourceId, purposeId);
       } catch {
         return false;
       }
