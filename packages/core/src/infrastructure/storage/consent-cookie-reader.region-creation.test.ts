@@ -252,9 +252,7 @@ describe("creating a reader with a region profile", () => {
     for (const globalPrivacyControl of [{ purposeIds: ["advertising"] }]) {
       const error = thrownBy(() =>
         create({
-          ...(globalPrivacyControl === undefined
-            ? {}
-            : { globalPrivacyControl }),
+          globalPrivacyControl,
           installedPolicy: INSTALLED,
           regionProfile: VALID,
         }),

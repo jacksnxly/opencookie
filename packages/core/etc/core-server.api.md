@@ -25,6 +25,7 @@ export interface ConsentCookieReaderOptions {
 // @public (undocumented)
 export interface ConsentCookieReadOptions {
     readonly now: number;
+    readonly privacyRestrictions?: ProcessingRestrictionSet | undefined;
     readonly region?: string | null | undefined;
     readonly secGpc?: string | null | undefined;
 }
@@ -68,6 +69,18 @@ export interface InstalledOpenCookiePolicy {
     readonly policy: unknown;
     // (undocumented)
     readonly policyVersion: string;
+}
+
+// @public (undocumented)
+export interface ProcessingRestrictionSet {
+    // (undocumented)
+    readonly purposeIds: readonly string[];
+    // (undocumented)
+    readonly resourceIds: readonly string[];
+    // (undocumented)
+    readonly serviceIds: readonly string[];
+    // (undocumented)
+    readonly source: "gpc";
 }
 
 ```
