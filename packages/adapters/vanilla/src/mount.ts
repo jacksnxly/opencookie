@@ -1600,7 +1600,9 @@ export function mountOpenCookieHost(
     if (awaitingRead && client.getSnapshot().readiness !== "uninitialized") {
       // The late read settles like a start. It is announced as a change but
       // not sent to other tabs, which hold the record already, and it is no
-      // choice made here, so no hook runs. A grant it shows pending is one the
+      // choice made here, so no hook runs. That holds for a grant it resumes
+      // too, once it activates. A refusal made while that grant is pending is
+      // a choice, and is sent and hooked. A grant it shows pending is one the
       // page loaded with, and keeps its storage while it is pending.
       awaitingRead = false;
       settlingRead = true;
@@ -1618,6 +1620,11 @@ export function mountOpenCookieHost(
         // the read restored none. What it allows is what the next decision
         // is compared against.
         settlingRead = false;
+        // A grant the late read resumed has activated. As at a start, its
+        // activation is neither sent to other tabs nor handed to a hook.
+        if (client.getSnapshot().grantActivation === "active") {
+          announcedDecision = decisionIdentity();
+        }
         allowedWhenStored = allowedResources();
         permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
         if (!destroyed) deleteUnpermittedStores();
