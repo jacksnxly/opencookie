@@ -16,7 +16,7 @@ The site's server decides the visitor's region, for example from its own edge or
 
 ## Set it up in code
 
-Pass `regionProfile` to `createOpenCookie`, or to `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead`, which hand it on as it is.
+Pass `regionProfile` to `createOpenCookie`, or to `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead`, which hand it on as it is. A profile needs Global Privacy Control for each of its purposes: `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead` throw a `TypeError` unless `globalPrivacyControl.purposeIds` lists every purpose in `optOutPurposeIds`, or `privacyRestrictions` is passed because the site resolves the signal itself. A `createOpenCookie` client cannot see that wiring, so give it `privacyRestrictions` resolved for those purposes.
 
 <RunnableSample id="region-profiles" title="create-regional-client.ts" />
 
@@ -26,12 +26,13 @@ Pass `regionProfile` to `createOpenCookie`, or to `bootstrapOpenCookie` and `boo
 
 ## Set it up in the drop-in
 
-The one-line drop-in has one purpose, `data-oc-purpose-id` (`analytics` unless you set it). Two attributes on its script tag set the profile for that purpose:
+The one-line drop-in has one purpose, `data-oc-purpose-id` (`analytics` unless you set it). Three attributes on its script tag set the profile for that purpose:
 
 - `data-oc-opt-out-regions` lists the regions, separated by whitespace, for example `data-oc-opt-out-regions="US CA-ON"`. Without it, there is no profile. A malformed list stops the drop-in as its other malformed attributes do: it throws a `TypeError`, shows no banner and runs nothing optional.
+- `data-oc-gpc-purpose-id` names the drop-in's purpose, so Global Privacy Control restricts it. The list requires it: `data-oc-opt-out-regions` without it throws `TypeError("data-oc-opt-out-regions requires data-oc-gpc-purpose-id.")` and the drop-in shows no banner and runs nothing optional.
 - `data-oc-region` is the visitor's region, written by the site's server into the page. Without it, or when it is empty, the region is unknown and the page is opt-in.
 
-For a visitor in California on a site that lists the United States, add `data-oc-opt-out-regions="US"` and `data-oc-region="US-CA"` to the drop-in's script tag as [Plain HTML](/getting-started/plain-html/) shows it, with its pinned `integrity`.
+For a visitor in California on a site that lists the United States, add `data-oc-opt-out-regions="US"`, `data-oc-gpc-purpose-id` and `data-oc-region="US-CA"` to the drop-in's script tag as [Plain HTML](/getting-started/plain-html/) shows it, with its pinned `integrity`.
 
 ## When the default applies
 
@@ -56,7 +57,7 @@ Before the read, after a store that cannot be read or holds something invalid, w
 
 ## Signals
 
-Global Privacy Control only restricts. When it is on for a purpose the profile names, that purpose and every purpose that depends on it stay blocked, and the signal never adds a purpose. See [GPC and Consent Mode](/recipes/signals/).
+A profile requires Global Privacy Control for its purposes, and a missing one throws a `TypeError` as described above. Global Privacy Control only restricts. When it is on for a purpose the profile names, that purpose and every purpose that depends on it stay blocked, and the signal never adds a purpose. See [GPC and Consent Mode](/recipes/signals/).
 
 ## Consent Mode
 
@@ -64,7 +65,7 @@ Under the default, the denied Consent Mode default still goes first. A signal wh
 
 ## On the server
 
-`createConsentCookieReader` takes the same lists as `regionProfile` (`optOutRegions` and `optOutPurposeIds`; a `region` given there is ignored) when it is created, and `read` takes the visitor's `region` with each request. Only a request with no decision cookie from a listed region changes: its first-visit result lists the profile's purposes as permitted, less those `globalPrivacyControl` restricts for `Sec-GPC: 1` and their dependants, and carries `prompt: false`. Every request with a decision cookie reads as without a profile. See [Read the decision on the server](/recipes/server-side-consent/#opt-out-regions).
+`createConsentCookieReader` takes the same lists as `regionProfile` (`optOutRegions` and `optOutPurposeIds`; a `region` given there is ignored) when it is created, and `read` takes the visitor's `region` with each request. The reader requires `globalPrivacyControl` listing each profile purpose and throws a `TypeError` without it. Only a request with no decision cookie from a listed region changes: its first-visit result lists the profile's purposes as permitted, less those `globalPrivacyControl` restricts for `Sec-GPC: 1` and their dependants, and carries `prompt: false`. Every request with a decision cookie reads as without a profile. See [Read the decision on the server](/recipes/server-side-consent/#opt-out-regions).
 
 ## What OpenCookie does not do
 
