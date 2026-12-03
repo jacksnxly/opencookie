@@ -1227,6 +1227,8 @@ export function mountOpenCookieHost(
   // Identities another tab already announced. Adopting one is not announced
   // again; a decision this tab makes has a different identity and is.
   const heardDecisions = new Set<string>();
+  // True once the start has settled, whether or not it read the stored
+  // decision.
   let restored = false;
   // The transitions of the grants that were pending when the page loaded: a
   // decision it restores, or a stored choice it resumes. Only `initialize()`
@@ -1617,8 +1619,13 @@ export function mountOpenCookieHost(
       if (!destroyed) announcePermitted();
     },
     (error: unknown) => {
-      // A page that cannot read its stored decision permits nothing, so its
-      // purposes lose their storage, though no change is announced.
+      // A page that cannot read its stored decision has settled as one that
+      // permits nothing. Record that as announced, with no event, so the
+      // failure itself announces nothing but a decision stored from now on
+      // is announced and cleaned up like any other. Its purposes lose their
+      // storage now.
+      announcedPermitted = Object.freeze([]);
+      restored = true;
       if (!destroyed) deleteUnpermittedStores();
       throw error;
     },
