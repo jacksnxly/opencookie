@@ -143,6 +143,16 @@ describe("Consent Mode at expiry when a declared cookie cannot be deleted", () =
     await expect(started.client.refresh()).rejects.toThrow("could not enforce");
     // The denied update was attempted, so a skipped broadcast would fail here.
     expect(deniedAttempts).toBeGreaterThan(0);
+    // The cleanup's failure is the only one reported: the denied update's own
+    // failure is not.
+    expect(
+      reported.filter(
+        (error) =>
+          !String((error as { message?: unknown }).message).includes(
+            "could not enforce",
+          ),
+      ),
+    ).toEqual([]);
     started.destroy();
     consoleError.mockRestore();
     window.close();
