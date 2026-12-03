@@ -314,13 +314,12 @@ describe("a page whose start failed, once a later read succeeds", () => {
     await client.rejectAll();
     await settle();
 
-    expect(changes).toEqual([
-      { permitted: ["analytics"], restored: false, revoked: [] },
-      { permitted: [], restored: false, revoked: ["analytics"] },
-    ]);
+    // Core narrows before it publishes the restored grant, so this tab never
+    // permitted or allowed anything: there is nothing to announce or reload.
+    expect(changes).toEqual([]);
     expect(posts).toHaveLength(1);
     expect(window.localStorage.getItem("an_1")).toBeNull();
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
     mounted.destroy();
     window.close();
   });

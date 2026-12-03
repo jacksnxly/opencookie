@@ -1230,6 +1230,9 @@ export function mountOpenCookieHost(
   // True once the start has settled, whether or not it read the stored
   // decision.
   let restored = false;
+  // True after a start that failed to read the stored decision, until a later
+  // read settles. Core reads again on its next refresh, adoption or choice.
+  let awaitingRead = false;
   // The transitions of the grants that were pending when the page loaded: a
   // decision it restores, or a stored choice it resumes. Only `initialize()`
   // leaves a grant pending before it resolves: a choice waits for it, and an
@@ -1370,6 +1373,11 @@ export function mountOpenCookieHost(
     );
   };
   const announcePermitted = (): void => {
+    // A client that has not read the store announces nothing, whatever it
+    // started from.
+    if (awaitingRead && client.getSnapshot().readiness === "uninitialized") {
+      return;
+    }
     const { runtime } = client.getSnapshot();
     const previous = announcedPermitted;
     const kept = keptPurposes().filter(
@@ -1585,6 +1593,16 @@ export function mountOpenCookieHost(
     if (restored) announcePermitted();
   });
   const unsubscribe = client.subscribe(() => {
+    if (awaitingRead && client.getSnapshot().readiness !== "uninitialized") {
+      // The late read restores the stored decision, as the start would have.
+      // It is announced as a change but not sent to other tabs, which hold
+      // the record already, and it is no choice made here, so no hook runs.
+      awaitingRead = false;
+      announcedDecision = decisionIdentity();
+      allowedWhenStored = allowedResources();
+      permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
+      if (!destroyed) deleteUnpermittedStores();
+    }
     // Until the page has loaded, a pending grant is one it loaded with.
     if (!restored) noteLoadedGrant();
     render();
@@ -1621,11 +1639,13 @@ export function mountOpenCookieHost(
     (error: unknown) => {
       // A page that cannot read its stored decision has settled as one that
       // permits nothing. Record that as announced, with no event, so the
-      // failure itself announces nothing but a decision stored from now on
-      // is announced and cleaned up like any other. Its purposes lose their
-      // storage now.
+      // failure itself announces nothing. Until a later read succeeds, the
+      // client announces nothing, whatever it started from. That read is
+      // handled in the subscription above, and a choice after it is announced
+      // and cleaned up like any other. Its purposes lose their storage now.
       announcedPermitted = Object.freeze([]);
       restored = true;
+      awaitingRead = true;
       if (!destroyed) deleteUnpermittedStores();
       throw error;
     },
