@@ -1,6 +1,6 @@
 {
   "name": "@opencookie-dev/core",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "description": "Framework-independent OpenCookie domain and application core",
   "license": "MIT",
   "repository": {

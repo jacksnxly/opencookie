@@ -1,5 +1,0 @@
----
-"@opencookie-dev/vanilla": minor
----
-
-A declared script can now wait until the page has loaded or the visitor first interacts. Add `data-oc-start="load"`, `"interaction"` or `"load interaction"` to a blocked `<script>`: once its purpose is permitted, it starts when the window's `load` event has fired, at the visitor's first `pointerdown`, `keydown`, `touchstart` or `wheel`, or at whichever comes first, and at once when that has already happened, such as a press on Accept all. Consent gates it as before, and the purpose is announced and its storage kept at the grant; only the script waits. A start withdrawn before its trigger never happens and reloads nothing, and once the script has run, turning its purpose off reloads the tab as for any script. An empty value, an unknown or repeated word, a comma-separated list, or the attribute on an iframe is refused and reported like any malformed declaration, and the browser binding's `mount()` throws for it. The bootstrap, the drop-in and the browser binding all read it.

@@ -1,5 +1,18 @@
 # @opencookie-dev/nuxt
 
+## 0.2.2
+
+### Patch Changes
+
+- 7bd83af: Update `@nuxt/kit` and `@nuxt/schema`, which the module uses to add its plugin and type declarations, to 4.7.1.
+- 8c5d60f: Nuxt 4.7 and later no longer warn `NUXT_B2013` when they build a site that uses the module: its plugin now hands `defineNuxtPlugin` a function, which Nuxt can read at build time. The plugin runs as before.
+- Updated dependencies [184e9fc]
+- Updated dependencies [f267fcd]
+- Updated dependencies [dfae9a7]
+- Updated dependencies [8d521c5]
+  - @opencookie-dev/core@0.3.0
+  - @opencookie-dev/vue@0.2.1
+
 ## 0.2.1
 
 ### Patch Changes
