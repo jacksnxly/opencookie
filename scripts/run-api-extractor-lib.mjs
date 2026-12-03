@@ -97,6 +97,16 @@ export function stageCoreApplicationApiDeclaration(rootDir) {
   writeFileSync(
     join(stage, "reconciliation-external.d.ts"),
     [
+      'declare module "@opencookie-dev/core" {',
+      ...[
+        "DefinedPolicy",
+        "DefinedPolicyCategory",
+        "DefinedPolicyPurpose",
+        "DefinedPolicyReference",
+        "PolicyCategoryTranslation",
+        "PolicyPurposeTranslation",
+      ].map((name) => `  export type ${name} = object;`),
+      "}",
       'declare module "@opencookie-dev/core/reconciliation" {',
       "  export type ConsentPolicyReconciliation = object;",
       "}",
