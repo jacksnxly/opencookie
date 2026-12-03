@@ -3632,15 +3632,7 @@ export function createOpenCookieKernel(
     // are. What both decisions permit is that fallback, and what only the
     // tab's own permitted is revoked now, whatever the grant's broadcast does.
     const waiting = attempt.b;
-    attempt.b = effect(
-      Object.freeze({
-        events: EMPTY,
-        record: attempt.b.record,
-        runtime: baseline,
-      }),
-      "pending",
-      attempt.t,
-    );
+    attempt.b = Object.freeze({ ...attempt.b, runtime: baseline });
     reproject(attempt);
     const kept = attempt.b;
     if (
