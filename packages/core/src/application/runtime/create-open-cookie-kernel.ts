@@ -3505,13 +3505,16 @@ export function createOpenCookieKernel(
     }
     return pending ? retry(pending) : noPending();
   };
+  const settleStuck = async (flag: "I" | "S") => {
+    const stuck = pending;
+    if (stuck?.[flag] && !stuck.q) await settleAdopted(stuck);
+  };
   const refresh = async () => {
     const reentrantExpiry = invokingExpiry;
     await initialize();
     // An adopted grant left pending by another tab's commit settles to what
     // the store holds now; one whose steps are running is left alone.
-    const stuck = pending;
-    if (stuck?.S && !stuck.q) await settleAdopted(stuck);
+    await settleStuck("S");
     await retrySignalFailures();
     const prepared = await queue(0, () => {
       if (terminalPending) return "terminal" as const;
@@ -3645,30 +3648,8 @@ export function createOpenCookieKernel(
       baseline.permittedPurposeIds.length
     ) {
       // The ports hear it directly: the grant owns the signal, and a signal
-      // that permits something is not the narrowing's to send. A failed port
-      // does not stop the next, and the runtime enforces the settled state.
-      snapshot = makeSnapshot("ready", kept.runtime, "confirmed");
-      publish();
-      const heard = Object.freeze({
-        events: EMPTY,
-        persistenceStatus: "confirmed" as const,
-        record: kept.record,
-        runtime: kept.runtime,
-        transitionId: identifier(
-          options.idGenerator("transition"),
-          "transition",
-        ),
-      });
-      const captured = attempt.p;
-      void queue(1, async () => {
-        for (const port of STEPS.expiry) {
-          try {
-            await captured[port](heard);
-          } catch {
-            // Enforced again once the grant settles.
-          }
-        }
-      });
+      // that permits something is not the narrowing's to send.
+      showAdopted(kept.runtime, "confirmed", true);
     }
     attempt.b = waiting;
     install(attempt, state);
@@ -3683,6 +3664,7 @@ export function createOpenCookieKernel(
   const showAdopted = (
     runtime: ConsentRuntimeProjection,
     persistence?: "confirmed",
+    direct?: boolean,
   ) => {
     snapshot = makeSnapshot("ready", runtime, persistence);
     publish();
@@ -3695,17 +3677,20 @@ export function createOpenCookieKernel(
         : identifier(options.idGenerator("transition"), "transition"),
       ...(currentRecord === undefined ? {} : { record: currentRecord }),
     });
-    const owner = claimSignal(transition);
-    owner.d = true;
+    const owner = direct ? undefined : claimSignal(transition);
+    if (owner) owner.d = true;
     const captured = ports();
     void queue(1, async () => {
       for (const port of STEPS.expiry) {
         try {
-          await ownedPort(owner, captured, port, transition);
+          if (owner) await ownedPort(owner, captured, port, transition);
+          else await captured[port](transition);
         } catch {
-          owner.f ??= {};
-          owner.f[port] = true;
-          owner.h = captured;
+          if (owner) {
+            owner.f ??= {};
+            owner.f[port] = true;
+            owner.h = captured;
+          }
         }
       }
     });
@@ -3768,8 +3753,7 @@ export function createOpenCookieKernel(
     await initialize();
     // An adopted grant left pending (another tab's commit was in progress)
     // settles to what the store holds now, before a new adoption.
-    const stuck = pending;
-    if (stuck?.I && !stuck.q) await settleAdopted(stuck);
+    await settleStuck("I");
     const ready = await queue(0, async () => {
       if (adoptionBusy()) return;
       // A withdrawal or rejection skips this queue. Remember the decision
