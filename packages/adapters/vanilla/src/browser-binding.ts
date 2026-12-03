@@ -417,6 +417,57 @@ export function createOpenCookieBrowserBinding(
         runtime = createVanillaBrowserRuntime({
           categoryDependencyResolver: resolvePurposeSelection,
           categoryResolver: expandCategorySelection,
+          // What decides a start, without the mount check that throws.
+          currentAuthority: () => {
+            const snapshot = client.getSnapshot();
+            const effect = mount.accessAuthority?.effect;
+            const runtime =
+              effect !== undefined &&
+              snapshot.pendingGrant?.transitionId === effect.transitionId
+                ? effect.runtime
+                : snapshot.runtime;
+            const pending = snapshot.pendingGrant;
+            if (
+              pending?.phase !== "broadcast" ||
+              runtime !== snapshot.runtime
+            ) {
+              return {
+                allowedResourceIds: runtime.effectiveAccess.resources
+                  .filter(({ access }) => access === "allowed")
+                  .map(({ resourceId }) => resourceId),
+                permittedPurposeIds: runtime.permittedPurposeIds,
+              };
+            }
+            // A grant stored and read back, whose plan the client has not yet
+            // handed to a mount: the purposes it grants with what they
+            // require, less any a privacy signal restricts.
+            const granted = new Set(pending.grantedPurposeIds);
+            const restricted = new Set(snapshot.runtime.restrictedPurposeIds);
+            const needs = (purposeId: string): readonly string[] =>
+              resolvePurposeDependencies(snapshot.policySnapshot.policy, {
+                [purposeId]: "granted",
+              });
+            const permittedPurposeIds = pending.grantedPurposeIds.filter(
+              (purposeId) =>
+                needs(purposeId).every(
+                  (requiredId) =>
+                    granted.has(requiredId) && !restricted.has(requiredId),
+                ) && !restricted.has(purposeId),
+            );
+            const permitted = new Set(permittedPurposeIds);
+            return {
+              allowedResourceIds: [...resources.values()]
+                .filter(
+                  (resource) =>
+                    resource.access === "optional" &&
+                    (resource.purposeMatch === "any"
+                      ? resource.purposeIds.some((id) => permitted.has(id))
+                      : resource.purposeIds.every((id) => permitted.has(id))),
+                )
+                .map(({ id }) => id),
+              permittedPurposeIds,
+            };
+          },
           assertResourceStartAllowed: (resourceId) => {
             if (activeMount?.generation !== mount.generation) {
               throw new Error(MOUNT_LOST_MESSAGE);

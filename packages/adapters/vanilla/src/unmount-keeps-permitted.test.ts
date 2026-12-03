@@ -274,7 +274,7 @@ const BOOTSTRAP_POLICY: PolicyDefinition = {
   ...POLICY,
   categories: [{ id: "optional", purposeIds: ["advertising", "analytics"] }],
   presentationRootCategoryIds: ["optional"],
-} as unknown as PolicyDefinition;
+};
 
 describe("what a destroy keeps of an allowed resource", () => {
   it("deletes a refused purpose's stores of an allowed resource on destroy", async () => {
