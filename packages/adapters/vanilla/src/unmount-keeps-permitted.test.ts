@@ -5,6 +5,7 @@ import {
   createPolicySnapshot,
   definePolicy,
   defineResourcePolicy,
+  type OpenCookie,
   type PolicyDefinition,
 } from "@opencookie-dev/core";
 import { Window } from "happy-dom";
@@ -54,7 +55,9 @@ function page() {
   return { document: window.document as unknown as Document, window };
 }
 
-function binding() {
+function binding(
+  wrap: (client: OpenCookie) => OpenCookie = (client) => client,
+) {
   const policy = definePolicy(POLICY);
   if (!policy.ok) throw new Error("Test policy must be valid.");
   const resourcePolicy = defineResourcePolicy({
@@ -83,19 +86,21 @@ function binding() {
   });
   return createOpenCookieBrowserBinding({
     createClient: (ports) =>
-      createOpenCookie({
-        consentDurationMs: 86_400_000,
-        idGenerator: ports.idGenerator,
-        now: ports.now,
-        policySnapshot: snapshot,
-        reconcile: ports.reconcile,
-        resourcePolicy: resourcePolicy.resourcePolicy,
-        store: createLocalStorageDecisionStore({
-          key: "site.consent",
-          schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
-          storage: ports.storage,
+      wrap(
+        createOpenCookie({
+          consentDurationMs: 86_400_000,
+          idGenerator: ports.idGenerator,
+          now: ports.now,
+          policySnapshot: snapshot,
+          reconcile: ports.reconcile,
+          resourcePolicy: resourcePolicy.resourcePolicy,
+          store: createLocalStorageDecisionStore({
+            key: "site.consent",
+            schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+            storage: ports.storage,
+          }),
         }),
-      }),
+      ),
   });
 }
 
@@ -258,6 +263,145 @@ describe("destroying the handle bootstrapOpenCookie returns", () => {
 
     expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
     expect(activeScripts(document, "analytics-script")).toHaveLength(0);
+    window.close();
+  });
+});
+
+const TAG_MANAGER =
+  '<script type="text/plain" data-src="/tm.js" data-oc-resource="tag-manager" data-oc-category="analytics advertising" data-oc-match="any" data-oc-stores="analytics=local:an_* advertising=local:ad_*"></script>';
+
+const BOOTSTRAP_POLICY: PolicyDefinition = {
+  ...POLICY,
+  categories: [{ id: "optional", purposeIds: ["advertising", "analytics"] }],
+  presentationRootCategoryIds: ["optional"],
+} as unknown as PolicyDefinition;
+
+describe("what a destroy keeps of an allowed resource", () => {
+  it("deletes a refused purpose's stores of an allowed resource on destroy", async () => {
+    const window = new Window({ url: "https://app.example.test/" });
+    window.document.body.innerHTML = `<main></main>${TAG_MANAGER}`;
+    const document = window.document as unknown as Document;
+    const started = bootstrapOpenCookie({
+      document,
+      policyDefinition: BOOTSTRAP_POLICY,
+    });
+    await started.ready;
+    await started.client.savePreferences(["analytics"]);
+    await settle();
+    expect(activeScripts(document, "tag-manager")).toHaveLength(1);
+    window.localStorage.setItem("an_1", "vendor-id");
+    window.localStorage.setItem("ad_1", "vendor-id");
+
+    started.destroy();
+    await settle();
+
+    expect(window.localStorage.getItem("ad_1")).toBeNull();
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+    window.close();
+  });
+
+  it("keeps storage from an earlier page load through React's StrictMode sequence", async () => {
+    const earlier = page();
+    await storeAnalyticsGrant(earlier.document, earlier.window);
+    const record = earlier.window.localStorage.getItem("site.consent");
+    expect(record).not.toBeNull();
+    const { document, window } = page();
+    window.localStorage.setItem("site.consent", record ?? "");
+    window.localStorage.setItem("an_0", "vendor-id");
+
+    const shared = binding();
+    const first = shared.mount({ document, onError: () => undefined });
+    first.destroy();
+    const second = shared.mount({ document, onError: () => undefined });
+    await second.ready;
+    await settle();
+
+    expect(window.localStorage.getItem("an_0")).toBe("vendor-id");
+    second.destroy();
+    earlier.window.close();
+    window.close();
+  });
+
+  it("keeps nothing when another tab changed the decision just before the destroy", async () => {
+    const { document, window } = page();
+    await storeAnalyticsGrant(document, window);
+    const other = new Window({ url: "https://app.example.test/" });
+    const otherDocument = other.document as unknown as Document;
+    otherDocument.body.innerHTML = `<main></main>${SCRIPTS}`;
+    const withdrawing = binding();
+    const otherMount = withdrawing.mount({ document: otherDocument });
+    await otherMount.ready;
+    await withdrawing.client.savePreferences([]);
+    await settle();
+    const withdrawal = other.localStorage.getItem("site.consent");
+    expect(withdrawal).not.toBeNull();
+
+    const mounted = binding().mount({ document, onError: () => undefined });
+    await mounted.ready;
+    await settle();
+    window.localStorage.setItem("an_1", "vendor-id");
+    // Another tab's write reaches this tab with no storage event yet.
+    window.localStorage.setItem("site.consent", withdrawal ?? "");
+
+    mounted.destroy();
+    await settle();
+
+    expect(window.localStorage.getItem("an_1")).toBeNull();
+    otherMount.destroy();
+    other.close();
+    window.close();
+  });
+
+  it("deletes declared storage when the snapshot cannot be read at destroy", async () => {
+    const { document, window } = page();
+    await storeAnalyticsGrant(document, window);
+    let broken = false;
+    const shared = binding((client) => ({
+      ...client,
+      getSnapshot: () => {
+        if (broken) throw new Error("unreadable");
+        return client.getSnapshot();
+      },
+    }));
+    const mounted = shared.mount({ document, onError: () => undefined });
+    await mounted.ready;
+    await settle();
+    window.localStorage.setItem("an_1", "vendor-id");
+    broken = true;
+
+    mounted.destroy();
+    await settle();
+
+    expect(window.localStorage.getItem("an_1")).toBeNull();
+    window.close();
+  });
+
+  it("keeps an allowed iframe's declared storage on destroy and deletes a refused one's", async () => {
+    const { document, window } = page();
+    document.body.innerHTML =
+      '<main></main><iframe data-oc-resource="analytics-script" data-oc-category="analytics" data-src="/a.html" data-oc-stores="local:an_*"></iframe>' +
+      '<iframe data-oc-resource="advertising-script" data-oc-category="advertising" data-src="/b.html" data-oc-stores="local:ad_*"></iframe>';
+    const first = binding();
+    const mounted0 = first.mount({ document });
+    await mounted0.ready;
+    await first.client.savePreferences(["analytics"]);
+    await settle();
+    mounted0.destroy();
+    await settle();
+    document.body.innerHTML =
+      '<main></main><iframe data-oc-resource="analytics-script" data-oc-category="analytics" data-src="/a.html" data-oc-stores="local:an_*"></iframe>' +
+      '<iframe data-oc-resource="advertising-script" data-oc-category="advertising" data-src="/b.html" data-oc-stores="local:ad_*"></iframe>';
+    const mounted = binding().mount({ document, onError: () => undefined });
+    await mounted.ready;
+    await settle();
+    window.localStorage.setItem("an_1", "vendor-id");
+    window.localStorage.setItem("ad_1", "vendor-id");
+
+    mounted.destroy();
+    await settle();
+
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+    expect(window.localStorage.getItem("ad_1")).toBeNull();
     window.close();
   });
 });
