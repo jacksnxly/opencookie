@@ -662,7 +662,7 @@ describe("createOpenCookie live expiry", () => {
     fixture.reconcile.mockRejectedValueOnce(reconciliationFailure);
     fixture.setNow(10_000);
 
-    await expect(fixture.client.refresh()).rejects.toBe(broadcastFailure);
+    await expect(fixture.client.refresh()).rejects.toBe(reconciliationFailure);
     expect(fixture.reconcile).toHaveBeenCalledTimes(1);
     expect(fixture.broadcast).toHaveBeenCalledTimes(1);
     const effect = fixture.reconcile.mock.calls[0]?.[0];

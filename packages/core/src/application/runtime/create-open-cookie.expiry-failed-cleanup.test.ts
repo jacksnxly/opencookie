@@ -186,6 +186,96 @@ describe("createOpenCookie after an expiry whose cleanup fails", () => {
 
     expect(fixture.calls).toEqual(["reconcile", "broadcast"]);
   });
+
+  it.each(["accept", "reject"] as const)(
+    "lets a newer %s win over an expiry whose cleanup is still failing",
+    async (decision) => {
+      let now = 9_999;
+      let transition = 0;
+      const calls: { port: string; permitted: readonly string[] }[] = [];
+      let rejectHeld: ((reason: unknown) => void) | undefined;
+      let held = true;
+      const record = (port: string, effect: ConsentRuntimeTransitionEffect) => {
+        calls.push({
+          port,
+          permitted: [...effect.runtime.permittedPurposeIds],
+        });
+      };
+      const client = createOpenCookie({
+        broadcast: (effect) => {
+          record("broadcast", effect);
+          return Promise.resolve();
+        },
+        consentDurationMs: 9_000,
+        idGenerator: (kind) =>
+          kind === "record"
+            ? `record-${String(++transition)}`
+            : `transition-${String(++transition)}`,
+        now: () => now,
+        reconcile: (effect) => {
+          record("reconcile", effect);
+          if (held) return Promise.resolve();
+          held = true;
+          return new Promise<void>((_resolve, reject) => {
+            rejectHeld = reject;
+          });
+        },
+        ...runtimePolicy(),
+        store: memoryStore({ record: grantRecord() }),
+      });
+      await client.initialize();
+      calls.length = 0;
+      held = false;
+      now = 10_000;
+
+      const expiring = client.refresh().then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      await vi.waitFor(() => {
+        expect(calls.map((call) => call.port)).toEqual(["reconcile"]);
+      });
+      const decided =
+        decision === "accept" ? client.acceptAll() : client.rejectAll();
+      await Promise.resolve();
+      rejectHeld?.(CLEANUP_FAILED);
+      await expiring;
+      await decided;
+      const permitted = decision === "accept" ? ["analytics"] : [];
+      await vi.waitFor(() => {
+        expect(calls.at(-1)).toEqual({ permitted, port: "reconcile" });
+      });
+      await client.refresh().catch(() => undefined);
+
+      expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+        permitted,
+      );
+      expect(
+        calls.filter((call) => call.port === "broadcast").at(-1)?.permitted,
+      ).toEqual(permitted);
+      expect(
+        calls.filter((call) => call.port === "reconcile").at(-1)?.permitted,
+      ).toEqual(permitted);
+      // No expiry broadcast comes after the newer decision's broadcast.
+      const decidedBroadcasts = calls
+        .map((call, index) => ({ call, index }))
+        .filter(
+          ({ call }) =>
+            call.port === "broadcast" &&
+            call.permitted.length === permitted.length,
+        );
+      const last = decidedBroadcasts.at(-1)?.index ?? -1;
+      expect(
+        calls
+          .slice(last + 1)
+          .filter(
+            (call) =>
+              call.port === "broadcast" &&
+              call.permitted.length !== permitted.length,
+          ),
+      ).toEqual([]);
+    },
+  );
 });
 
 describe("adopting a narrowing whose cleanup fails", () => {
@@ -244,5 +334,55 @@ describe("adopting a narrowing whose cleanup fails", () => {
     expect(calls).toEqual(["reconcile", "broadcast"]);
     expect(broadcasts).toHaveLength(1);
     expect(broadcasts[0]?.runtime.permittedPurposeIds).toEqual([]);
+  });
+
+  it("throws a narrowing adoption's cleanup failure when its broadcast fails too", async () => {
+    const storage = new Map<string, string>();
+    const store = createLocalStorageDecisionStore({
+      key: "opencookie.consent",
+      schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+      storage: {
+        getItem: (key) => storage.get(key) ?? null,
+        removeItem: (key) => {
+          storage.delete(key);
+        },
+        setItem: (key, value) => {
+          storage.set(key, value);
+        },
+      },
+    });
+    let sequence = 0;
+    const broadcastFailure = new Error("broadcast failed");
+    const broadcast = vi.fn<
+      (effect: ConsentRuntimeTransitionEffect) => Promise<void>
+    >(() => Promise.reject(broadcastFailure));
+    let failing = false;
+    const base = {
+      consentDurationMs: 86_400_000,
+      idGenerator: (kind: string) => `${kind}-${String((sequence += 1))}`,
+      now: () => 5_000,
+      ...runtimePolicy(),
+      store,
+    };
+    const deciding = createOpenCookie(base);
+    const other = createOpenCookie({
+      ...base,
+      broadcast: (effect) => (failing ? broadcast(effect) : Promise.resolve()),
+      reconcile: () =>
+        failing ? Promise.reject(CLEANUP_FAILED) : Promise.resolve(),
+    });
+    await deciding.initialize();
+    await other.initialize();
+    await deciding.acceptAll();
+    expect(await other.adoptStoredDecision()).toBe("adopted");
+
+    await deciding.rejectAll();
+    failing = true;
+    await expect(other.adoptStoredDecision()).rejects.toBe(CLEANUP_FAILED);
+
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(broadcast.mock.calls[0]?.[0].runtime.permittedPurposeIds).toEqual(
+      [],
+    );
   });
 });
