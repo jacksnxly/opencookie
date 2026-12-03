@@ -88,7 +88,7 @@ Create the reader with `globalPrivacyControl` and the purposes the signal restri
 
 ## Opt-out regions
 
-A site that names opt-out regions in the browser's [region profile](/recipes/region-profiles/) gives the reader the same lists, so the server agrees with the browser. Pass `regionProfile` with `optOutRegions` and `optOutPurposeIds` when you create the reader. It is checked against the installed policy's purposes as the browser checks it, and a malformed profile throws a `TypeError` there. Pass the visitor's `region`, as your server decided it, in `read`'s options with each request.
+A site that names opt-out regions in the browser's [region profile](/recipes/region-profiles/) gives the reader the same lists, so the server agrees with the browser. Pass `regionProfile` with `optOutRegions` and `optOutPurposeIds` when you create the reader. It is checked against the installed policy's purposes as the browser checks it, and a malformed profile throws a `TypeError` there. The reader also requires `globalPrivacyControl` listing each of the profile's purposes, and throws a `TypeError` at creation without it. Pass the visitor's `region`, as your server decided it, in `read`'s options with each request.
 
 Only the no-cookie case changes. A request without a decision cookie from a listed region reads `first-visit` with the profile's purposes in `permittedPurposeIds`, less those `globalPrivacyControl` restricts for `Sec-GPC: 1` and every purpose that depends on one, and with `prompt: false`. A missing, unknown or unlisted region reads as without a profile, and so does every request that carries a decision cookie of any kind. Code that narrowed a first-visit result's `prompt` to `true` must now handle `boolean`.
 
