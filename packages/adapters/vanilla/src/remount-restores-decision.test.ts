@@ -672,7 +672,7 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     window.close();
   });
 
-  it("fails the remount and starts nothing when the broadcast of the adopted grant fails", async () => {
+  it("presents as a normal load does when the broadcast of the adopted grant fails", async () => {
     const { document, window } = page();
     await storeDecision(document, "acceptAll");
 
@@ -690,13 +690,14 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     await aTurnLater();
 
     const again = fixture.binding.mount(fixture.mountOptions(document));
-    await expect(again.ready).rejects.toBe(failure);
+    await expect(again.ready).resolves.toBeUndefined();
     await aTurnLater();
 
     expect(
       document.querySelectorAll("script[data-oc-active-resource]"),
     ).toHaveLength(0);
-    expect(document.querySelector(".oc-root")).toBeNull();
+    expect(document.querySelector(".oc-root")).not.toBeNull();
+    expect(fixture.client.getSnapshot().pendingGrant).toBeDefined();
     again.destroy();
     window.close();
   });
@@ -733,5 +734,140 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     ).toHaveLength(1);
     again.destroy();
     window.close();
+  });
+
+  describe("a stored decision whose broadcast never settles", () => {
+    const never = () => new Promise<void>(() => undefined);
+    const openSettings = (document: Document) => {
+      const link = document.createElement("a");
+      link.setAttribute("href", "#privacy");
+      link.setAttribute("data-oc-open-preferences", "");
+      document.body.append(link);
+      return link;
+    };
+    const click = (window: Window, element: Element | null) => {
+      element?.dispatchEvent(
+        new window.MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+        }) as unknown as Event,
+      );
+    };
+    const active = (document: Document) =>
+      document.querySelectorAll("script[data-oc-active-resource]");
+
+    it("mounts the host at once when the adopted grant's broadcast never settles", async () => {
+      const { document, window } = page();
+      await storeDecision(document, "acceptAll");
+      const link = openSettings(document);
+
+      const fixture = createBinding(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        never,
+      );
+      const { again } = await earlyDestroyThenRemount(fixture, document);
+      await aTurnLater();
+      await aTurnLater();
+
+      expect(document.querySelector(".oc-root")).not.toBeNull();
+      click(window, link);
+      await settleDom();
+      expect(document.querySelector("dialog")?.open).toBe(true);
+      expect(active(document)).toHaveLength(0);
+      const snapshot = fixture.client.getSnapshot();
+      expect(snapshot.grantActivation).toBe("pending");
+      expect(snapshot.runtime.permittedPurposeIds).toEqual([]);
+      again.destroy();
+      window.close();
+    });
+
+    it("mounts the host at once when a stored refusal is adopted and the broadcast never settles", async () => {
+      const { document, window } = page();
+      await storeDecision(document, "rejectAll");
+      const link = openSettings(document);
+
+      const fixture = createBinding(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        never,
+      );
+      const { again } = await earlyDestroyThenRemount(fixture, document);
+      await expect(again.ready).resolves.toBeUndefined();
+      await aTurnLater();
+
+      expect(document.querySelector(".oc-root")).not.toBeNull();
+      click(window, link);
+      await settleDom();
+      expect(document.querySelector("dialog")?.open).toBe(true);
+      expect(active(document)).toHaveLength(0);
+      again.destroy();
+      window.close();
+    });
+
+    it("starts the adopted grant's script only after its broadcast settles", async () => {
+      const { document, window } = page();
+      await storeDecision(document, "acceptAll");
+
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const activeAtBroadcast: number[] = [];
+      const fixture = createBinding(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => {
+          activeAtBroadcast.push(active(document).length);
+          return held;
+        },
+      );
+      const { again } = await earlyDestroyThenRemount(fixture, document);
+      await aTurnLater();
+
+      expect(document.querySelector(".oc-root")).not.toBeNull();
+      expect(active(document)).toHaveLength(0);
+
+      release();
+      await aTurnLater();
+      await aTurnLater();
+
+      expect(active(document)).toHaveLength(1);
+      expect(activeAtBroadcast).toEqual([0]);
+      again.destroy();
+      window.close();
+    });
+
+    it("stores a refusal made on the remount while the adopted grant's broadcast never settles", async () => {
+      const { document, window } = page();
+      await storeDecision(document, "acceptAll");
+
+      const fixture = createBinding(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        never,
+      );
+      const { again } = await earlyDestroyThenRemount(fixture, document);
+      await aTurnLater();
+
+      // The refusal's own completion may wait for the stalled port, so the
+      // store is read after a few turns instead.
+      void fixture.client.rejectAll().catch(() => undefined);
+      await aTurnLater();
+      await aTurnLater();
+
+      expect(window.localStorage.getItem(KEY)).toContain("reject-all");
+      expect(active(document)).toHaveLength(0);
+      again.destroy();
+      window.close();
+    });
   });
 });
