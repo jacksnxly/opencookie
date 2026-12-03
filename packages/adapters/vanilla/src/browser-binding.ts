@@ -440,14 +440,23 @@ export function createOpenCookieBrowserBinding(
           .then(async () => {
             const adopt = client.adoptStoredDecision;
             if (adopt === undefined || activeMount !== mount) return;
+            let before: unknown;
             try {
+              before = client.getSnapshot();
               const result = await adopt();
               if (activeMount !== mount) return;
               if (result !== "unavailable" || storeIsEmpty()) {
                 blindRead = false;
               }
-            } catch {
-              // The mount presents as before; the mark stays.
+            } catch (error) {
+              // The mark stays. When the client's state changed (core
+              // publishes an adopted grant before its broadcast and reconcile
+              // ports run), the remount fails as a failed start does, so
+              // nothing starts from a grant whose broadcast failed. Otherwise
+              // the mount presents as before.
+              if (activeMount === mount && client.getSnapshot() !== before) {
+                throw error;
+              }
             }
           });
       const presentationTurn = blindRead ? adoptAfterBlindRead() : undefined;
