@@ -246,10 +246,10 @@ describe("creating a reader with a region profile", () => {
     const message =
       "regionProfile requires globalPrivacyControl for each of its purposes.";
 
-    for (const globalPrivacyControl of [
-      undefined,
-      { purposeIds: ["advertising"] },
-    ]) {
+    // Without globalPrivacyControl a profile is created: each read then
+    // passes privacyRestrictions instead (consent-cookie-reader.privacy-
+    // restrictions.test.ts).
+    for (const globalPrivacyControl of [{ purposeIds: ["advertising"] }]) {
       const error = thrownBy(() =>
         create({
           ...(globalPrivacyControl === undefined
