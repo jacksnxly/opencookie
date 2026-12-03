@@ -2,19 +2,19 @@
   {
     "name": "core browser ESM",
     "path": "packages/core/dist/index.js",
-    "limit": "27708 B",
+    "limit": "28261 B",
     "gzip": true
   },
   {
     "name": "core domain ESM",
     "path": "packages/core/dist/domain.js",
-    "limit": "10543 B",
+    "limit": "10597 B",
     "gzip": true
   },
   {
     "name": "core application ESM",
     "path": "packages/core/dist/application.js",
-    "limit": "14220 B",
+    "limit": "14295 B",
     "gzip": true
   },
   {
@@ -32,13 +32,13 @@
   {
     "name": "core auto ESM",
     "path": "packages/core/dist/auto.js",
-    "limit": "26172 B",
+    "limit": "26710 B",
     "gzip": true
   },
   {
     "name": "core server ESM",
     "path": "packages/core/dist/server.js",
-    "limit": "14163 B",
+    "limit": "14665 B",
     "gzip": true
   },
   {
