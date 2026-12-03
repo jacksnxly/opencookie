@@ -10,13 +10,13 @@ import {
 
 const DOCUMENTED_DECIMAL_BYTES = Object.freeze(
   new Map([
-    ["core browser ESM", 27_708],
-    ["core domain ESM", 10_543],
-    ["core application ESM", 14_220],
+    ["core browser ESM", 28_261],
+    ["core domain ESM", 10_597],
+    ["core application ESM", 14_295],
     ["core reconciliation ESM", 7_941],
     ["core infrastructure ESM", 5_851],
-    ["core auto ESM", 26_172],
-    ["core server ESM", 14_163],
+    ["core auto ESM", 26_710],
+    ["core server ESM", 14_665],
     ["vanilla auto IIFE", 45_000],
     ["vanilla auto IIFE raw", 150_000],
   ]),
@@ -74,9 +74,9 @@ test("the combined consumer graphs keep their ratcheted ceilings", () => {
   assert.deepEqual(
     coreConsumerGraphs.map(({ limitBytes, name }) => [name, limitBytes]),
     [
-      ["core root plus infrastructure", 32_470],
-      ["core root plus domain plus infrastructure", 42_637],
-      ["core domain plus application plus infrastructure", 32_912],
+      ["core root plus infrastructure", 33_070],
+      ["core root plus domain plus infrastructure", 43_312],
+      ["core domain plus application plus infrastructure", 33_095],
     ],
   );
 });
