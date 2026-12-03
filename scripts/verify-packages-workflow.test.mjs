@@ -12,6 +12,7 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  assertSingleDefinedPolicyBrand,
   discoverPublicPackages,
   locateExternalPeerDependency,
   parsePackResult,
@@ -161,6 +162,25 @@ test("runs representative root and subpath exports through packed ESM, CommonJS,
         .replaceAll("/", "-")}-${manifest.version}.tgz`;
       await writeFile(path.join(tarballDirectory, filename), "fixture tarball");
       return { stderr: "", stdout: JSON.stringify([{ filename }]) };
+    }
+
+    if (
+      command === "npm" &&
+      args[0] === "install" &&
+      path.basename(options.cwd) === "types"
+    ) {
+      const installedDist = path.join(
+        options.cwd,
+        "node_modules/@opencookie-dev/core/dist",
+      );
+      await mkdir(installedDist, { recursive: true });
+      for (const file of ["index.d.ts", "index.d.cts"]) {
+        await writeFile(
+          path.join(installedDist, file),
+          "declare const definedPolicyBrand: unique symbol;\n",
+        );
+      }
+      await writeFile(path.join(installedDist, "auto.d.ts"), "export {};\n");
     }
 
     if (command === "npm" && args[0] === "publish") {
@@ -347,18 +367,33 @@ test("runs representative root and subpath exports through packed ESM, CommonJS,
       ),
     );
   }
-  assert.match(
-    smokeSources.get("types"),
-    /const autoPolicy: AutoDefinedPolicy = rootPolicy;/u,
-  );
-  assert.match(
-    smokeSources.get("types-cjs"),
-    /const autoPolicy: auto[.]DefinedPolicy = rootPolicy;/u,
-  );
-  assert.match(
-    smokeSources.get("types-cjs"),
-    /const domainPolicy: domain[.]DefinedPolicy = rootPolicy;/u,
-  );
+  const esmPolicyNames = {
+    application: "ApplicationDefinedPolicy",
+    auto: "AutoDefinedPolicy",
+    domain: "DomainDefinedPolicy",
+    reconciliation: "ReconciliationDefinedPolicy",
+  };
+  for (const [entry, typeName] of Object.entries(esmPolicyNames)) {
+    assert.match(
+      smokeSources.get("types"),
+      new RegExp(`const ${entry}Policy: ${typeName} = rootPolicy;`, "u"),
+    );
+    assert.match(
+      smokeSources.get("types"),
+      new RegExp(`void ${entry}Policy;`, "u"),
+    );
+    assert.match(
+      smokeSources.get("types-cjs"),
+      new RegExp(
+        `const ${entry}Policy: ${entry}[.]DefinedPolicy = rootPolicy;`,
+        "u",
+      ),
+    );
+    assert.match(
+      smokeSources.get("types-cjs"),
+      new RegExp(`void ${entry}Policy;`, "u"),
+    );
+  }
   assert.match(
     smokeSources.get("types-cjs"),
     /reconciliation[.]createPolicyReconciler/u,
@@ -573,3 +608,65 @@ async function writeManifest(repositoryRoot, relativeDirectory, manifest) {
     `${JSON.stringify(manifest, null, 2)}\n`,
   );
 }
+
+async function writeDeclarations(files) {
+  const directory = await mkdtemp(path.join(tmpdir(), "opencookie-brand-"));
+  for (const [name, source] of Object.entries(files)) {
+    await writeFile(path.join(directory, name), source);
+  }
+  return directory;
+}
+
+const BRAND = "declare const definedPolicyBrand: unique symbol;\n";
+
+test("accepts one brand declaration in each index declaration file and none elsewhere", async (t) => {
+  const directory = await writeDeclarations({
+    "application.d.cts": "export {};\n",
+    "application.d.ts": "export {};\n",
+    "index.d.cts": BRAND,
+    "index.d.ts": BRAND,
+  });
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  await assert.doesNotReject(assertSingleDefinedPolicyBrand(directory));
+});
+
+test("names the file when a second declaration file declares the brand", async (t) => {
+  const directory = await writeDeclarations({
+    "application.d.ts": BRAND,
+    "index.d.cts": BRAND,
+    "index.d.ts": BRAND,
+  });
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  await assert.rejects(
+    assertSingleDefinedPolicyBrand(directory),
+    /application\.d\.ts/u,
+  );
+});
+
+test("counts a bundler-renamed brand declaration", async (t) => {
+  const directory = await writeDeclarations({
+    "index.d.cts": BRAND,
+    "index.d.ts": `${BRAND}declare const definedPolicyBrand$1: unique symbol;\n`,
+  });
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  await assert.rejects(
+    assertSingleDefinedPolicyBrand(directory),
+    /index\.d\.ts/u,
+  );
+});
+
+test("rejects an index.d.cts without the brand declaration", async (t) => {
+  const directory = await writeDeclarations({
+    "index.d.cts": "export {};\n",
+    "index.d.ts": BRAND,
+  });
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  await assert.rejects(
+    assertSingleDefinedPolicyBrand(directory),
+    /index\.d\.cts/u,
+  );
+});
