@@ -49,7 +49,10 @@ function page() {
   return { document, window };
 }
 
-function createBinding(onError?: (error: unknown) => void) {
+function createBinding(
+  onError?: (error: unknown) => void,
+  adoptStoredDecision?: OpenCookie["adoptStoredDecision"],
+) {
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
     operations: [{ id: "aggregate-measurement" }],
@@ -103,7 +106,11 @@ function createBinding(onError?: (error: unknown) => void) {
           storage: ports.storage,
         }),
       });
-      return client;
+      // The binding calls the client's methods unbound, so a copy with one
+      // method replaced behaves as the client otherwise.
+      return adoptStoredDecision === undefined
+        ? client
+        : Object.freeze({ ...client, adoptStoredDecision });
     },
     now: () => NOW,
   });
@@ -339,6 +346,73 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     await aTurnLater();
 
     expect(onError).not.toHaveBeenCalled();
+    // As without the adoption: no decision could be read, so the first-visit
+    // bar shows and nothing optional runs.
+    expect(document.querySelector(".oc-bar")).not.toBeNull();
+    expect(
+      document.querySelectorAll("script[data-oc-active-resource]"),
+    ).toHaveLength(0);
+    again.destroy();
+    window.close();
+  });
+
+  it("starts nothing when the adoption of a stored grant after an early destroy fails", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "acceptAll");
+
+    const onError = vi.fn();
+    const fixture = createBinding(onError);
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+
+    const getItem = window.localStorage.getItem.bind(window.localStorage);
+    vi.spyOn(window.localStorage, "getItem").mockImplementation((key) => {
+      if (key === KEY) throw new Error("The decision store is offline.");
+      return getItem(key);
+    });
+    const again = fixture.binding.mount(fixture.mountOptions(document));
+    await expect(again.ready).resolves.toBeUndefined();
+    await aTurnLater();
+
+    // The stored grant was never read back, so it does not count.
+    expect(fixture.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+      [],
+    );
+    expect(
+      document.querySelectorAll("script[data-oc-active-resource]"),
+    ).toHaveLength(0);
+    expect(document.querySelector(".oc-bar")).not.toBeNull();
+    expect(onError).not.toHaveBeenCalled();
+    again.destroy();
+    window.close();
+  });
+
+  it("presents as before and reports nothing when the adoption after an early destroy rejects", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "rejectAll");
+
+    const onError = vi.fn();
+    const adoption = vi.fn(() =>
+      Promise.reject(new Error("The adoption failed.")),
+    );
+    const fixture = createBinding(onError, adoption);
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+
+    const again = fixture.binding.mount(fixture.mountOptions(document));
+    await expect(again.ready).resolves.toBeUndefined();
+    await aTurnLater();
+
+    expect(adoption).toHaveBeenCalledTimes(1);
+    expect(onError).not.toHaveBeenCalled();
+    expect(document.querySelector(".oc-bar")).not.toBeNull();
+    expect(
+      document.querySelectorAll("script[data-oc-active-resource]"),
+    ).toHaveLength(0);
     again.destroy();
     window.close();
   });
