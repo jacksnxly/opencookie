@@ -1270,26 +1270,12 @@ export function createOpenCookieKernel(
         }
       }
     });
-  // An adopted grant was never staged, so there is nothing of its own to roll
+  // An adopted grant was never staged, so it has nothing of its own to roll
   // back, and restaging it would replace the other tab's decision with a
-  // staged one. It reads what the store holds now and keeps the grant pending
-  // until that is applied, writing nothing.
-  const settleAdopted = async (attempt: Attempt) => {
-    try {
-      const observed = await attempt.p.store.read();
-      if (observed.status === "missing") {
-        await settleCurrentState(attempt, null, true);
-        return;
-      }
-      if (observed.status !== "stored") return;
-      const captured = snapshotPersistedConsentState(observed.state);
-      if (captured.ok) await settleCurrentState(attempt, captured.state, true);
-    } catch {
-      // The grant stays pending, which keeps everything blocked.
-    }
-  };
+  // staged one. It stays pending, which keeps everything blocked, and writes
+  // nothing.
   const rollbackActivation = async (attempt: Attempt) => {
-    if (attempt.I) return settleAdopted(attempt);
+    if (attempt.I) return;
     const lineage = attempt.l;
     const activationStates = frontier([attempt.a, attempt.s]);
     const restaging = (missing = false) => {
@@ -3683,14 +3669,14 @@ export function createOpenCookieKernel(
             record: state.record,
           }),
           context,
-          Math.max(now(), highWater),
+          now(),
         );
         attempt.I = true;
         attempt.p = ports();
         adoptPersistedBase(base);
         install(attempt, state);
-        void schedule(attempt).catch(() => undefined);
-        return {};
+        void schedule(attempt);
+        return "adopted" as const;
       }
       adoptPersistedBase(base);
       snapshot = makeSnapshot(
@@ -3711,26 +3697,23 @@ export function createOpenCookieKernel(
       return { captured: ports(), owner, transition };
     });
     if (ready === undefined) return "unavailable";
-    if (ready === "unchanged") return ready;
+    if (typeof ready === "string") return ready;
     const { captured, owner, transition } = ready;
-    if (captured && owner && transition) {
-      // A narrowing, a refusal or an expired state blocks first. The steps
-      // run on the signal lane without holding the caller, as a default's do.
-      // A port that fails does not keep the next one from running, since the
-      // host must still hear the narrowing; it marks the owner, so refresh
-      // retries it.
-      void queue(1, async () => {
-        for (const port of STEPS.expiry) {
-          try {
-            await ownedPort(owner, captured, port, transition);
-          } catch {
-            owner.f ??= {};
-            owner.f[port] = true;
-            owner.h = captured;
-          }
+    // A narrowing, a refusal or an expired state blocks first. The steps run
+    // on the signal lane without holding the caller, as a default's do. A
+    // port that fails does not keep the next one from running, since the host
+    // must still hear the narrowing; it marks the owner, so refresh retries it.
+    void queue(1, async () => {
+      for (const port of STEPS.expiry) {
+        try {
+          await ownedPort(owner, captured, port, transition);
+        } catch {
+          owner.f ??= {};
+          owner.f[port] = true;
+          owner.h = captured;
         }
-      });
-    }
+      }
+    });
     return "adopted";
   };
   const withdraw = (
