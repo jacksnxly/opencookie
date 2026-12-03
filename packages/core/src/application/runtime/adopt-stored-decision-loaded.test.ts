@@ -109,6 +109,10 @@ describe("adopting after loading a stored decision", () => {
     const result = await loaded.client.adoptStoredDecision();
 
     expect(result).toBe("adopted");
+    // The adopted grant's ports run after the adoption resolves.
+    for (let turn = 0; turn < 4; turn += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
     expect(loaded.client.getSnapshot().record?.method).toBe("accept-all");
     expect(loaded.calls).toEqual(["broadcast", "reconcile"]);
     expect(loaded.writes()).toBe(writesBefore);

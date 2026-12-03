@@ -81,6 +81,8 @@ interface Attempt {
   F: "aftercare" | ExpiryPort | undefined;
   G: Promise<void> | undefined;
   H: boolean;
+  // Adopted from another tab's stored decision: nothing here writes the store.
+  I?: true;
   a: PersistedConsentState;
   b: RecordedEffect;
   c: PersistedDecisionRecord;
@@ -1268,7 +1270,26 @@ export function createOpenCookieKernel(
         }
       }
     });
+  // An adopted grant was never staged, so there is nothing of its own to roll
+  // back, and restaging it would replace the other tab's decision with a
+  // staged one. It reads what the store holds now and keeps the grant pending
+  // until that is applied, writing nothing.
+  const settleAdopted = async (attempt: Attempt) => {
+    try {
+      const observed = await attempt.p.store.read();
+      if (observed.status === "missing") {
+        await settleCurrentState(attempt, null, true);
+        return;
+      }
+      if (observed.status !== "stored") return;
+      const captured = snapshotPersistedConsentState(observed.state);
+      if (captured.ok) await settleCurrentState(attempt, captured.state, true);
+    } catch {
+      // The grant stays pending, which keeps everything blocked.
+    }
+  };
   const rollbackActivation = async (attempt: Attempt) => {
+    if (attempt.I) return settleAdopted(attempt);
     const lineage = attempt.l;
     const activationStates = frontier([attempt.a, attempt.s]);
     const restaging = (missing = false) => {
@@ -3641,6 +3662,36 @@ export function createOpenCookieKernel(
       }
       if (same(state, currentState)) return "unchanged" as const;
       const prior = snapshot.runtime.permittedPurposeIds;
+      const opened = runtime.permittedPurposeIds.some(
+        (purposeId) => !prior.includes(purposeId),
+      );
+      if (opened) {
+        // A grant that permits something new waits for its broadcast as a
+        // restored one does: it is installed pending, so nothing it permits
+        // starts first, and its steps run on the signal lane without holding
+        // the caller. The stored state already is the activated one, so
+        // activation finds it, reads it back and writes nothing.
+        const attempt = resumed(
+          frozenState({
+            pendingGrant: {
+              kind: "restore",
+              transitionId: identifier(
+                options.idGenerator("transition"),
+                "transition",
+              ),
+            },
+            record: state.record,
+          }),
+          context,
+          Math.max(now(), highWater),
+        );
+        attempt.I = true;
+        attempt.p = ports();
+        adoptPersistedBase(base);
+        install(attempt, state);
+        void schedule(attempt).catch(() => undefined);
+        return {};
+      }
       adoptPersistedBase(base);
       snapshot = makeSnapshot(
         "ready",
@@ -3657,33 +3708,29 @@ export function createOpenCookieKernel(
       );
       const owner = claimSignal(transition);
       owner.d = true;
-      return {
-        captured: ports(),
-        opened: runtime.permittedPurposeIds.some(
-          (purposeId) => !prior.includes(purposeId),
-        ),
-        owner,
-        transition,
-      };
+      return { captured: ports(), owner, transition };
     });
     if (ready === undefined) return "unavailable";
     if (ready === "unchanged") return ready;
-    await queue(1, async () => {
-      let cleanup: { readonly e: unknown } | undefined;
-      for (const port of ready.opened
-        ? (["broadcast", "reconcile"] as const)
-        : STEPS.expiry) {
-        try {
-          await ownedPort(ready.owner, ready.captured, port, ready.transition);
-        } catch (error) {
-          if (ready.opened || port !== "reconcile") {
-            throw cleanup ? cleanup.e : error;
+    const { captured, owner, transition } = ready;
+    if (captured && owner && transition) {
+      // A narrowing, a refusal or an expired state blocks first. The steps
+      // run on the signal lane without holding the caller, as a default's do.
+      // A port that fails does not keep the next one from running, since the
+      // host must still hear the narrowing; it marks the owner, so refresh
+      // retries it.
+      void queue(1, async () => {
+        for (const port of STEPS.expiry) {
+          try {
+            await ownedPort(owner, captured, port, transition);
+          } catch {
+            owner.f ??= {};
+            owner.f[port] = true;
+            owner.h = captured;
           }
-          cleanup = { e: error };
         }
-      }
-      if (cleanup) throw cleanup.e;
-    });
+      });
+    }
     return "adopted";
   };
   const withdraw = (

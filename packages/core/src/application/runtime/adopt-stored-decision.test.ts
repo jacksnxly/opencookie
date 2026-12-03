@@ -176,12 +176,14 @@ describe("adopting a decision another tab stored", () => {
     await other.client.initialize();
     await deciding.client.acceptAll();
     expect(await other.client.adoptStoredDecision()).toBe("adopted");
+    await flush();
     other.calls.length = 0;
 
     await deciding.client.withdrawConsent();
     const result = await other.client.adoptStoredDecision();
 
     expect(result).toBe("adopted");
+    await flush();
     expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
     expect(other.calls).toEqual(["reconcile", "broadcast"]);
   });
@@ -194,6 +196,7 @@ describe("adopting a decision another tab stored", () => {
     await other.client.initialize();
     await deciding.client.acceptAll();
     expect(await other.client.adoptStoredDecision()).toBe("adopted");
+    await flush();
     other.calls.length = 0;
 
     expect(await other.client.adoptStoredDecision()).toBe("unchanged");

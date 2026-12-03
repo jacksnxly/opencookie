@@ -135,6 +135,13 @@ function memoryStore(initial: PersistedConsentState): DecisionStore {
 
 const CLEANUP_FAILED = new Error("declared cookie could not be deleted");
 
+// An adoption resolves once its decision is published; its ports run after.
+const flush = async () => {
+  for (let turn = 0; turn < 4; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+};
+
 async function expiringClient() {
   let now = 9_999;
   let transition = 0;
@@ -409,19 +416,21 @@ describe("adopting a narrowing whose cleanup fails", () => {
     await other.initialize();
     await deciding.acceptAll();
     expect(await other.adoptStoredDecision()).toBe("adopted");
+    await flush();
     calls.length = 0;
     broadcasts.length = 0;
 
     await deciding.rejectAll();
     failReconcile = true;
-    await expect(other.adoptStoredDecision()).rejects.toBe(CLEANUP_FAILED);
+    expect(await other.adoptStoredDecision()).toBe("adopted");
+    await flush();
 
     expect(calls).toEqual(["reconcile", "broadcast"]);
     expect(broadcasts).toHaveLength(1);
     expect(broadcasts[0]?.runtime.permittedPurposeIds).toEqual([]);
   });
 
-  it("throws a narrowing adoption's cleanup failure when its broadcast fails too", async () => {
+  it("does not throw a narrowing adoption's cleanup failure when its broadcast fails too", async () => {
     const storage = new Map<string, string>();
     const store = createLocalStorageDecisionStore({
       key: "opencookie.consent",
@@ -460,10 +469,12 @@ describe("adopting a narrowing whose cleanup fails", () => {
     await other.initialize();
     await deciding.acceptAll();
     expect(await other.adoptStoredDecision()).toBe("adopted");
+    await flush();
 
     await deciding.rejectAll();
     failing = true;
-    await expect(other.adoptStoredDecision()).rejects.toBe(CLEANUP_FAILED);
+    expect(await other.adoptStoredDecision()).toBe("adopted");
+    await flush();
 
     expect(broadcast).toHaveBeenCalledTimes(1);
     expect(broadcast.mock.calls[0]?.[0].runtime.permittedPurposeIds).toEqual(
@@ -530,15 +541,13 @@ describe("adopting a narrowing whose cleanup fails", () => {
       await other.initialize();
       await deciding.acceptAll();
       expect(await other.adoptStoredDecision()).toBe("adopted");
+      await flush();
       // Another tab keeps analytics only. This tab adopts it, and its cleanup
       // of advertising hangs, then fails.
       await deciding.savePreferences(["analytics"]);
       calls.length = 0;
       hold = true;
-      const adopting = other.adoptStoredDecision().then(
-        () => undefined,
-        (reason: unknown) => reason,
-      );
+      const adopting = other.adoptStoredDecision();
       await vi.waitFor(() => {
         expect(rejectHeld).toBeDefined();
       });
@@ -571,9 +580,10 @@ describe("adopting a narrowing whose cleanup fails", () => {
           ).toBe(true);
         });
       }
+      // The adoption does not wait for its ports.
+      expect(await adopting).toBe("adopted");
       rejectHeld?.(CLEANUP_FAILED);
-
-      expect(await adopting).toBe(CLEANUP_FAILED);
+      await flush();
       await decided;
       expect(other.getSnapshot().runtime.permittedPurposeIds).toEqual(
         permitted,
