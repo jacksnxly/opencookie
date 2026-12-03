@@ -76,7 +76,7 @@ example, reload the page after the switch.
 Destroying OpenCookie and starting it again is not a language switch. The
 `destroy()` of what `bootstrapOpenCookie`, `bootstrapOpenCookieFromHead` or the
 browser binding's `mount()` returns removes the scripts and frames the visitor
-allowed and deletes the storage they declare in `data-oc-stores`, as
+allowed but keeps the storage they declare in `data-oc-stores`, as
 [delete what a resource stored](/recipes/pre-consent-blocking/#delete-what-a-resource-stored)
 describes. A script that already ran cannot be unloaded, and the new instance
 inserts it again, so it runs a second time.
