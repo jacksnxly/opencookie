@@ -1081,12 +1081,47 @@ export function createVanillaBrowserRuntime(
     })();
     return destroyTask;
   };
+  // A grant still in its broadcast phase permits nothing yet, so enforcing the
+  // snapshot now would block its resources, and the reconciler's first pass
+  // over a blocked resource deletes the storage the grant is about to permit.
+  // Enforcement waits until no snapshot holds that grant, then enforces the
+  // snapshot of that moment once. It is deferred, never skipped, so a grant
+  // that settles to a refusal is still enforced here. A destroy cancels it.
+  let unsubscribeDeferred: (() => void) | undefined;
+  const awaitingBroadcast = (): boolean => {
+    try {
+      return client.getSnapshot().pendingGrant?.phase === "broadcast";
+    } catch {
+      return false;
+    }
+  };
+  const reconcileWhenSettled = (): Promise<void> => {
+    if (!awaitingBroadcast()) return reconcileCurrent();
+    if (unsubscribeDeferred === undefined) {
+      const cancel = (): void => {
+        unsubscribeDeferred?.();
+        unsubscribeDeferred = undefined;
+      };
+      unsubscribeDeferred = client.subscribe(() => {
+        if (destroyed) {
+          cancel();
+        } else if (!awaitingBroadcast()) {
+          cancel();
+          void reconcileCurrent().catch(reportError);
+        }
+      });
+      resourceLifecycle.signal.addEventListener("abort", cancel, {
+        once: true,
+      });
+    }
+    return Promise.resolve();
+  };
   const scheduleReconciliation = (): void => {
     if (destroyed || reconciliationQueued) return;
     reconciliationQueued = true;
     queueMicrotask(() => {
       reconciliationQueued = false;
-      if (!destroyed) void reconcileCurrent().catch(reportError);
+      if (!destroyed) void reconcileWhenSettled().catch(reportError);
     });
   };
   const startObservation = (): void => {
@@ -1134,7 +1169,7 @@ export function createVanillaBrowserRuntime(
         await cleanupResources();
         return;
       }
-      await reconcileCurrent();
+      await reconcileWhenSettled();
       // The public destroy callback can change this state while reconciliation awaits.
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (destroyed) {
