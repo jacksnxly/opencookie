@@ -177,6 +177,50 @@ describe("createOpenCookie after an expiry whose cleanup fails", () => {
     expect(fixture.broadcast).toHaveBeenCalledTimes(1);
   });
 
+  it("retries the reconcile and then the broadcast after both failed at expiry", async () => {
+    let now = 9_999;
+    let transition = 0;
+    const calls: string[] = [];
+    let failReconcile = false;
+    let failBroadcast = false;
+    const broadcastFailure = new Error("broadcast failed");
+    const client = createOpenCookie({
+      broadcast: () => {
+        calls.push("broadcast");
+        if (!failBroadcast) return Promise.resolve();
+        failBroadcast = false;
+        return Promise.reject(broadcastFailure);
+      },
+      consentDurationMs: 9_000,
+      idGenerator: (kind) =>
+        kind === "record"
+          ? "record-generated"
+          : `transition-${String(++transition)}`,
+      now: () => now,
+      reconcile: () => {
+        calls.push("reconcile");
+        if (!failReconcile) return Promise.resolve();
+        failReconcile = false;
+        return Promise.reject(CLEANUP_FAILED);
+      },
+      ...runtimePolicy(),
+      store: memoryStore({ record: grantRecord() }),
+    });
+    await client.initialize();
+    calls.length = 0;
+    failReconcile = true;
+    failBroadcast = true;
+    now = 10_000;
+
+    await expect(client.refresh()).rejects.toBe(CLEANUP_FAILED);
+    expect(calls).toEqual(["reconcile", "broadcast"]);
+    calls.length = 0;
+
+    await expect(client.refresh()).resolves.toBeDefined();
+
+    expect(calls).toEqual(["reconcile", "broadcast"]);
+  });
+
   it("keeps the expiry order when the cleanup succeeds", async () => {
     const fixture = await expiringClient();
     fixture.succeed();
