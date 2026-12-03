@@ -350,6 +350,17 @@ export function createConsentCookieReader(
     policySnapshot,
   );
   const regionProfile = regionProfileLists(options, policySnapshot);
+  // The profile's purposes run until the visitor sends the signal, so the
+  // reader must restrict each of them for it.
+  if (
+    regionProfile?.optOutPurposeIds?.some(
+      (purposeId) => !restrictedByGpc?.includes(purposeId as string),
+    ) === true
+  ) {
+    throw new TypeError(
+      "regionProfile requires globalPrivacyControl for each of its purposes.",
+    );
+  }
   const defined = defineResourcePolicy({
     policy: policySnapshot.policy,
     resources: [],
