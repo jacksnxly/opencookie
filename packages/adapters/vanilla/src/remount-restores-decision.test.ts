@@ -49,13 +49,7 @@ function page() {
   return { document, window };
 }
 
-function createBinding(
-  onError?: (error: unknown) => void,
-  adoptStoredDecision?: OpenCookie["adoptStoredDecision"],
-  snapshotFails?: () => boolean,
-  policyVersion = "policy-1",
-  broadcast?: () => Promise<void>,
-) {
+function policyParts(policyVersion = "policy-1") {
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
     operations: [{ id: "aggregate-measurement" }],
@@ -89,6 +83,24 @@ function createBinding(
     services: [{ id: "measurement-service" }],
   });
   if (!resourcePolicy.ok) throw new Error("Test resource policy invalid.");
+  return {
+    policySnapshot: createPolicySnapshot({
+      catalogueRevision: "catalogue-1",
+      policy: policy.policy,
+      policyVersion,
+    }),
+    resourcePolicy: resourcePolicy.resourcePolicy,
+  };
+}
+
+function createBinding(
+  onError?: (error: unknown) => void,
+  adoptStoredDecision?: OpenCookie["adoptStoredDecision"],
+  snapshotFails?: () => boolean,
+  policyVersion = "policy-1",
+  broadcast?: () => Promise<void>,
+) {
+  const parts = policyParts(policyVersion);
   let client: OpenCookie | undefined;
   const binding = createOpenCookieBrowserBinding({
     createClient: (ports) => {
@@ -97,13 +109,9 @@ function createBinding(
         consentDurationMs: 86_400_000,
         idGenerator: ports.idGenerator,
         now: ports.now,
-        policySnapshot: createPolicySnapshot({
-          catalogueRevision: "catalogue-1",
-          policy: policy.policy,
-          policyVersion,
-        }),
+        policySnapshot: parts.policySnapshot,
         reconcile: ports.reconcile,
-        resourcePolicy: resourcePolicy.resourcePolicy,
+        resourcePolicy: parts.resourcePolicy,
         store: createLocalStorageDecisionStore({
           key: KEY,
           schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
@@ -866,6 +874,108 @@ describe("a binding destroyed before its first read and mounted again a turn lat
 
       expect(window.localStorage.getItem(KEY)).toContain("reject-all");
       expect(active(document)).toHaveLength(0);
+      again.destroy();
+      window.close();
+    });
+  });
+
+  describe("declared storage while the adopted grant's broadcast is pending", () => {
+    const active = (document: Document) =>
+      document.querySelectorAll("script[data-oc-active-resource]");
+    const held = () => {
+      let release: () => void = () => undefined;
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { promise, release };
+    };
+    const remountHeld = async (document: Document, window: Window) => {
+      await storeDecision(document, "acceptAll");
+      window.localStorage.setItem("an_1", "vendor-id");
+      const hold = held();
+      const fixture = createBinding(
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => hold.promise,
+      );
+      const { again } = await earlyDestroyThenRemount(fixture, document);
+      await aTurnLater();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return { again, fixture, hold };
+    };
+
+    it("keeps the storage a stored grant permits while the adopted grant's broadcast is pending", async () => {
+      const { document, window } = page();
+      const { again, fixture, hold } = await remountHeld(document, window);
+
+      expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+      expect(active(document)).toHaveLength(0);
+      expect(fixture.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+        [],
+      );
+
+      hold.release();
+      await aTurnLater();
+      await aTurnLater();
+
+      expect(active(document)).toHaveLength(1);
+      expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+      again.destroy();
+      window.close();
+    });
+
+    it("keeps it when a declared resource is added while the adopted grant's broadcast is pending", async () => {
+      const { document, window } = page();
+      const { again, hold } = await remountHeld(document, window);
+
+      document.body.append(declaration(document));
+      await aTurnLater();
+      await aTurnLater();
+      expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+      expect(active(document)).toHaveLength(0);
+
+      hold.release();
+      await aTurnLater();
+      await aTurnLater();
+
+      expect(active(document)).toHaveLength(2);
+      expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+      again.destroy();
+      window.close();
+    });
+
+    it("deletes it once the adopted grant settles to a refusal stored meanwhile", async () => {
+      const { document, window } = page();
+      const { again, fixture, hold } = await remountHeld(document, window);
+      expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+
+      let sequence = 0;
+      const other = createOpenCookie({
+        consentDurationMs: 86_400_000,
+        idGenerator: (kind) => `${kind}-other-${String((sequence += 1))}`,
+        now: () => NOW,
+        ...policyParts(),
+        store: createLocalStorageDecisionStore({
+          key: KEY,
+          schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+          storage: window.localStorage,
+        }),
+      });
+      await other.rejectAll();
+      expect(window.localStorage.getItem(KEY)).toContain("reject-all");
+      expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+
+      hold.release();
+      await aTurnLater();
+      await aTurnLater();
+
+      expect(window.localStorage.getItem("an_1")).toBeNull();
+      expect(active(document)).toHaveLength(0);
+      expect(fixture.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+        [],
+      );
       again.destroy();
       window.close();
     });
