@@ -979,6 +979,17 @@ export function createVanillaBrowserRuntime(
         return;
       }
       knownDecision = Promise.resolve(stored);
+      // The adoption does not wait for its ports, and a failed cleanup there
+      // is kept for the site's next refresh. What the decision revoked may
+      // still run here, so the runtime enforces the current snapshot itself.
+      // The reconciler runs one pass at a time and repeats a pass safely.
+      // When that fails too, the tab ends as a rejected adoption did.
+      if (result === "adopted") {
+        void reconcileWhenSettled().catch((error: unknown) => {
+          reportError(error);
+          requestReload(stored);
+        });
+      }
     } catch {
       // The public destroy callback can change this state while adoption awaits.
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
