@@ -586,9 +586,8 @@ describe("adopting a decision another tab stored", () => {
     for (const { permitted } of corrections) {
       expect(permitted).toEqual(["analytics"]);
     }
-    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
-      "analytics",
-    ]);
+    // Another tab's staged state keeps the grant pending, as for any conflict.
+    expect(other.client.getSnapshot().pendingGrant).toBeDefined();
   });
 
   describe("another tab's commit in progress", () => {
