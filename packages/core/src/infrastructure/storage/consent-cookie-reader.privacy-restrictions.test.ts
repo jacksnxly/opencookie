@@ -123,25 +123,6 @@ const REFUSAL = {
   }),
   schemaVersion: 1,
 };
-// A new choice the browser has not read back yet: it keeps what both grant.
-const PENDING = {
-  pendingGrant: {
-    candidate: record({ decidedAt: NOW - 800, revision: 2 }),
-    kind: "decision",
-    receiptOccurredAt: NOW - 700,
-    transitionId: "transition-2",
-  },
-  record: record({
-    decisions: {
-      advertising: "granted",
-      "advertising-measurement": "granted",
-      analytics: "denied",
-    },
-    method: "granular",
-  }),
-  schemaVersion: 1,
-};
-
 /** The reader's options, with values the types would refuse passed as given. */
 const asReadOptions = (options: object) =>
   options as unknown as ConsentCookieReadOptions;
@@ -203,7 +184,6 @@ function thrownBy(fn: () => unknown): unknown {
 describe("the server reader and the browser given the same privacyRestrictions", () => {
   it.each([
     ["an accept-all cookie", ACCEPT_ALL, NOW, ["analytics"]],
-    ["a pending choice", PENDING, NOW, []],
     ["an expired decision", ACCEPT_ALL, NOW + 181 * DAY, []],
   ] as const)(
     "permit the same purposes for %s",
@@ -220,6 +200,83 @@ describe("the server reader and the browser given the same privacyRestrictions",
       expect(server).toEqual(expected);
     },
   );
+});
+
+/** A store that keeps what is written, as a real one does. */
+function writableStore(initial: unknown): {
+  readonly state: () => unknown;
+  readonly store: DecisionStore;
+} {
+  let state = initial as PersistedConsentState | null;
+  return {
+    state: () => state,
+    store: {
+      clear: () => Promise.resolve(),
+      clearIfCurrent: () => Promise.resolve("cleared" as const),
+      compareAndSet: (_expected, candidate) => {
+        state = candidate;
+        return Promise.resolve({ status: "written" as const });
+      },
+      read: () =>
+        Promise.resolve(
+          state === null
+            ? { status: "missing" as const }
+            : { state, status: "stored" as const },
+        ),
+    },
+  };
+}
+
+describe("a choice the browser has not read back yet, under the same privacyRestrictions", () => {
+  it("permits nothing while unconfirmed, and what the browser permits once confirmed", async () => {
+    // The record accepts all; the unconfirmed choice turns analytics off.
+    const unconfirmed = {
+      pendingGrant: {
+        candidate: record({
+          decidedAt: NOW - 800,
+          decisions: {
+            advertising: "granted",
+            "advertising-measurement": "granted",
+            analytics: "denied",
+          },
+          method: "granular",
+          revision: 2,
+        }),
+        kind: "decision",
+        receiptOccurredAt: NOW - 700,
+        transitionId: "transition-2",
+      },
+      record: record(),
+      schemaVersion: 1,
+    };
+    const held = writableStore({
+      pendingGrant: unconfirmed.pendingGrant,
+      record: unconfirmed.record,
+    });
+    const browser = await inTheBrowser(held.store, NOW, {
+      privacyRestrictions: ADVERTISING,
+    });
+    const options = { now: NOW, privacyRestrictions: ADVERTISING };
+
+    // The cookie still holds the unconfirmed choice. With the set it permits
+    // nothing; without one, only what the record and the choice both grant.
+    expect(
+      reader().read(cookie(unconfirmed), options).permittedPurposeIds,
+    ).toEqual([]);
+    expect(
+      reader().read(cookie(unconfirmed), { now: NOW }).permittedPurposeIds,
+    ).toEqual(["advertising", "advertising-measurement"]);
+
+    // The browser then confirms it: the cookie holds the confirmed record.
+    const settled = held.state() as { readonly pendingGrant?: unknown };
+    expect(settled.pendingGrant).toBeUndefined();
+    const server = reader().read(
+      cookie({ ...settled, schemaVersion: 1 }),
+      options,
+    ).permittedPurposeIds;
+    expect(server).toEqual(browser);
+    expect(server).toEqual([]);
+  });
 });
 
 describe("a privacyRestrictions set never grants", () => {
@@ -362,4 +419,84 @@ describe("a region profile without globalPrivacyControl", () => {
       expect(server).toEqual(expected);
     },
   );
+});
+
+describe("the profile rule holds for every read", () => {
+  const lists = { optOutPurposeIds: ["analytics"], optOutRegions: ["US"] };
+  const profiled = () => reader({ regionProfile: lists });
+
+  it("throws for a read with an accept-all cookie and no set", () => {
+    const error = thrownBy(() =>
+      profiled().read(cookie(ACCEPT_ALL), { now: NOW, region: "US" }),
+    );
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as TypeError).message).toContain("privacyRestrictions");
+  });
+
+  it("ignores secGpc without globalPrivacyControl, so the set alone decides", () => {
+    const read = (purposeIds: string[]) =>
+      profiled().read(
+        undefined,
+        asReadOptions({
+          now: NOW,
+          privacyRestrictions: { ...EMPTY, purposeIds },
+          region: "US",
+          secGpc: "1",
+        }),
+      ).permittedPurposeIds;
+
+    expect(read([])).toEqual(["analytics"]);
+    expect(read(["analytics"])).toEqual([]);
+  });
+});
+
+describe("the shape of a set on a globalPrivacyControl reader", () => {
+  const withGpc = reader({
+    globalPrivacyControl: { purposeIds: ["analytics"] },
+  });
+
+  it("reads an explicit undefined as no set", () => {
+    expect(
+      withGpc.read(
+        cookie(ACCEPT_ALL),
+        asReadOptions({
+          now: NOW,
+          privacyRestrictions: undefined,
+          secGpc: "1",
+        }),
+      ).permittedPurposeIds,
+    ).toEqual(["advertising", "advertising-measurement"]);
+  });
+
+  it("throws a TypeError naming privacyRestrictions for an inherited set", () => {
+    const options = Object.assign(
+      Object.create({ privacyRestrictions: ADVERTISING }) as object,
+      { now: NOW },
+    );
+    const error = thrownBy(() =>
+      withGpc.read(cookie(ACCEPT_ALL), asReadOptions(options)),
+    );
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as TypeError).message).toContain("privacyRestrictions");
+    expect((error as TypeError).message).not.toContain("cannot be used");
+  });
+
+  it.each([
+    ["a malformed resourceIds", { ...ADVERTISING, resourceIds: "r" }],
+    ["a malformed serviceIds", { ...ADVERTISING, serviceIds: [1] }],
+  ])("throws a TypeError naming privacyRestrictions for %s", (_case, set) => {
+    // A plain reader, so the shape check is what throws.
+    const error = thrownBy(() =>
+      reader().read(
+        cookie(ACCEPT_ALL),
+        asReadOptions({ now: NOW, privacyRestrictions: set }),
+      ),
+    );
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as TypeError).message).toContain("privacyRestrictions");
+    expect((error as TypeError).message).not.toContain("cannot be used");
+  });
 });
