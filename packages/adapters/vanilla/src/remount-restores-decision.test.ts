@@ -53,6 +53,7 @@ function createBinding(
   onError?: (error: unknown) => void,
   adoptStoredDecision?: OpenCookie["adoptStoredDecision"],
   snapshotFails?: () => boolean,
+  policyVersion = "policy-1",
 ) {
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
@@ -97,7 +98,7 @@ function createBinding(
         policySnapshot: createPolicySnapshot({
           catalogueRevision: "catalogue-1",
           policy: policy.policy,
-          policyVersion: "policy-1",
+          policyVersion,
         }),
         reconcile: ports.reconcile,
         resourcePolicy: resourcePolicy.resourcePolicy,
@@ -137,8 +138,9 @@ function createBinding(
 async function storeDecision(
   document: Document,
   method: "acceptAll" | "rejectAll",
+  policyVersion?: string,
 ): Promise<void> {
-  const first = createBinding();
+  const first = createBinding(undefined, undefined, undefined, policyVersion);
   const mounted = first.binding.mount(first.mountOptions(document));
   await mounted.ready;
   await first.client[method]();
@@ -564,6 +566,104 @@ describe("a binding destroyed before its first read and mounted again a turn lat
 
     expect(window.localStorage.getItem("an_1")).toBeNull();
     expect(window.localStorage.getItem(KEY)).toContain("reject-all");
+    window.close();
+  });
+
+  it("keeps declared storage and restores the grant when a remount is destroyed during its adoption", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "acceptAll");
+    window.localStorage.setItem("an_1", "vendor-id");
+
+    let destroyDuring: (() => void) | undefined;
+    const fixture = createBinding(undefined, () => {
+      const destroy = destroyDuring;
+      destroyDuring = undefined;
+      destroy?.();
+      const adopt = fixture.client.adoptStoredDecision;
+      if (adopt === undefined) throw new Error("The client cannot adopt.");
+      return adopt();
+    });
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+
+    const during = fixture.binding.mount(fixture.mountOptions(document));
+    destroyDuring = () => {
+      during.destroy();
+    };
+    void during.ready.catch(() => undefined);
+    await aTurnLater();
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+
+    const last = fixture.binding.mount(fixture.mountOptions(document));
+    await last.ready;
+    await settleDom();
+
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+    expect(document.querySelector(".oc-bar")).toBeNull();
+    expect(fixture.client.getSnapshot().record?.method).toBe("accept-all");
+    expect(
+      document.querySelectorAll("script[data-oc-active-resource]"),
+    ).toHaveLength(1);
+    last.destroy();
+    window.close();
+  });
+
+  it("keeps declared storage and restores the grant when the adoption's read fails and storage recovers before the remount is destroyed", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "acceptAll");
+    window.localStorage.setItem("an_1", "vendor-id");
+
+    const fixture = createBinding();
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+
+    const getItem = window.localStorage.getItem.bind(window.localStorage);
+    const failing = vi
+      .spyOn(window.localStorage, "getItem")
+      .mockImplementation((key) => {
+        if (key === KEY) throw new Error("The decision store is offline.");
+        return getItem(key);
+      });
+    const again = fixture.binding.mount(fixture.mountOptions(document));
+    await again.ready;
+    await aTurnLater();
+    failing.mockRestore();
+
+    again.destroy();
+    await aTurnLater();
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+
+    const last = fixture.binding.mount(fixture.mountOptions(document));
+    await last.ready;
+    await settleDom();
+
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+    expect(document.querySelector(".oc-bar")).toBeNull();
+    expect(fixture.client.getSnapshot().record?.method).toBe("accept-all");
+    last.destroy();
+    window.close();
+  });
+
+  it("keeps declared storage when the stored decision cannot be applied and the remount is destroyed", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "acceptAll", "policy-0");
+    const stored = window.localStorage.getItem(KEY);
+    expect(stored).not.toBeNull();
+    window.localStorage.setItem("an_1", "vendor-id");
+
+    const fixture = createBinding();
+    const { again } = await earlyDestroyThenRemount(fixture, document);
+    await again.ready;
+    await settleDom();
+    again.destroy();
+    await aTurnLater();
+
+    expect(window.localStorage.getItem(KEY)).toBe(stored);
+    expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
     window.close();
   });
 });
