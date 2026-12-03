@@ -3619,15 +3619,28 @@ export function createOpenCookieKernel(
     install(attempt, state);
     void schedule(attempt);
   };
-  // The steps of an adoption that opens nothing run on the signal lane
-  // without holding the caller. A port that fails does not keep the next one
-  // from running, since the host must still hear the narrowing; it marks the
-  // owner, so refresh retries it.
-  const runAdoptionSteps = (
-    owner: SignalOwner,
-    captured: CapturedConsentRuntimeKernelPorts,
-    transition: ConsentRuntimeTransitionEffect,
-  ) =>
+  // A stored decision that permits nothing new is shown and its ports run on
+  // the signal lane, without holding the caller. A port that fails does not
+  // keep the next one from running, since the host must still hear the
+  // narrowing; it marks the owner, so refresh retries it.
+  const showAdopted = (
+    runtime: ConsentRuntimeProjection,
+    persistence?: "confirmed",
+  ) => {
+    snapshot = makeSnapshot("ready", runtime, persistence);
+    publish();
+    const transition = Object.freeze({
+      events: EMPTY,
+      persistenceStatus: "confirmed" as const,
+      runtime,
+      transitionId: currentRecord
+        ? `${currentRecord.recordId}:${String(currentRecord.revision)}`
+        : identifier(options.idGenerator("transition"), "transition"),
+      ...(currentRecord === undefined ? {} : { record: currentRecord }),
+    });
+    const owner = claimSignal(transition);
+    owner.d = true;
+    const captured = ports();
     void queue(1, async () => {
       for (const port of STEPS.expiry) {
         try {
@@ -3639,6 +3652,7 @@ export function createOpenCookieKernel(
         }
       }
     });
+  };
   // An adopted grant that cannot activate (the other tab stored something
   // newer, the grant expired, the policy changed) was never staged, so there
   // is nothing of its own to roll back, and restaging it would replace the
@@ -3660,7 +3674,7 @@ export function createOpenCookieKernel(
       // Left pending below.
     }
     if (state === undefined) return;
-    const next = await queue(0, () => {
+    await queue(0, () => {
       // A choice made meanwhile has taken the grant over.
       if (pending !== attempt || attempt.x) return;
       pending = undefined;
@@ -3669,29 +3683,13 @@ export function createOpenCookieKernel(
       currentState = state;
       currentRecord = state?.record ? toConsentRecord(state.record) : undefined;
       highWater = Math.max(highWater, stateTime(state));
-      const at = now();
-      const runtime = runtimeFor(currentRecord, at);
+      const runtime = runtimeFor(currentRecord, now());
       if (state?.record && runtime.permittedPurposeIds.length > 0) {
         pendAdopted(state);
-        return;
+      } else {
+        showAdopted(runtime);
       }
-      snapshot = makeSnapshot("ready", runtime);
-      publish();
-      const transition = Object.freeze({
-        events: EMPTY,
-        persistenceStatus: "confirmed" as const,
-        runtime,
-        transitionId: identifier(
-          options.idGenerator("transition"),
-          "transition",
-        ),
-        ...(currentRecord === undefined ? {} : { record: currentRecord }),
-      });
-      const owner = claimSignal(transition);
-      owner.d = true;
-      return { captured: ports(), owner, transition };
     });
-    if (next) runAdoptionSteps(next.owner, next.captured, next.transition);
   };
   const adoptionBusy = () =>
     pending !== undefined ||
@@ -3740,42 +3738,24 @@ export function createOpenCookieKernel(
       }
       if (same(state, currentState)) return "unchanged" as const;
       const prior = snapshot.runtime.permittedPurposeIds;
-      const opened = runtime.permittedPurposeIds.some(
-        (purposeId) => !prior.includes(purposeId),
-      );
-      if (opened) {
-        // A grant that permits something new waits for its broadcast as a
-        // restored one does: it is installed pending, so nothing it permits
-        // starts first, and its steps run on the signal lane without holding
-        // the caller. The stored state already is the activated one, so
-        // activation finds it, reads it back and writes nothing.
-        adoptPersistedBase(base);
-        pendAdopted(state);
-        return "adopted" as const;
-      }
       adoptPersistedBase(base);
-      snapshot = makeSnapshot(
-        "ready",
-        runtime,
-        "confirmed",
-        EMPTY,
-        prompt(runtime),
-      );
-      publish();
-      const transition = effect(
-        Object.freeze({ events: EMPTY, record, runtime }),
-        "confirmed",
-        `${record.recordId}:${String(record.revision)}`,
-      );
-      const owner = claimSignal(transition);
-      owner.d = true;
-      return { captured: ports(), owner, transition };
+      // A grant that permits something new waits for its broadcast as a
+      // restored one does: it is installed pending, so nothing it permits
+      // starts first, and its steps run on the signal lane without holding the
+      // caller. The stored state already is the activated one, so activation
+      // finds it, reads it back and writes nothing.
+      if (
+        runtime.permittedPurposeIds.some(
+          (purposeId) => !prior.includes(purposeId),
+        )
+      ) {
+        pendAdopted(state);
+      } else {
+        showAdopted(runtime, "confirmed");
+      }
+      return "adopted" as const;
     });
-    if (ready === undefined) return "unavailable";
-    if (typeof ready === "string") return ready;
-    const { captured, owner, transition } = ready;
-    runAdoptionSteps(owner, captured, transition);
-    return "adopted";
+    return ready ?? "unavailable";
   };
   const withdraw = (
     reentrant?: Attempt,
