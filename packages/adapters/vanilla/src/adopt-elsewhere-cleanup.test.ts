@@ -18,6 +18,18 @@ const NOW = 1_700_000_000_000;
 const settle = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 50));
 
+function declare(document: Document): void {
+  const script = document.createElement("script");
+  script.type = "text/plain";
+  script.dataset["ocCategory"] = "analytics";
+  script.dataset["ocResource"] = "analytics-script";
+  script.dataset["ocStores"] = "local:an_*";
+  // It waits for a press, so it never runs here and revoking it reloads nothing.
+  script.dataset["ocStart"] = "interaction";
+  script.textContent = "globalThis.__cleanup_analytics = true";
+  document.body.append(script);
+}
+
 function openTab(name: string, shared: Map<string, string>, channel = true) {
   const window = new Window({ url: "https://shop.example.test/" });
   if (channel) {
@@ -41,10 +53,14 @@ function openTab(name: string, shared: Map<string, string>, channel = true) {
     if (key === KEY) shared.set(key, value);
     else setItem(key, value);
   });
+  const enforcement = { failing: false };
   vi.spyOn(own, "removeItem").mockImplementation((key) => {
     if (key === KEY) shared.delete(key);
-    else removeItem(key);
+    else if (enforcement.failing && key.startsWith("an_")) {
+      throw new Error("storage removal failed");
+    } else removeItem(key);
   });
+  declare(document);
   const cleanup: { failure?: Error } = {};
   const errors: unknown[] = [];
   const policy = definePolicy({
@@ -104,7 +120,16 @@ function openTab(name: string, shared: Map<string, string>, channel = true) {
     now: () => NOW,
   });
   if (client === undefined) throw new Error("Client factory was not invoked.");
-  return { binding, cleanup, client, document, errors, reload, window };
+  return {
+    binding,
+    cleanup,
+    client,
+    document,
+    enforcement,
+    errors,
+    reload,
+    window,
+  };
 }
 
 // Another tab narrows what this tab allowed, and this tab's cleanup of what
@@ -115,7 +140,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function narrowed(channel: boolean, failure: Error | undefined) {
+type Failure = "enforcement" | "none" | "site reconcile";
+
+async function narrowed(channel: boolean, failure: Failure) {
   const shared = new Map<string, string>();
   const page = openTab("page", shared, channel);
   const pageMount = page.binding.mount({
@@ -140,7 +167,11 @@ async function narrowed(channel: boolean, failure: Error | undefined) {
   );
   await settle();
   expect(page.reload).not.toHaveBeenCalled();
-  if (failure !== undefined) page.cleanup.failure = failure;
+  page.window.localStorage.setItem("an_1", "vendor-id");
+  if (failure === "enforcement") page.enforcement.failing = true;
+  if (failure === "site reconcile") {
+    page.cleanup.failure = new Error("the site's reconcile failed");
+  }
   await other.client.rejectAll();
   if (!channel) {
     page.window.dispatchEvent(new page.window.Event("storage"));
@@ -170,10 +201,10 @@ describe("adopting another tab's narrowing whose cleanup fails", () => {
   ] as const)(
     "reports the error and reloads through %s",
     async (_name, channel) => {
-      const failure = new Error("cleanup failed");
-      const { close, page } = await narrowed(channel, failure);
+      const { close, page } = await narrowed(channel, "enforcement");
 
-      expect(page.errors).toContain(failure);
+      expect(page.errors.length).toBeGreaterThan(0);
+      expect(String(page.errors[0])).toContain("could not enforce");
       expect(page.reload).toHaveBeenCalled();
       close();
     },
@@ -185,11 +216,20 @@ describe("adopting another tab's narrowing whose cleanup fails", () => {
   ] as const)(
     "reloads nothing when the cleanup works through %s",
     async (_name, channel) => {
-      const { close, page } = await narrowed(channel, undefined);
+      const { close, page } = await narrowed(channel, "none");
 
       expect(page.errors).toEqual([]);
       expect(page.reload).not.toHaveBeenCalled();
+      expect(page.window.localStorage.getItem("an_1")).toBeNull();
       close();
     },
   );
+
+  it("keeps a failure of the site's own reconcile for refresh: nothing is reported and nothing reloads", async () => {
+    const { close, page } = await narrowed(true, "site reconcile");
+
+    expect(page.errors).toEqual([]);
+    expect(page.reload).not.toHaveBeenCalled();
+    close();
+  });
 });
