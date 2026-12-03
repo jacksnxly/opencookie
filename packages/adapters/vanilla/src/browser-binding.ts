@@ -433,12 +433,13 @@ export function createOpenCookieBrowserBinding(
             const adopt = client.adoptStoredDecision;
             if (adopt === undefined || activeMount !== mount) return;
             try {
-              const result = await adopt();
-              if (result === "adopted" || result === "unchanged") {
-                blindRead = false;
-              }
+              await adopt();
+              // Whatever it answered, the page has now read with storage
+              // available, so the mark no longer stands.
+              blindRead = false;
             } catch {
-              // The mount presents as before; the mark stays.
+              // The mount presents as before; the mark stays, as it does when the
+              // mount ended before the adoption ran.
             }
           });
       const presentationTurn = blindRead ? adoptAfterBlindRead() : undefined;
@@ -511,7 +512,8 @@ export function createOpenCookieBrowserBinding(
           // "nothing stored".
           // After a read made while no mount existed, what the client knows
           // is not the stored decision, so a destroy keeps every name until
-          // an adoption has read it or a confirmed write has stored one.
+          // an adoption has answered (stored, unchanged or nothing stored) or a
+          // confirmed write has stored one.
           keepStorageName: (name) => {
             if (decisionKeys.has(name)) return true;
             if (activeMount === mount) return false;
