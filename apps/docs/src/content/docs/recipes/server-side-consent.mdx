@@ -92,6 +92,8 @@ A site that names opt-out regions in the browser's [region profile](/recipes/reg
 
 Only the no-cookie case changes. A request without a decision cookie from a listed region reads `first-visit` with the profile's purposes in `permittedPurposeIds`, less those `globalPrivacyControl` restricts for `Sec-GPC: 1` and every purpose that depends on one, and with `prompt: false`. A missing, unknown or unlisted region reads as without a profile, and so does every request that carries a decision cookie of any kind. Code that narrowed a first-visit result's `prompt` to `true` must now handle `boolean`.
 
+A browser that ignores cookies never sends the decision cookie, so each of its requests reads `first-visit`. From a listed region the profile's purposes then stay in `permittedPurposeIds` even after the visitor objects, because the objection cannot be stored. In that browser the drop-in, and a cookie store whose jar throws as `CookieJarLike` describes, report a failed read and keep those purposes blocked.
+
 The server never stores anything for the default. A visitor's objection is in a decision cookie only once the browser has stored it, so a request sent before then still reads the default.
 
 ## The cookie is a choice, not evidence

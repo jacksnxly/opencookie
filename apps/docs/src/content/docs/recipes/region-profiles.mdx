@@ -16,7 +16,7 @@ The site's server decides the visitor's region, for example from its own edge or
 
 ## Set it up in code
 
-Pass `regionProfile` to `createOpenCookie`, or to `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead`, which hand it on as it is. A profile needs Global Privacy Control for each of its purposes: `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead` throw a `TypeError` unless `globalPrivacyControl.purposeIds` lists every purpose in `optOutPurposeIds`, or `privacyRestrictions` is passed because the site resolves the signal itself. A `createOpenCookie` client cannot see that wiring, so give it `privacyRestrictions` resolved for those purposes. With the browser binding, read nothing before the binding mounts: a read before the mount cannot see storage, so it counts as a failed read, and the default does not apply on that page.
+Pass `regionProfile` to `createOpenCookie`, or to `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead`, which hand it on as it is. A profile needs Global Privacy Control for each of its purposes: `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead` throw a `TypeError` unless `globalPrivacyControl.purposeIds` lists every purpose in `optOutPurposeIds`, or `privacyRestrictions` is passed because the site resolves the signal itself. Then your code alone decides which purposes the signal restricts: a profile purpose it leaves out runs for a visitor who sends the signal. A `createOpenCookie` client cannot see that wiring, so give it `privacyRestrictions` resolved for those purposes. With the browser binding, read nothing before the binding mounts: a read before the mount cannot see storage, so it counts as a failed read, and the default does not apply on that page.
 
 <RunnableSample id="region-profiles" title="create-regional-client.ts" />
 
@@ -29,10 +29,10 @@ Pass `regionProfile` to `createOpenCookie`, or to `bootstrapOpenCookie` and `boo
 The one-line drop-in has one purpose, `data-oc-purpose-id` (`analytics` unless you set it). Three attributes on its script tag set the profile for that purpose:
 
 - `data-oc-opt-out-regions` lists the regions, separated by whitespace, for example `data-oc-opt-out-regions="US CA-ON"`. Without it, there is no profile. A malformed list stops the drop-in as its other malformed attributes do: it throws a `TypeError`, shows no banner and runs nothing optional.
-- `data-oc-gpc-purpose-id` names the drop-in's purpose, so Global Privacy Control restricts it. The list requires it: `data-oc-opt-out-regions` without it throws `TypeError("data-oc-opt-out-regions requires data-oc-gpc-purpose-id.")` and the drop-in shows no banner and runs nothing optional.
+- `data-oc-gpc-purpose-id` names the drop-in's purpose, so Global Privacy Control restricts it. The list requires it: `data-oc-opt-out-regions` without it throws `TypeError("data-oc-opt-out-regions requires data-oc-gpc-purpose-id.")` and the drop-in shows no banner and runs nothing optional. The signal then restricts that purpose for every visitor who sends it, in any region and also after Accept all, as it does without a profile.
 - `data-oc-region` is the visitor's region, written by the site's server into the page. Without it, or when it is empty, the region is unknown and the page is opt-in.
 
-For a visitor in California on a site that lists the United States, add `data-oc-opt-out-regions="US"`, `data-oc-gpc-purpose-id` and `data-oc-region="US-CA"` to the drop-in's script tag as [Plain HTML](/getting-started/plain-html/) shows it, with its pinned `integrity`.
+For a visitor in California on a site that lists the United States, add `data-oc-opt-out-regions="US"`, `data-oc-gpc-purpose-id="analytics"` and `data-oc-region="US-CA"` to the drop-in's script tag as [Plain HTML](/getting-started/plain-html/) shows it, with its pinned `integrity`.
 
 ## When the default applies
 
@@ -44,7 +44,7 @@ The default applies only when all of these hold:
 
 Then the named purposes are allowed with the basis `opt-out-region`, which is never `explicit-consent`, minus every purpose Global Privacy Control restricts and every purpose that depends on one. Nothing is stored for the default: no record, no receipt, no consent id.
 
-Before the read, after a store that cannot be read (a browser that blocks storage is one such case) or holds something invalid, with any stored record (active, expired, withdrawn or from another policy), and after any attempted choice on the page, the page behaves as it does without a profile.
+Before the read, after a store that cannot be read (a browser that blocks localStorage is one such case, and so is a browser that ignores cookies when the decision is kept in a cookie) or holds something invalid, with any stored record (active, expired, withdrawn or from another policy), and after any attempted choice on the page, the page behaves as it does without a profile.
 
 ## What the visitor sees
 
