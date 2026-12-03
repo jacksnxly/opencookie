@@ -96,7 +96,8 @@ export interface ConsentCookieReadOptions {
    * `regionProfile` lists covers its subdivisions; a listed subdivision does
    * not cover its country. Only an own data property is read. A region that
    * is missing, not a string, not a code or not listed reads as without a
-   * profile. OpenCookie never looks a region up itself.
+   * profile. OpenCookie never looks a region up itself. A response that
+   * depends on it must not be stored by a shared cache.
    */
   readonly region?: string | null | undefined;
   /**
