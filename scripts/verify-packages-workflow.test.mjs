@@ -338,6 +338,27 @@ test("runs representative root and subpath exports through packed ESM, CommonJS,
     smokeSources.get("types"),
     /domain does not expose caller-authored reconsent change sets/u,
   );
+  for (const entry of ["domain", "application", "reconciliation", "auto"]) {
+    assert.match(
+      smokeSources.get("types"),
+      new RegExp(
+        `DefinedPolicy as \\w+ \\} from "@opencookie-dev/core/${entry}"`,
+        "u",
+      ),
+    );
+  }
+  assert.match(
+    smokeSources.get("types"),
+    /const autoPolicy: AutoDefinedPolicy = rootPolicy;/u,
+  );
+  assert.match(
+    smokeSources.get("types-cjs"),
+    /const autoPolicy: auto[.]DefinedPolicy = rootPolicy;/u,
+  );
+  assert.match(
+    smokeSources.get("types-cjs"),
+    /const domainPolicy: domain[.]DefinedPolicy = rootPolicy;/u,
+  );
   assert.match(
     smokeSources.get("types-cjs"),
     /reconciliation[.]createPolicyReconciler/u,

@@ -792,7 +792,11 @@ console.log(\`CommonJS consumer required \${packageNames.length} packages.\`);
 }
 
 function createTypeConsumer() {
-  return `import { createOpenCookie, definePolicy, type OpenCookieOptions } from "@opencookie-dev/core";
+  return `import { createOpenCookie, definePolicy, type DefinedPolicy, type OpenCookieOptions } from "@opencookie-dev/core";
+import type { DefinedPolicy as ApplicationDefinedPolicy } from "@opencookie-dev/core/application";
+import type { DefinedPolicy as AutoDefinedPolicy } from "@opencookie-dev/core/auto";
+import type { DefinedPolicy as DomainDefinedPolicy } from "@opencookie-dev/core/domain";
+import type { DefinedPolicy as ReconciliationDefinedPolicy } from "@opencookie-dev/core/reconciliation";
 import { createTransitionQueue } from "@opencookie-dev/core/application";
 import { diffDecisions } from "@opencookie-dev/core/domain";
 import { projectGoogleConsentModeState } from "@opencookie-dev/core/infrastructure";
@@ -830,6 +834,11 @@ import { isSupportedPolicyIdentity as rootIdentityValidator } from "@opencookie-
 import { isSupportedPolicyIdentity as domainIdentityValidator } from "@opencookie-dev/core/domain";
 
 const policy = definePolicy({ categories: [], purposes: [] });
+declare const rootPolicy: DefinedPolicy;
+const domainPolicy: DomainDefinedPolicy = rootPolicy;
+const applicationPolicy: ApplicationDefinedPolicy = rootPolicy;
+const reconciliationPolicy: ReconciliationDefinedPolicy = rootPolicy;
+const autoPolicy: AutoDefinedPolicy = rootPolicy;
 const rootClientFactory = createOpenCookie;
 const rootClientOptions: OpenCookieOptions | undefined = undefined;
 const autoDefinition: AutoOpenCookieDefinition = { consentDurationMs: 1_000 };
@@ -850,6 +859,10 @@ const policyVersionUnchangedIssue: PolicyVersionUnchangedWithAffectedPurposeIssu
 const unsafeChangeSet: ConsentPolicyChangeSetInput | undefined = undefined;
 
 void policy;
+void domainPolicy;
+void applicationPolicy;
+void reconciliationPolicy;
+void autoPolicy;
 void rootClientFactory;
 void rootClientOptions;
 void autoDefinition;
@@ -883,6 +896,9 @@ import infrastructure = require("@opencookie-dev/core/infrastructure");
 import reconciliation = require("@opencookie-dev/core/reconciliation");
 
 const policy = core.definePolicy({ categories: [], purposes: [] });
+declare const rootPolicy: core.DefinedPolicy;
+const autoPolicy: auto.DefinedPolicy = rootPolicy;
+const domainPolicy: domain.DefinedPolicy = rootPolicy;
 const autoFactory = auto.createAutoOpenCookieFactory({ consentDurationMs: 1_000 });
 const autoClient = autoFactory.create({
   idGenerator: (kind) => kind,
@@ -940,6 +956,8 @@ const infrastructureCreateTransitionQueue = infrastructure.createTransitionQueue
 const infrastructureDiffDecisions = infrastructure.diffDecisions;
 
 void policy;
+void autoPolicy;
+void domainPolicy;
 void autoFactory;
 void autoClient;
 void autoCreateOpenCookie;
