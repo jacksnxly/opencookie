@@ -512,7 +512,7 @@ export function createOpenCookieBrowserBinding(
           // "nothing stored".
           // After a read made while no mount existed, what the client knows
           // is not the stored decision, so a destroy keeps every name until
-          // an adoption has answered (stored, unchanged or nothing stored) or a
+          // an adoption has answered (adopted, unchanged or unavailable) or a
           // confirmed write has stored one.
           keepStorageName: (name) => {
             if (decisionKeys.has(name)) return true;
