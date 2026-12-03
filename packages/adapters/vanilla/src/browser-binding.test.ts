@@ -268,7 +268,9 @@ describe("createOpenCookieBrowserBinding", () => {
 
     expect(fixture.binding.client).toBe(fixture.client);
     expect(fixture.factoryCalls()).toBe(1);
-    expect(fixture.ports().storage.getItem("consent")).toBeNull();
+    expect(() => fixture.ports().storage.getItem("consent")).toThrow(
+      "OpenCookie browser binding is not mounted.",
+    );
     expect(() => {
       fixture.ports().storage.setItem("consent", "grant");
     }).toThrow("OpenCookie browser binding is not mounted.");

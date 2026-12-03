@@ -349,4 +349,41 @@ describe("the drop-in with data-oc-region and data-oc-opt-out-regions", () => {
     expect(withSignal.access).toEqual({ "analytics-script": "blocked" });
     expect(withSignal.stored).toBe(false);
   });
+
+  it("does not apply the default when the browser blocks localStorage", async () => {
+    const page = openPage();
+    Object.defineProperty(page.window, "localStorage", {
+      configurable: true,
+      get: () => {
+        throw new page.window.DOMException(
+          "Storage is blocked.",
+          "SecurityError",
+        );
+      },
+    });
+    let sequence = 0;
+    const started = await startAutoBootstrapInTurns(
+      page.document,
+      dropInScript(page, LISTED),
+      {
+        idGenerator: (kind) => `${kind}-${String((sequence += 1))}`,
+        now: () => NOW,
+      },
+    );
+    cleanups.push(() => {
+      started.destroy();
+    });
+    await started.ready;
+    await settle();
+
+    expect(active(page)).toEqual([]);
+    expect(
+      started.client
+        .getSnapshot()
+        .runtime.effectiveAccess.resources.map((resource) =>
+          resource.access === "allowed" ? resource.basis : "blocked",
+        ),
+    ).not.toContain("opt-out-region");
+    expect(page.document.querySelector(".oc-bar")).not.toBeNull();
+  });
 });

@@ -535,4 +535,27 @@ describe("Reject all under the region profile default", () => {
     expect(page.reloads).toEqual([]);
     expect(memory.entries.size).toBe(0);
   });
+
+  it("an unchanged Save lets the site open the settings again", async () => {
+    const memory = memoryStorage();
+    const page = openPage(memory);
+    const started = await start(page, memory);
+
+    const panel = await openChoices(page);
+    const announced = page.announcements.length;
+    saveFrom(panel);
+    await settle();
+
+    expect(started.client.getSnapshot().preferencesOpen).toBe(false);
+    expect(memory.entries.size).toBe(0);
+    expect(page.announcements.length).toBe(announced);
+
+    started.client.openPreferences();
+    await settle();
+
+    expect(started.client.getSnapshot().preferencesOpen).toBe(true);
+    expect(
+      page.document.querySelector<HTMLDialogElement>("dialog.oc-panel")?.open,
+    ).toBe(true);
+  });
 });
