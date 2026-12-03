@@ -426,46 +426,11 @@ export function createOpenCookieBrowserBinding(
               snapshot.pendingGrant?.transitionId === effect.transitionId
                 ? effect.runtime
                 : snapshot.runtime;
-            const pending = snapshot.pendingGrant;
-            if (
-              pending?.phase !== "broadcast" ||
-              runtime !== snapshot.runtime
-            ) {
-              return {
-                allowedResourceIds: runtime.effectiveAccess.resources
-                  .filter(({ access }) => access === "allowed")
-                  .map(({ resourceId }) => resourceId),
-                permittedPurposeIds: runtime.permittedPurposeIds,
-              };
-            }
-            // A grant stored and read back, whose plan the client has not yet
-            // handed to a mount: the purposes it grants with what they
-            // require, less any a privacy signal restricts.
-            const granted = new Set(pending.grantedPurposeIds);
-            const restricted = new Set(snapshot.runtime.restrictedPurposeIds);
-            const needs = (purposeId: string): readonly string[] =>
-              resolvePurposeDependencies(snapshot.policySnapshot.policy, {
-                [purposeId]: "granted",
-              });
-            const permittedPurposeIds = pending.grantedPurposeIds.filter(
-              (purposeId) =>
-                needs(purposeId).every(
-                  (requiredId) =>
-                    granted.has(requiredId) && !restricted.has(requiredId),
-                ) && !restricted.has(purposeId),
-            );
-            const permitted = new Set(permittedPurposeIds);
             return {
-              allowedResourceIds: [...resources.values()]
-                .filter(
-                  (resource) =>
-                    resource.access === "optional" &&
-                    (resource.purposeMatch === "any"
-                      ? resource.purposeIds.some((id) => permitted.has(id))
-                      : resource.purposeIds.every((id) => permitted.has(id))),
-                )
-                .map(({ id }) => id),
-              permittedPurposeIds,
+              allowedResourceIds: runtime.effectiveAccess.resources
+                .filter(({ access }) => access === "allowed")
+                .map(({ resourceId }) => resourceId),
+              permittedPurposeIds: runtime.permittedPurposeIds,
             };
           },
           assertResourceStartAllowed: (resourceId) => {
@@ -510,9 +475,9 @@ export function createOpenCookieBrowserBinding(
           // early read of a mount that then throws would be memoized as
           // "nothing stored".
           keepStorageName: (name) =>
+            decisionKeys.has(name) ||
             (activeMount !== mount &&
-              client.getSnapshot().readiness === "uninitialized") ||
-            decisionKeys.has(name),
+              client.getSnapshot().readiness === "uninitialized"),
           ...(ownEntryPoint === undefined ? {} : { ownEntryPoint }),
           beforeResourceReconciliation: () => precedingRuntimeCleanup,
           prepareProduct:
