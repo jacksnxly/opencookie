@@ -16,7 +16,7 @@ The site's server decides the visitor's region, for example from its own edge or
 
 ## Set it up in code
 
-Pass `regionProfile` to `createOpenCookie`, or to `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead`, which hand it on as it is. A profile needs Global Privacy Control for each of its purposes: `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead` throw a `TypeError` unless `globalPrivacyControl.purposeIds` lists every purpose in `optOutPurposeIds`, or `privacyRestrictions` is passed because the site resolves the signal itself. A `createOpenCookie` client cannot see that wiring, so give it `privacyRestrictions` resolved for those purposes.
+Pass `regionProfile` to `createOpenCookie`, or to `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead`, which hand it on as it is. A profile needs Global Privacy Control for each of its purposes: `bootstrapOpenCookie` and `bootstrapOpenCookieFromHead` throw a `TypeError` unless `globalPrivacyControl.purposeIds` lists every purpose in `optOutPurposeIds`, or `privacyRestrictions` is passed because the site resolves the signal itself. A `createOpenCookie` client cannot see that wiring, so give it `privacyRestrictions` resolved for those purposes. With the browser binding, read nothing before the binding mounts: a read before the mount cannot see storage, so it counts as a failed read, and the default does not apply on that page.
 
 <RunnableSample id="region-profiles" title="create-regional-client.ts" />
 
@@ -44,7 +44,7 @@ The default applies only when all of these hold:
 
 Then the named purposes are allowed with the basis `opt-out-region`, which is never `explicit-consent`, minus every purpose Global Privacy Control restricts and every purpose that depends on one. Nothing is stored for the default: no record, no receipt, no consent id.
 
-Before the read, after a store that cannot be read or holds something invalid, with any stored record (active, expired, withdrawn or from another policy), and after any attempted choice on the page, the page behaves as it does without a profile.
+Before the read, after a store that cannot be read (a browser that blocks storage is one such case) or holds something invalid, with any stored record (active, expired, withdrawn or from another policy), and after any attempted choice on the page, the page behaves as it does without a profile.
 
 ## What the visitor sees
 
