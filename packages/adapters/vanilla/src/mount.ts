@@ -1124,6 +1124,8 @@ export function mountOpenCookieHost(
             permitted.size === selectedPurposes.size &&
             [...selectedPurposes].every((purposeId) => permitted.has(purposeId))
           ) {
+            // Close, in the same state: tell the client the settings are shut.
+            if (client.getSnapshot().preferencesOpen) client.closePreferences();
             return;
           }
         }

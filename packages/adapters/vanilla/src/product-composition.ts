@@ -84,9 +84,10 @@ export function defaultBrowserStorage(
       let resolved: Storage;
       try {
         resolved = storage();
-      } catch {
+      } catch (error) {
+        // A read that did not happen fails; it never answers "nothing stored".
         writePermitted = false;
-        return null;
+        throw error;
       }
       writePermitted = false;
       const value = resolved.getItem(key);
