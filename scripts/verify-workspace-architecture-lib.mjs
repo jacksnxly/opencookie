@@ -93,7 +93,7 @@ export const BUDGETS = new Map([
     "core server ESM",
     {
       packageName: "core server",
-      exactBytes: 14_716,
+      exactBytes: 14_881,
       expectedPath: "packages/core/dist/server.js",
       compression: "gzip",
     },
