@@ -1555,7 +1555,9 @@ describe("bootstrapOpenCookie", () => {
     });
     const facade = defaultBrowserStorage(document);
 
-    expect(facade.getItem("consent")).toBeNull();
+    expect(() => facade.getItem("consent")).toThrow(
+      transientStorageError().message,
+    );
     expect(() => facade.getItem("consent")).toThrow(methodFailure);
 
     window.close();

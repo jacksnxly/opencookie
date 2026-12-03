@@ -11,6 +11,10 @@ import {
   type OpenCookiePortContext,
   type RegionProfileOptions,
 } from "@opencookie-dev/core";
+import {
+  resolveGpcRestrictions,
+  resolveGpcSignal,
+} from "@opencookie-dev/core/domain";
 import { Window } from "happy-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -130,6 +134,7 @@ function clientOptions(
   ports: OpenCookieBrowserClientPorts,
   reconcile: OpenCookieOptions["reconcile"],
   regionProfile?: RegionProfileOptions,
+  extra: Partial<OpenCookieOptions> = {},
 ): OpenCookieOptions {
   return {
     consentDurationMs: 86_400_000,
@@ -143,6 +148,7 @@ function clientOptions(
       schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
       storage: ports.storage,
     }),
+    ...extra,
   };
 }
 
@@ -154,6 +160,7 @@ function clientOptions(
 function site(
   regionProfile?: RegionProfileOptions,
   hold?: (effect: ConsentRuntimeTransitionEffect) => boolean,
+  extra?: Partial<OpenCookieOptions>,
 ) {
   const effects: ConsentRuntimeTransitionEffect[] = [];
   const held = deferred<ConsentRuntimeTransitionEffect>();
@@ -186,6 +193,7 @@ function site(
             }
           },
           regionProfile,
+          extra,
         ),
       );
       return client;
@@ -428,5 +436,53 @@ describe("createOpenCookieBrowserBinding under a region profile", () => {
       expect(today.reconciled).toContain("reject-all");
       expect(listed).toEqual(today);
     });
+  });
+
+  it("keeps a stored Reject all when the site initializes before it mounts", async () => {
+    // A Reject all stored by an earlier page, in the page's own localStorage.
+    const earlier = site();
+    const earlierPage = openPage();
+    const earlierMount = earlier.binding.mount({
+      document: earlierPage.document,
+    });
+    await earlierMount.ready;
+    await earlier.client.rejectAll();
+    const stored = earlierPage.window.localStorage.getItem(STORAGE_KEY);
+    earlierMount.destroy();
+    expect(stored).not.toBeNull();
+
+    const navigationId = "https://shop.example.test/";
+    const privacyRestrictions = resolveGpcRestrictions({
+      resolution: resolveGpcSignal({ navigationId, observations: [] }),
+      whenEnabled: { purposeIds: PROFILE.optOutPurposeIds },
+    });
+    const { binding, client } = site(PROFILE, undefined, {
+      // The site's own ids: only the browser's ports wait for the mount.
+      idGenerator: (kind) => `${kind}-site`,
+      privacyRestrictions,
+    });
+    const page = openPage();
+    page.window.localStorage.setItem(STORAGE_KEY, stored ?? "");
+
+    // A React child's effect runs before the root's mount effect.
+    await client.initialize();
+    const mounted = binding.mount({ document: page.document });
+    cleanups.push(() => {
+      mounted.destroy();
+    });
+    await mounted.ready;
+    await settle();
+
+    expect(active(page.document)).toEqual([]);
+    expect(
+      client
+        .getSnapshot()
+        .runtime.effectiveAccess.resources.filter(
+          (resource) =>
+            resource.access === "allowed" &&
+            resource.basis === "opt-out-region",
+        ),
+    ).toEqual([]);
+    expect(page.window.localStorage.getItem(STORAGE_KEY)).toBe(stored);
   });
 });

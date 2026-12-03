@@ -713,3 +713,36 @@ describe("a regionProfile needs Global Privacy Control for its purposes", () => 
     });
   });
 });
+
+describe("a browser that blocks localStorage under a region profile", () => {
+  /** A window whose localStorage getter always throws, as a blocked one does. */
+  function blockStorage(page: Page): void {
+    Object.defineProperty(page.window, "localStorage", {
+      configurable: true,
+      get: () => {
+        throw new page.window.DOMException(
+          "Storage is blocked.",
+          "SecurityError",
+        );
+      },
+    });
+  }
+
+  it("does not apply the default when the browser blocks localStorage", async () => {
+    const control = openPage();
+    blockStorage(control);
+    const today = await shown(control, bootstrap(control));
+    const page = openPage();
+    blockStorage(page);
+
+    const result = await shown(page, bootstrap(page, {}, PROFILE));
+
+    expect(result.active).toEqual([]);
+    expect(Object.values(result.access)).not.toContain(
+      "allowed:opt-out-region",
+    );
+    expect(result.bar).toBe(true);
+    expect(result.bar).toBe(today.bar);
+    expect(result.active).toEqual(today.active);
+  });
+});

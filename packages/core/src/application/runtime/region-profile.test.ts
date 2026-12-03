@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   CONSENT_RECORD_SCHEMA_VERSION,
@@ -1127,5 +1127,43 @@ describe("createOpenCookie with a region profile", () => {
         expect(browser.events).toEqual([]);
       }
     });
+  });
+});
+
+describe("the default's effect at the site's ports", () => {
+  it("hands the default's effect to broadcast and reconcile without a record", async () => {
+    const browser = testBrowser();
+    const calls: { readonly port: string; readonly effect: unknown }[] = [];
+    const client = createOpenCookie({
+      broadcast: (effect: ConsentRuntimeTransitionEffect) => {
+        calls.push({ effect, port: "broadcast" });
+        return Promise.resolve();
+      },
+      consentDurationMs: DAY_MS,
+      idGenerator: (kind: OpenCookieIdKind) => `${kind}-1`,
+      now: () => NOW,
+      ...runtimePolicy(),
+      reconcile: (effect: ConsentRuntimeTransitionEffect) => {
+        calls.push({ effect, port: "reconcile" });
+        return Promise.resolve();
+      },
+      regionProfile: PROFILE,
+      store: createLocalStorageDecisionStore({
+        key: STORAGE_KEY,
+        schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+        storage: browser.storage,
+      }),
+    });
+
+    await client.initialize();
+    // The default's effect runs on the signal lane, after initialize.
+    await vi.waitFor(() => {
+      expect(calls).toHaveLength(2);
+    });
+
+    expect(calls.map(({ port }) => port)).toEqual(["broadcast", "reconcile"]);
+    for (const { effect } of calls) {
+      expect((effect as ConsentRuntimeTransitionEffect).record).toBeUndefined();
+    }
   });
 });
