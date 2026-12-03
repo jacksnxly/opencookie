@@ -10,7 +10,7 @@ body:
     id: packages
     attributes:
       label: Packages and versions
-      description: For example `@opencookie-dev/vanilla@0.5.1`, `@opencookie-dev/next@0.2.1`.
+      description: For example `@opencookie-dev/vanilla@0.6.0`, `@opencookie-dev/next@0.2.1`.
     validations:
       required: true
   - type: dropdown
