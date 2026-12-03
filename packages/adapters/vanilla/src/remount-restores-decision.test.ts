@@ -54,6 +54,7 @@ function createBinding(
   adoptStoredDecision?: OpenCookie["adoptStoredDecision"],
   snapshotFails?: () => boolean,
   policyVersion = "policy-1",
+  broadcast?: () => Promise<void>,
 ) {
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
@@ -92,6 +93,7 @@ function createBinding(
   const binding = createOpenCookieBrowserBinding({
     createClient: (ports) => {
       client = createOpenCookie({
+        ...(broadcast === undefined ? {} : { broadcast }),
         consentDurationMs: 86_400_000,
         idGenerator: ports.idGenerator,
         now: ports.now,
@@ -667,6 +669,69 @@ describe("a binding destroyed before its first read and mounted again a turn lat
 
     expect(window.localStorage.getItem(KEY)).toBe(stored);
     expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
+    window.close();
+  });
+
+  it("fails the remount and starts nothing when the broadcast of the adopted grant fails", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "acceptAll");
+
+    const failure = new Error("The broadcast failed.");
+    const fixture = createBinding(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => Promise.reject(failure),
+    );
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+
+    const again = fixture.binding.mount(fixture.mountOptions(document));
+    await expect(again.ready).rejects.toBe(failure);
+    await aTurnLater();
+
+    expect(
+      document.querySelectorAll("script[data-oc-active-resource]"),
+    ).toHaveLength(0);
+    expect(document.querySelector(".oc-root")).toBeNull();
+    again.destroy();
+    window.close();
+  });
+
+  it("broadcasts the adopted grant before its script starts", async () => {
+    const { document, window } = page();
+    await storeDecision(document, "acceptAll");
+
+    const activeAtBroadcast: number[] = [];
+    const fixture = createBinding(
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        activeAtBroadcast.push(
+          document.querySelectorAll("script[data-oc-active-resource]").length,
+        );
+        return Promise.resolve();
+      },
+    );
+    const early = fixture.binding.mount(fixture.mountOptions(document));
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await aTurnLater();
+
+    const again = fixture.binding.mount(fixture.mountOptions(document));
+    await again.ready;
+    await settleDom();
+
+    expect(activeAtBroadcast).toEqual([0]);
+    expect(
+      document.querySelectorAll("script[data-oc-active-resource]"),
+    ).toHaveLength(1);
+    again.destroy();
     window.close();
   });
 });
