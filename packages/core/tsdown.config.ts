@@ -1,4 +1,4 @@
-import { defineConfig } from "tsdown";
+import { defineConfig, type UserConfig } from "tsdown";
 
 const shared = {
   dts: true,
@@ -32,6 +32,37 @@ const applicationReconciliationLink = {
   },
 };
 
+// `DefinedPolicy` carries a `unique symbol` brand, and every declaration file
+// that bundles its own copy makes a second, incompatible type. The root entry
+// declares it once and every other entry reads it from there.
+const definedPolicyLink = {
+  name: "externalize-defined-policy",
+  resolveId(source: string, importer: string | undefined) {
+    const normalizedImporter = importer?.replaceAll("\\", "/");
+    if (
+      source === "./defined-policy.js" &&
+      normalizedImporter?.includes("/src/domain/policy-catalogue/") === true
+    ) {
+      return {
+        external: true,
+        id: "@opencookie-dev/core",
+      };
+    }
+    return undefined;
+  },
+};
+
+// tsdown leaves a build's own plugins out of the extra pass that writes the
+// .d.cts files, so the link is handed to that pass here as well.
+const inputOptionsWithDefinedPolicyLink: Extract<
+  NonNullable<UserConfig["inputOptions"]>,
+  (...args: never[]) => unknown
+> = (options, _format, { cjsDts }) => {
+  if (!cjsDts) return options;
+  const plugins = Array.isArray(options.plugins) ? options.plugins : [];
+  return { ...options, plugins: [...plugins, definedPolicyLink] };
+};
+
 export default defineConfig([
   {
     ...shared,
@@ -42,6 +73,8 @@ export default defineConfig([
     ...shared,
     clean: false,
     entry: { domain: "src/domain.ts" },
+    inputOptions: inputOptionsWithDefinedPolicyLink,
+    plugins: [definedPolicyLink],
   },
   {
     ...shared,
@@ -50,12 +83,15 @@ export default defineConfig([
       onlyImport: ["@opencookie-dev/core"],
     },
     entry: { application: "src/application.ts" },
-    plugins: [applicationReconciliationLink],
+    inputOptions: inputOptionsWithDefinedPolicyLink,
+    plugins: [applicationReconciliationLink, definedPolicyLink],
   },
   {
     ...shared,
     clean: false,
     entry: { reconciliation: "src/reconciliation.ts" },
+    inputOptions: inputOptionsWithDefinedPolicyLink,
+    plugins: [definedPolicyLink],
   },
   {
     ...shared,
@@ -66,6 +102,8 @@ export default defineConfig([
     ...shared,
     clean: false,
     entry: { auto: "src/auto.ts" },
+    inputOptions: inputOptionsWithDefinedPolicyLink,
+    plugins: [definedPolicyLink],
   },
   {
     ...shared,
