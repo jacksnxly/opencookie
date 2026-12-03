@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   checkShippedLicences,
+  licenceIndexOf,
   runtimeClosureOf,
   shippedPackages,
   spdxDocument,
 } from "./generate-sbom-lib.mjs";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
 
 function document(extra = []) {
   return spdxDocument({
@@ -213,4 +219,27 @@ test("describes each published package and names itself after the release", () =
       .map(({ SPDXID }) => SPDXID)
       .sort(),
   );
+});
+
+// The workspace root ships nothing itself, so a licence index read for the
+// root alone is empty and every shipped licence comes out unasserted.
+test("reads the licence of a dependency that a published package ships", () => {
+  const index = licenceIndexOf((...args) =>
+    execFileSync("pnpm", args, {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    }),
+  );
+  const kit = JSON.parse(
+    readFileSync(
+      new URL(
+        "../packages/adapters/nuxt/node_modules/@nuxt/kit/package.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+
+  assert.equal(index.get(`@nuxt/kit@${String(kit.version)}`), kit.license);
 });
