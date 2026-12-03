@@ -251,7 +251,9 @@ describe("the server reader and the browser runtime under one region profile", (
       for (const optOutPurposeIds of PROFILE_PURPOSES) {
         const lists = { optOutPurposeIds, optOutRegions };
         for (const signal of SIGNALS) {
-          if (!optOutPurposeIds.every((id) => signal.purposeIds?.includes(id))) {
+          if (
+            !optOutPurposeIds.every((id) => signal.purposeIds?.includes(id))
+          ) {
             continue;
           }
           const browser = await inTheBrowser(lists, region, signal);

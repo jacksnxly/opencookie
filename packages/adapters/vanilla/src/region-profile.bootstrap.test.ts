@@ -700,7 +700,12 @@ describe("a regionProfile needs Global Privacy Control for its purposes", () => 
       const page = openPage();
       const privacyRestrictions = siteResolvedRestrictions(["analytics"]);
 
-      const started = await start(entry, page, { privacyRestrictions }, PROFILE);
+      const started = await start(
+        entry,
+        page,
+        { privacyRestrictions },
+        PROFILE,
+      );
       const result = await shown(page, started);
 
       expect(result.active).toEqual(["analytics-script"]);

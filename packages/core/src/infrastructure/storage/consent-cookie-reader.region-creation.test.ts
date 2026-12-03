@@ -252,7 +252,9 @@ describe("creating a reader with a region profile", () => {
     ]) {
       const error = thrownBy(() =>
         create({
-          ...(globalPrivacyControl === undefined ? {} : { globalPrivacyControl }),
+          ...(globalPrivacyControl === undefined
+            ? {}
+            : { globalPrivacyControl }),
           installedPolicy: INSTALLED,
           regionProfile: VALID,
         }),
