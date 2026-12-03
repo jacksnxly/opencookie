@@ -233,10 +233,24 @@ function deleteCookie(document: Document, name: string): void {
   }
 }
 
+/**
+ * Whether a cookie name or Web Storage key is kept. Given the purpose of the
+ * store that matches it, when the store is scoped to one, so a keep can tell a
+ * refused purpose's store from an allowed one's.
+ */
+type StoreKeep = (name: string, purposeId?: string) => boolean;
+
+// One store deletes `name` when it matches and `keep` does not hold it for the
+// store's purpose: a name that a store `keep` refuses is deleted even when
+// another store that matches it would keep it.
+function deletes(store: DeclaredStore, name: string, keep: StoreKeep): boolean {
+  return matches(store, name) && !keep(name, store.purposeId);
+}
+
 function deleteStorage(
   read: () => Storage | undefined,
   stores: readonly DeclaredStore[],
-  keep: (name: string) => boolean,
+  keep: StoreKeep,
 ): void {
   // An undeclared kind is never opened: the decision store resolves its own
   // Web Storage handle once, and this must not add reads to it.
@@ -252,11 +266,7 @@ function deleteStorage(
   const keys: string[] = [];
   for (let index = 0; index < storage.length; index += 1) {
     const key = storage.key(index);
-    if (
-      key !== null &&
-      !keep(key) &&
-      stores.some((store) => matches(store, key))
-    ) {
+    if (key !== null && stores.some((store) => deletes(store, key, keep))) {
       keys.push(key);
     }
   }
@@ -275,18 +285,18 @@ export function deleteStores(
   document: Document,
   stores: readonly DeclaredStore[],
   label: string,
-  keep: (name: string) => boolean = () => false,
+  keep: StoreKeep = () => false,
 ): void {
-  const kept = (name: string): boolean => isOwnName(name) || keep(name);
+  const kept: StoreKeep = (name, purposeId) =>
+    isOwnName(name) || keep(name, purposeId);
   const ofKind = (kind: DeclaredStore["kind"]) =>
     stores.filter((store) => store.kind === kind);
   const cookies = ofKind("cookie");
   const declaredCookies = (): readonly string[] =>
     cookies.length === 0
       ? []
-      : cookieNames(document).filter(
-          (name) =>
-            !kept(name) && cookies.some((store) => matches(store, name)),
+      : cookieNames(document).filter((name) =>
+          cookies.some((store) => deletes(store, name, kept)),
         );
   for (const name of declaredCookies()) deleteCookie(document, name);
   const view = document.defaultView;
@@ -307,7 +317,7 @@ export function deleteStores(
  * public option types leave it out. @internal
  */
 export interface VanillaControllerKeep {
-  readonly keepStorageName?: ((name: string) => boolean) | undefined;
+  readonly keepStorageName?: StoreKeep | undefined;
 }
 
 /**
@@ -320,7 +330,7 @@ export function deleteDeclaredStorage(
   elements: readonly HTMLElement[],
   resourceId: string,
   purposeIds?: readonly string[],
-  keep?: (name: string) => boolean,
+  keep?: StoreKeep,
 ): void {
   deleteStores(
     document,

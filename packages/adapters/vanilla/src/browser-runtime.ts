@@ -90,6 +90,19 @@ export type VanillaBrowserProductPreparation = (
 /** Core-agnostic inputs for the shared browser lifecycle. @internal */
 export interface VanillaBrowserRuntimeOptions {
   readonly categoryDependencyResolver: VanillaCategoryDependencyResolver;
+  /**
+   * The runtime state the product starts resources by, for a product that
+   * checks each start itself: a grant that is read back and still pending in
+   * its broadcast phase counts by its own plan. A destroy keeps what a
+   * resource declares by it. It must not throw for a destroyed mount, and one
+   * that throws allows nothing. Without it the client's snapshot decides.
+   */
+  readonly currentAuthority?:
+    | (() => {
+        readonly allowedResourceIds: readonly string[];
+        readonly permittedPurposeIds: readonly string[];
+      })
+    | undefined;
   readonly assertResourceStartAllowed?:
     ((resourceId: string) => void) | undefined;
   readonly beforeResourceReconciliation?: (() => Promise<void>) | undefined;
@@ -355,9 +368,18 @@ export function createVanillaBrowserRuntime(
   const startedScripts = new Set<string>();
   // Every element's cleanup keeps what this runtime keeps.
   const keepOptionFor = (resourceId: string): VanillaControllerKeep => ({
-    keepStorageName: (name) =>
-      options.keepStorageName?.(name) === true ||
-      (destroyed && resourceAllowed(resourceId)),
+    keepStorageName: (name, purposeId) => {
+      if (!destroyed) return options.keepStorageName?.(name) === true;
+      // After a destroy a keep that cannot be decided keeps nothing.
+      try {
+        return (
+          options.keepStorageName?.(name) === true ||
+          (!decisionStale && resourceKept(resourceId, purposeId))
+        );
+      } catch {
+        return false;
+      }
+    },
   });
   // A script that waits with data-oc-start starts only while its resource is
   // still allowed, and then counts as a script this page ran. A withdrawal
@@ -425,17 +447,29 @@ export function createVanillaBrowserRuntime(
   );
   let destroyed = false;
   // A destroy is not a withdrawal. Each controller still removes the scripts it
-  // inserted, but a resource the client's current snapshot allows, by the
-  // evaluation that decides whether a resource starts, keeps what it declares
-  // in data-oc-stores. A snapshot that cannot be read allows nothing.
-  const resourceAllowed = (resourceId: string): boolean => {
+  // inserted, but what a resource declares in data-oc-stores is kept while the
+  // resource is allowed, by the evaluation that decides whether it starts, and
+  // a store scoped to one purpose only while that purpose is permitted. A
+  // runtime state that cannot be read allows nothing.
+  let decisionStale = false;
+  const resourceKept = (
+    resourceId: string,
+    purposeId: string | undefined,
+  ): boolean => {
     try {
-      return client
-        .getSnapshot()
-        .runtime.effectiveAccess.resources.some(
-          (resource) =>
-            resource.resourceId === resourceId && resource.access === "allowed",
-        );
+      const authority =
+        options.currentAuthority?.() ??
+        ((runtime) => ({
+          allowedResourceIds: runtime.effectiveAccess.resources
+            .filter(({ access }) => access === "allowed")
+            .map(({ resourceId: id }) => id),
+          permittedPurposeIds: runtime.permittedPurposeIds,
+        }))(client.getSnapshot().runtime);
+      return (
+        authority.allowedResourceIds.includes(resourceId) &&
+        (purposeId === undefined ||
+          authority.permittedPurposeIds.includes(purposeId))
+      );
     } catch {
       return false;
     }
@@ -1022,6 +1056,21 @@ export function createVanillaBrowserRuntime(
       ]);
       while (activeOperations.size > 0) {
         await Promise.allSettled([...activeOperations]);
+      }
+      // Another tab may have stored a decision this runtime has not heard of:
+      // the watch is stopped, so read it once more. A decision that differs
+      // from the one this runtime last knew, or one that cannot be read, keeps
+      // nothing in the final pass.
+      if (knownDecision !== undefined && readStoredDecision !== undefined) {
+        try {
+          const [known, stored] = await Promise.all([
+            knownDecision,
+            readStoredDecision(),
+          ]);
+          if (stored !== known) decisionStale = true;
+        } catch {
+          decisionStale = true;
+        }
       }
       const [finalCleanup] = await Promise.allSettled([cleanupResources()]);
       if (finalCleanup.status === "rejected") throw finalCleanup.reason;
