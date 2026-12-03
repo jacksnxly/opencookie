@@ -8,3 +8,4 @@ export {
   type ConsentCookieReadResult,
   type InstalledOpenCookiePolicy,
 } from "./infrastructure/storage/consent-cookie-reader.js";
+export type { ProcessingRestrictionSet } from "./domain/privacy-preference-resolution/index.js";

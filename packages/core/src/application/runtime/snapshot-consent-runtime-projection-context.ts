@@ -224,6 +224,18 @@ function privacyRestrictions(
   });
 }
 
+/**
+ * Captures a visitor's restriction set with the rules the browser client
+ * applies to its `privacyRestrictions` option: source `"gpc"` and three arrays
+ * of strings, held as own data properties. A malformed set throws a
+ * `TypeError`.
+ */
+export function captureProcessingRestrictionSet(
+  value: unknown,
+): ProcessingRestrictionSet {
+  return privacyRestrictions(value, { remaining: MAX_RUNTIME_INPUT_ENTRIES });
+}
+
 function servicePreferences(
   value: unknown,
   budget: CaptureBudget,

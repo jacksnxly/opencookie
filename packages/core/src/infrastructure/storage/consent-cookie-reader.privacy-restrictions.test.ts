@@ -150,10 +150,11 @@ function storeHolding(envelope: {
   readonly pendingGrant?: unknown;
   readonly record?: unknown;
 }): DecisionStore {
-  const { schemaVersion: _schemaVersion, ...state } = envelope as {
-    schemaVersion?: number;
-  };
-  const stored = state as unknown as PersistedConsentState;
+  const { pendingGrant, record } = envelope;
+  const stored = {
+    ...(pendingGrant === undefined ? {} : { pendingGrant }),
+    ...(record === undefined ? {} : { record }),
+  } as unknown as PersistedConsentState;
   return {
     clear: () => Promise.resolve(),
     clearIfCurrent: () => Promise.resolve("cleared" as const),
@@ -213,7 +214,7 @@ describe("the server reader and the browser given the same privacyRestrictions",
       const server = reader().read(cookie(envelope), {
         now,
         privacyRestrictions: ADVERTISING,
-      } as ConsentCookieReadOptions).permittedPurposeIds;
+      }).permittedPurposeIds;
 
       expect(server).toEqual(browser);
       expect(server).toEqual(expected);

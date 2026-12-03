@@ -4,6 +4,7 @@ import {
   type PersistedDecisionRecord,
 } from "../../application/runtime/persisted-consent-record.js";
 import { projectConsentRuntimeState } from "../../application/runtime/project-consent-runtime.js";
+import { captureProcessingRestrictionSet } from "../../application/runtime/snapshot-consent-runtime-projection-context.js";
 import { projectConsentRuntimeStateWith } from "../../application/runtime/project-consent-runtime-kernel.js";
 import { projectVerifiedConsentPolicy } from "../../application/runtime/verified-consent-runtime-projector.js";
 import { CONSENT_RECORD_SCHEMA_VERSION } from "../../domain/consent-decisioning/index.js";
@@ -18,6 +19,7 @@ import {
 import {
   resolveGpcRestrictions,
   resolveGpcSignal,
+  type ProcessingRestrictionSet,
 } from "../../domain/privacy-preference-resolution/index.js";
 import {
   captureDataArray,
@@ -49,7 +51,8 @@ export interface ConsentCookieReaderOptions {
   /**
    * Purposes a request's `Sec-GPC: 1` header restricts, as the browser option
    * of the same name restricts them for `navigator.globalPrivacyControl`.
-   * Without it the header restricts nothing. The signal never grants.
+   * Without it the header restricts nothing. The signal never grants. It
+   * cannot be combined with the `privacyRestrictions` a read takes.
    */
   readonly globalPrivacyControl?: {
     readonly purposeIds: readonly string[];
@@ -62,11 +65,16 @@ export interface ConsentCookieReaderOptions {
    * Regions the site names as opt-out, and the purposes that run there until
    * the visitor objects, as the browser's `regionProfile` option names them.
    * It is checked against the installed policy's purposes as the browser
-   * checks it, and a malformed profile throws a `TypeError` here. It also throws one
-   * unless `globalPrivacyControl` lists each of `optOutPurposeIds`. Without a
-   * decision cookie, a request from a region it lists permits these
-   * purposes, less those `globalPrivacyControl` restricts for `Sec-GPC: 1`
-   * and every purpose that depends on one, and does not prompt. Every
+   * checks it, and a malformed profile throws a `TypeError` here. Give it
+   * either `globalPrivacyControl` listing each of `optOutPurposeIds`, or
+   * `privacyRestrictions` with every read, as the browser needs one or the
+   * other. A `globalPrivacyControl` that leaves one out throws a `TypeError`
+   * here, and without `globalPrivacyControl` a read that passes no
+   * `privacyRestrictions` throws one. Without a decision cookie, a request
+   * from a region it lists permits these purposes, less those
+   * `globalPrivacyControl` restricts for `Sec-GPC: 1` or the read's
+   * `privacyRestrictions` restricts, and every purpose that depends on one,
+   * and does not prompt. Every
    * decision cookie reads as without a profile. Its shape is the browser
    * option's `RegionProfileOptions` without `region`: the visitor's region
    * comes with each read, and a region given here is ignored.
@@ -91,6 +99,19 @@ export interface ConsentCookieReadOptions {
    * profile. OpenCookie never looks a region up itself.
    */
   readonly region?: string | null | undefined;
+  /**
+   * The restrictions the site resolved for this visitor, the same set the
+   * browser's `privacyRestrictions` option takes, so the server and the browser
+   * restrict the same purposes: `source` `"gpc"` and three arrays of strings
+   * (`purposeIds`, `resourceIds`, `serviceIds`). Every purpose that depends on
+   * a restricted one is restricted too. It only restricts, never grants, and
+   * an empty set restricts nothing. Only an own data property is read. An
+   * absent or `undefined` value means none, and a malformed value, or one held
+   * through an accessor, throws a `TypeError`. It cannot be passed to a reader
+   * created with `globalPrivacyControl`, which throws a `TypeError`; the
+   * browser bootstrap refuses the same pair.
+   */
+  readonly privacyRestrictions?: ProcessingRestrictionSet | undefined;
   /**
    * The request's `Sec-GPC` header. Only exactly `1` is the signal. A request
    * that repeats the header, joined with commas, carries it when any copy is
@@ -150,10 +171,13 @@ export type ConsentCookieReadResult =
 /** @public */
 export interface ConsentCookieReader {
   /**
-   * Reads the decision in one request's Cookie header. Only `now` makes it
-   * throw a `TypeError`: when it is not a safe integer, or is below 10^12
+   * Reads the decision in one request's Cookie header. It throws a
+   * `TypeError` for `now` when it is not a safe integer, or is below 10^12
    * (September 2001) and so not epoch milliseconds, such as a time in
-   * seconds. A duplicated, malformed or foreign cookie reads as a result
+   * seconds; for a malformed `privacyRestrictions`; for `privacyRestrictions`
+   * given to a reader created with `globalPrivacyControl`; and, for a reader
+   * with a `regionProfile` and no `globalPrivacyControl`, for a read without
+   * `privacyRestrictions`. A duplicated, malformed or foreign cookie reads as a result
    * that permits nothing, and so does a missing one, unless the reader's
    * `regionProfile` lists the request's `region`.
    */
@@ -190,6 +214,12 @@ function noGpcPurpose(): never {
 function ownValue(source: unknown, field: string, fail: () => never): unknown {
   const captured = captureDataProperty(source, field);
   return captured === undefined ? fail() : captured?.value;
+}
+
+function invalidRestrictions(): never {
+  throw new TypeError(
+    'privacyRestrictions must be a restriction set: source "gpc" and arrays of purposeIds, resourceIds and serviceIds.',
+  );
 }
 
 function requiredIdentifier(value: unknown, label: string): void {
@@ -335,7 +365,9 @@ function carriesGpcSignal(secGpc: unknown): boolean {
  * expiry on the server's clock: while a visitor's clock runs ahead, a decision
  * the browser has let expire still reads as active here. Whatever it cannot
  * trust permits nothing. The options are verified once, and a `TypeError`
- * names the first invalid one.
+ * names the first invalid one. A read takes the visitor's
+ * `privacyRestrictions`, the set the browser takes, and permits what the
+ * browser permits under it.
  *
  * @public
  */
@@ -352,10 +384,12 @@ export function createConsentCookieReader(
   );
   const regionProfile = regionProfileLists(options, policySnapshot);
   // The profile's purposes run until the visitor sends the signal, so the
-  // reader must restrict each of them for it.
+  // reader must restrict each of them for it. Without `globalPrivacyControl`,
+  // each read must pass `privacyRestrictions` instead.
   if (
+    restrictedByGpc !== undefined &&
     regionProfile?.optOutPurposeIds?.some(
-      (purposeId) => !restrictedByGpc?.includes(purposeId as string),
+      (purposeId) => !restrictedByGpc.includes(purposeId as string),
     ) === true
   ) {
     throw new TypeError(
@@ -382,6 +416,7 @@ export function createConsentCookieReader(
     } catch {
       now = undefined;
     }
+    const given = captureDataProperty(readOptions, "privacyRestrictions");
     if (typeof now !== "number" || !Number.isSafeInteger(now)) {
       throw new TypeError("now must be a finite safe integer.");
     }
@@ -394,25 +429,54 @@ export function createConsentCookieReader(
       );
     }
 
+    // A restriction never fails open: a set held through an accessor, or one
+    // that is not the browser's shape, throws rather than reads as none.
+    if (given === undefined) invalidRestrictions();
+    const visitorRestrictions = given?.value;
+    if (visitorRestrictions !== undefined && restrictedByGpc !== undefined) {
+      throw new TypeError(
+        "globalPrivacyControl and privacyRestrictions cannot be used together.",
+      );
+    }
+    if (
+      visitorRestrictions === undefined &&
+      regionProfile !== undefined &&
+      restrictedByGpc === undefined
+    ) {
+      throw new TypeError(
+        "regionProfile requires globalPrivacyControl for each of its purposes, or privacyRestrictions on each read.",
+      );
+    }
+    let captured: ProcessingRestrictionSet | undefined;
+    if (visitorRestrictions !== undefined) {
+      try {
+        captured = captureProcessingRestrictionSet(visitorRestrictions);
+      } catch {
+        invalidRestrictions();
+      }
+    }
+
     const privacy =
-      restrictedByGpc !== undefined && carriesGpcSignal(secGpc)
-        ? {
-            privacyRestrictions: resolveGpcRestrictions({
-              resolution: resolveGpcSignal({
-                navigationId: REQUEST,
-                observations: [
-                  {
-                    navigationId: REQUEST,
-                    observedAtMs: now,
-                    source: "server",
-                    value: "enabled",
-                  },
-                ],
+      captured !== undefined
+        ? { privacyRestrictions: captured }
+        : restrictedByGpc !== undefined && carriesGpcSignal(secGpc)
+          ? {
+              privacyRestrictions: resolveGpcRestrictions({
+                resolution: resolveGpcSignal({
+                  navigationId: REQUEST,
+                  observations: [
+                    {
+                      navigationId: REQUEST,
+                      observedAtMs: now,
+                      source: "server",
+                      value: "enabled",
+                    },
+                  ],
+                }),
+                whenEnabled: { purposeIds: restrictedByGpc },
               }),
-              whenEnabled: { purposeIds: restrictedByGpc },
-            }),
-          }
-        : {};
+            }
+          : {};
 
     const matches =
       typeof cookieHeader === "string" ? candidates(cookieHeader, key) : [];
