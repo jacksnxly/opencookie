@@ -2232,7 +2232,7 @@ describe("bootstrapOpenCookie", () => {
     window.close();
   });
 
-  it("withholds expiry broadcast until physical resource blocking succeeds", async () => {
+  it("broadcasts expiry while physical resource blocking fails, and re-blocks on the next refresh", async () => {
     const window = new Window({ url: "https://shop.example.test/" });
     const document = window.document as unknown as Document;
     const script = document.createElement("script");
@@ -2286,13 +2286,13 @@ describe("bootstrapOpenCookie", () => {
     await expect(started.client.refresh()).rejects.toThrow(
       "OpenCookie could not enforce 2 declarative resource operation(s).",
     );
-    expect(activeAtExpiryBroadcast).toEqual([]);
+    expect(activeAtExpiryBroadcast).toEqual([1]);
     expect(active.isConnected).toBe(true);
 
     await expect(started.client.refresh()).resolves.toBe(
       started.client.getSnapshot(),
     );
-    expect(activeAtExpiryBroadcast).toEqual([0]);
+    expect(activeAtExpiryBroadcast).toEqual([1]);
     expect(active.isConnected).toBe(false);
     expect(remove).toHaveBeenCalledTimes(3);
 
