@@ -129,6 +129,12 @@ interface PageOptions {
   readonly failFirstRead?: boolean;
   /** Gives the window the channel tabs announce their decisions on. */
   readonly channel?: true;
+  /** How many reads fail, from the first; one when `failFirstRead` is set. */
+  readonly failReads?: number;
+  /** Makes the first write after the first successful read fail. */
+  readonly failWriteOnce?: true;
+  /** A stored record, as written by an earlier load, put back before mount. */
+  readonly storedRaw?: string;
   /** Makes every write the page's client tries to the store fail. */
   readonly failWrites?: true;
   /** Holds the broadcast of the page's client until `releaseBroadcast`. */
@@ -226,12 +232,17 @@ async function loadPage(options: PageOptions = {}) {
     window.localStorage.removeItem(KEY);
     await storeElsewhere(window, options.stored, options.storedBy ?? "seed");
   }
+  if (options.storedRaw !== undefined) {
+    window.localStorage.setItem(KEY, options.storedRaw);
+  }
   // What the vendors wrote while the page ran.
   window.localStorage.setItem("an_1", "vendor-id");
   window.localStorage.setItem("ad_1", "vendor-id");
 
   const { policy, resourcePolicy, snapshot } = parts(options.resources);
   let reads = 0;
+  let readSucceeded = false;
+  let writeFailed = false;
   let ids = 0;
   // A page that starts from a record holds its first read until the test has
   // seen what that record started.
@@ -278,12 +289,29 @@ async function loadPage(options: PageOptions = {}) {
             compareAndSet: () => Promise.reject(new Error("Write failed.")),
           }
         : {}),
+      ...(options.failWriteOnce === true
+        ? {
+            compareAndSet: (
+              ...args: Parameters<typeof inner.compareAndSet>
+            ) => {
+              if (readSucceeded && !writeFailed) {
+                writeFailed = true;
+                return Promise.reject(new Error("Write failed."));
+              }
+              return inner.compareAndSet(...args);
+            },
+          }
+        : {}),
       read: async (...args) => {
         reads += 1;
         if (reads === 1) await gate;
-        if (options.failFirstRead === true && reads === 1) {
+        if (
+          (options.failReads ?? (options.failFirstRead === true ? 1 : 0)) >=
+          reads
+        ) {
           throw new Error("The decision store is offline.");
         }
+        readSucceeded = true;
         return inner.read(...args);
       },
     },
@@ -988,5 +1016,123 @@ describe("a binding whose client starts from an initial record", () => {
     second.mounted.destroy();
     first.window.close();
     second.window.close();
+  });
+});
+
+describe("what cancels or waits for a narrowed start's judgment", () => {
+  const KEY_NARROWED = "opencookie.narrowed-start";
+
+  it("reloads when a choice that stored nothing came before a late read that narrows", async () => {
+    // Through the public mountOpenCookie.
+    const page = await loadPage({
+      failReads: 2,
+      initial: ["analytics"],
+      publicMount: true,
+    });
+    await page.begin();
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+    (page.launcher() as HTMLElement | null)?.click();
+    await settle();
+    page.document
+      .querySelector<HTMLElement>('dialog [data-oc-action="save"]')
+      ?.click();
+    await settle();
+    expect(page.window.localStorage.getItem(KEY)).toBeNull();
+
+    await storeElsewhere(page.window, "refusal");
+    await page.client.refresh();
+    await settle();
+
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    close(page);
+  });
+
+  it("reloads when Try saving again completes a restore narrower than the starting record", async () => {
+    const page = await loadPage({
+      failWriteOnce: true,
+      initial: ["advertising", "analytics"],
+      publicMount: true,
+      stored: "advertising",
+    });
+    await page.begin();
+    await page.mounted.ready;
+    await settle();
+    expect(page.reload).not.toHaveBeenCalled();
+
+    page.document
+      .querySelector<HTMLElement>('[data-oc-action="retry-save"]')
+      ?.click();
+    await settle();
+    await settle();
+
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    close(page);
+  });
+
+  it("reloads when Try saving again completes a late read's restore narrower than the starting record", async () => {
+    const page = await loadPage({
+      failFirstRead: true,
+      failWriteOnce: true,
+      initial: ["advertising", "analytics"],
+      publicMount: true,
+    });
+    await page.begin();
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+    await storeElsewhere(page.window, "advertising");
+    await page.client.refresh();
+    await settle();
+    expect(page.reload).not.toHaveBeenCalled();
+
+    page.document
+      .querySelector<HTMLElement>('[data-oc-action="retry-save"]')
+      ?.click();
+    await settle();
+    await settle();
+
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    close(page);
+  });
+
+  it("reloads each narrowed pair at most once per session when two pairs alternate", async () => {
+    const first = await loadPage({
+      initial: ["analytics"],
+      stored: "refusal",
+      storedBy: "one",
+    });
+    await first.begin();
+    await first.mounted.ready;
+    await settle();
+    const firstRecord = first.window.localStorage.getItem(KEY);
+    expect(first.reload).toHaveBeenCalledTimes(1);
+
+    const second = await loadPage({
+      carry: first.window,
+      initial: ["analytics"],
+      stored: "refusal",
+      storedBy: "two",
+    });
+    await second.begin();
+    await second.mounted.ready;
+    await settle();
+    expect(second.reload).toHaveBeenCalledTimes(1);
+
+    const third = await loadPage({
+      carry: second.window,
+      initial: ["analytics"],
+      ...(firstRecord === null ? {} : { storedRaw: firstRecord }),
+    });
+    await third.begin();
+    await third.mounted.ready;
+    await settle();
+
+    expect(third.reload).not.toHaveBeenCalled();
+    expect(
+      third.window.sessionStorage.getItem(KEY_NARROWED)?.split("\n"),
+    ).toHaveLength(2);
+    close(first);
+    close(second);
+    close(third);
   });
 });
