@@ -610,17 +610,58 @@ export function mountOpenCookieHost(
   // start was judged: that choice is a stored decision, not a start.
   let choiceMade = false;
   let narrowedStartJudged = false;
-  const runDecision = (operation: () => Promise<unknown>): void => {
+  // Choices made through this mount that have not settled; the judgment waits
+  // for them. One that stored a decision cancels it. One that stored nothing
+  // leaves it to run as if it had not been made. Trying again to save the
+  // grant the first read loaded is no choice of the visitor's.
+  let choicesRunning = 0;
+  const runDecision = (
+    operation: () => Promise<unknown>,
+    retryOfLoaded = false,
+  ): void => {
     let pending: Promise<unknown>;
-    if (!narrowedStartJudged) choiceMade = true;
+    const { pendingGrant } = client.getSnapshot();
+    const counted = !(
+      retryOfLoaded &&
+      pendingGrant !== undefined &&
+      loadedTransitions.has(pendingGrant.transitionId)
+    );
+    if (counted) choicesRunning += 1;
+    const settled = (result: unknown): void => {
+      if (!counted) return;
+      choicesRunning -= 1;
+      const outcome =
+        typeof result === "object" && result !== null && "outcome" in result
+          ? result.outcome
+          : undefined;
+      if (
+        !narrowedStartJudged &&
+        (outcome === "committed" ||
+          outcome === "degraded" ||
+          outcome === "pending")
+      ) {
+        choiceMade = true;
+      }
+      judgeNarrowedStart();
+    };
     try {
       pending = operation();
     } catch (error: unknown) {
+      settled(undefined);
       decisionFailed(error);
       return;
     }
     focusLauncher();
-    void pending.then(focusLauncher, decisionFailed);
+    void pending.then(
+      (result) => {
+        settled(result);
+        focusLauncher();
+      },
+      (error: unknown) => {
+        settled(undefined);
+        decisionFailed(error);
+      },
+    );
   };
 
   const openSettingsFrom = (opener: HTMLElement): void => {
@@ -776,7 +817,7 @@ export function mountOpenCookieHost(
             "retry-pending-grant",
             "oc-btn--save",
             () => {
-              runDecision(client.retryPendingGrant);
+              runDecision(client.retryPendingGrant, true);
             },
           ),
         );
@@ -1655,6 +1696,7 @@ export function mountOpenCookieHost(
   // mount before that is a stored decision, and nothing is noticed.
   const judgeNarrowedStart = (): void => {
     if (narrowedStartJudged || !firstReadDone || destroyed) return;
+    if (choicesRunning > 0) return;
     const { pendingGrant } = client.getSnapshot();
     if (
       pendingGrant !== undefined &&
