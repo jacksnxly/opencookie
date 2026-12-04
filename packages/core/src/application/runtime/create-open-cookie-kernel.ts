@@ -571,6 +571,14 @@ async function write(
       }
     }
   }
+  try {
+    const stored = storedRecord(await store.read());
+    if (stored !== undefined) {
+      return { f: "grant-write-conflict" as const, stored };
+    }
+  } catch {
+    // A failed read leaves what the store holds unknown.
+  }
   return { f: "grant-write-conflict" as const };
 }
 
@@ -680,6 +688,18 @@ function matches(
   return captured.ok && persistedConsentStatesEqual(captured.state, expected);
 }
 
+function storedRecord(
+  observed: Awaited<
+    ReturnType<CapturedConsentRuntimeKernelPorts["store"]["read"]>
+  >,
+): PersistedDecisionRecord | null | undefined {
+  if (observed.status === "missing") return null;
+  if (observed.status !== "stored") return undefined;
+  const captured = snapshotPersistedConsentState(observed.state);
+  if (!captured.ok) return undefined;
+  return captured.state.record ?? null;
+}
+
 async function restage(
   store: CapturedConsentRuntimeKernelPorts["store"],
   expected: readonly (PersistedConsentState | null)[],
@@ -701,7 +721,10 @@ async function restage(
           matches(observed, state),
         );
   if (predecessor === undefined) {
-    return { f: "grant-write-conflict" as const, u: true as const };
+    const stored = storedRecord(observed);
+    return stored === undefined
+      ? { f: "grant-write-conflict" as const, u: true as const }
+      : { f: "grant-write-conflict" as const, stored, u: true as const };
   }
   const result = await write(store, [predecessor], candidate, guard);
   return result.f !== undefined && result.p === undefined
@@ -1371,12 +1394,20 @@ export function createOpenCookieKernel(
     expected: PersistedConsentState | null | undefined,
     retain = false,
     unsafe = false,
+    stored?: PersistedDecisionRecord | null,
   ) => {
-    const conservativePrevious =
+    let conservativePrevious =
       unsafe ||
       (expected === undefined && failure.code === "grant-write-conflict")
         ? null
         : previous;
+    if (failure.code === "grant-write-conflict" && stored !== undefined) {
+      conservativePrevious =
+        stored !== null && previous !== null
+          ? projectConservativePersistenceFailure(stored, previous)
+              .effectiveRecord
+          : null;
+    }
     const projection = projectConservativePersistenceFailure(
       conservativePrevious,
       attempt.c,
@@ -2972,6 +3003,7 @@ export function createOpenCookieKernel(
         written.p,
         false,
         written.u === true,
+        "stored" in written ? written.stored : undefined,
       );
     }
     install(attempt, staged);
@@ -3501,6 +3533,7 @@ export function createOpenCookieKernel(
           "p" in restaged ? restaged.p : undefined,
           true,
           restaged.u === true,
+          "stored" in restaged ? restaged.stored : undefined,
         );
       }
       next.l = Object.freeze([staged]);
