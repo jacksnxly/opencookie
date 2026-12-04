@@ -733,8 +733,12 @@ export function mountOpenCookieHost(
       );
       synchronizedAccessConsent = accessConsent;
     }
+    // A page that could not read its stored choice does not prompt: before any
+    // read the snapshot is a first visit, and the visitor may have chosen.
     const prompt =
-      runtime.policyReconciliation?.prompt ?? runtime.consentEvaluation.prompt;
+      !(awaitingRead && snapshot.readiness === "uninitialized") &&
+      (runtime.policyReconciliation?.prompt ??
+        runtime.consentEvaluation.prompt);
     promptActive = prompt;
     if (!prompt) barDismissed = false;
     const showBar = prompt && !barDismissed;
@@ -1715,6 +1719,7 @@ export function mountOpenCookieHost(
       restored = true;
       awaitingRead = true;
       if (!destroyed) deleteUnpermittedStores();
+      if (!destroyed) render();
       throw error;
     },
   );
