@@ -831,19 +831,9 @@ describe("what judges a narrowed start, once per mount", () => {
     await storeElsewhere(page.window, "advertising");
     void page.client.refresh();
     await settle();
-    (page.launcher() as HTMLElement | null)?.click();
-    await settle();
-    const input = [
-      ...page.document.querySelectorAll<HTMLInputElement>("dialog input"),
-    ].find((box) => box.parentElement?.textContent.includes("analytics"));
-    if (input !== undefined) {
-      input.checked = true;
-      input.dispatchEvent(
-        new page.window.Event("change", { bubbles: true }) as never,
-      );
-    }
+    // The bar shows while the restored grant is pending.
     page.document
-      .querySelector<HTMLElement>('dialog [data-oc-action="save"]')
+      .querySelector<HTMLElement>('[data-oc-action="accept-all"]')
       ?.click();
     await settle();
     page.release();
