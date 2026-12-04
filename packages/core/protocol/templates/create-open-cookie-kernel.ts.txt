@@ -3539,31 +3539,31 @@ export function createOpenCookieKernel(
       // A failed cleanup still lets the host hear the expiry, then throws.
       let cleanup: { readonly e: unknown } | undefined;
       try {
-      for (const port of STEPS.expiry) {
-        if (prepared.c[port]) continue;
-        const active = { a: prepared, p: port } as const;
-        activeExpiry = active;
-        try {
-          let completion: Promise<void>;
-          invokingExpiry = true;
+        for (const port of STEPS.expiry) {
+          if (prepared.c[port]) continue;
+          const active = { a: prepared, p: port } as const;
+          activeExpiry = active;
           try {
-            completion = ownedPort(prepared.o, prepared.p, port, prepared.e);
+            let completion: Promise<void>;
+            invokingExpiry = true;
+            try {
+              completion = ownedPort(prepared.o, prepared.p, port, prepared.e);
+            } finally {
+              invokingExpiry = false;
+            }
+            await completion;
+            prepared.c[port] = true;
+          } catch (error) {
+            if (port !== "reconcile") throw cleanup ? cleanup.e : error;
+            cleanup = { e: error };
           } finally {
-            invokingExpiry = false;
+            if (activeExpiry === active) activeExpiry = undefined;
           }
-          await completion;
-          prepared.c[port] = true;
-        } catch (error) {
-          if (port !== "reconcile") throw cleanup ? cleanup.e : error;
-          cleanup = { e: error };
-        } finally {
-          if (activeExpiry === active) activeExpiry = undefined;
         }
-      }
-      if (cleanup) throw cleanup.e;
-      if (expiry === prepared) {
-        expiry = undefined;
-      }
+        if (cleanup) throw cleanup.e;
+        if (expiry === prepared) {
+          expiry = undefined;
+        }
       } finally {
         // A choice made while the ports ran is stored first.
         clearExpired(expiredState);
