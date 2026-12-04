@@ -1346,8 +1346,8 @@ export function mountOpenCookieHost(
   // the runtime's list is already what both decisions keep, and it is empty
   // after a write the browser lost, which can delete the stored decision.
   // After another tab's write won, the runtime's list is what this tab's last
-  // decision, the stored decision and the choice all grant. It is empty only
-  // when this tab cannot read what is stored.
+  // decision, the stored decision and the choice all grant. It is empty when
+  // this tab cannot read what is stored, or finds nothing stored.
   // None of this needs a reconcile feed, so a site's own client keeps the
   // same storage.
   const keptByStoredGrant = (): readonly string[] => {
