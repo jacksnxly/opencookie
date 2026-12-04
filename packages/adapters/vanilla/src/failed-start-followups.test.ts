@@ -379,7 +379,9 @@ async function loadPage(options: PageOptions = {}) {
     hook,
     launcher: () => document.querySelector(".oc-launcher"),
     mounted,
-    release: () => releaseBroadcast(),
+    release: () => {
+      releaseBroadcast();
+    },
     reload,
     started,
     window,
