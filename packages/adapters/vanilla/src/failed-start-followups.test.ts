@@ -536,4 +536,42 @@ describe("a page whose start failed to read the stored choice", () => {
     expect(page.launcher()).not.toBeNull();
     close(page);
   });
+
+  it("does not open the choices by itself after a failed start", async () => {
+    const page = await loadPage({ failFirstRead: true });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+
+    expect(page.dialogOpen()).toBe(false);
+    expect(page.launcher()).not.toBeNull();
+    close(page);
+
+    const own = await loadPage({ failFirstRead: true, launcher: false });
+    await expect(own.mounted.ready).rejects.toThrow();
+    await settle();
+
+    expect(own.dialogOpen()).toBe(false);
+    expect(own.launcher()).toBeNull();
+    close(own);
+  });
+
+  it("opens the choices from the launcher after a failed start and shows the launcher again once they close", async () => {
+    const page = await loadPage({ failFirstRead: true });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+
+    (page.launcher() as HTMLElement | null)?.click();
+    await settle();
+    expect(page.dialogOpen()).toBe(true);
+
+    page.document
+      .querySelector<HTMLElement>('dialog [data-oc-action="close"]')
+      ?.click();
+    await settle();
+
+    expect(page.dialogOpen()).toBe(false);
+    expect(page.launcher()).not.toBeNull();
+    expect(page.bar()).toBeNull();
+    close(page);
+  });
 });
