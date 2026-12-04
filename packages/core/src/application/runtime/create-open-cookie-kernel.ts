@@ -785,9 +785,10 @@ export function createOpenCookieKernel(
   const attempts = new Set<Attempt>();
   let currentRecord = options.initialRecord;
   let currentState: PersistedConsentState | null = null;
-  // The expired state whose removal the store has not acknowledged. A choice
-  // made meanwhile may find the store empty or still holding it.
-  let removing: PersistedConsentState | undefined;
+  // The state this tab last read as expired. This tab's removal or another
+  // page's may take it out of the store, so while the tab still holds it, a
+  // choice expects an empty store first and an adoption finds one unchanged.
+  let lastExpired: PersistedConsentState | null | undefined;
   let pending: Attempt | undefined;
   let staging: Attempt | undefined;
   let reserved: Attempt | undefined;
@@ -2106,7 +2107,7 @@ export function createOpenCookieKernel(
               ? [attempt.s, attempt.a, ...attempt.l]
               : attempt.l),
           ])
-      : removing !== undefined && removing === currentState
+      : lastExpired === currentState
         ? Object.freeze([null, currentState])
         : Object.freeze([currentState]);
   const command = (): CommandIntent => ({ n: (commandGeneration += 1) });
@@ -2747,7 +2748,8 @@ export function createOpenCookieKernel(
           snapshot = makeSnapshot("ready", runtime);
           publish();
           if (runtime.policyReconciliation?.status === "expired") {
-            clearExpired(result.state);
+            lastExpired = result.state;
+            clearExpired(lastExpired);
           }
         } else {
           const defaults = result.status === "first-visit" ? optOut : undefined;
@@ -2811,7 +2813,7 @@ export function createOpenCookieKernel(
   // same cookie stops permitting too. A refusal stays on every page, since a
   // later page may be in a listed opt-out region, which keeps any decision. A
   // pending choice is newer, and only the exact state last read is cleared.
-  const clearExpired = (state: PersistedConsentState | null) => {
+  const clearExpired = (state: PersistedConsentState | null | undefined) => {
     if (
       !state?.record ||
       state.pendingGrant ||
@@ -2822,15 +2824,12 @@ export function createOpenCookieKernel(
     }
     void queue(0, async () => {
       if (currentState !== state) return;
-      removing = state;
       try {
         if ((await options.store.clearIfCurrent(state)) === "cleared") {
           if (currentState === state) currentState = null;
         }
       } catch {
         // Left stored; the next load tries again.
-      } finally {
-        removing = undefined;
       }
     }).catch(() => undefined);
   };
@@ -3547,7 +3546,6 @@ export function createOpenCookieKernel(
     // the store holds now; one whose steps are running is left alone.
     await settleStuck("S");
     await retrySignalFailures();
-    let expiredState: PersistedConsentState | null = null;
     const prepared = await queue(0, () => {
       if (terminalPending) return "terminal" as const;
       const activeRecord = pending?.z ? pending.b.record : currentRecord;
@@ -3562,6 +3560,7 @@ export function createOpenCookieKernel(
       }
       const runtime = runtimeFor(activeRecord, now());
       if (runtime.policyReconciliation?.status !== "expired") return undefined;
+      lastExpired = currentState;
       const previous = snapshot;
       if (status !== "expired") {
         expiryPreparing = true;
@@ -3590,7 +3589,6 @@ export function createOpenCookieKernel(
         q: undefined,
       };
       expiryPreparing = false;
-      expiredState = currentState;
       return expiry;
     });
     if (!prepared || prepared === "terminal") return snapshot;
@@ -3625,7 +3623,7 @@ export function createOpenCookieKernel(
         }
       } finally {
         // A choice made while the ports ran is stored first.
-        clearExpired(expiredState);
+        clearExpired(lastExpired);
       }
     });
     if (reentrantExpiry || running) return snapshot;
@@ -3781,8 +3779,15 @@ export function createOpenCookieKernel(
     // settles to what the store holds now, before a new adoption.
     await settleStuck("I");
     const ready = await queue(0, async () => {
-      // A tab that holds nothing can read the store whatever it is busy with.
-      if (adoptionBusy() && currentState !== null) return;
+      // A tab that holds nothing, or only what it read as expired, can read
+      // the store whatever it is busy with.
+      if (
+        adoptionBusy() &&
+        currentState !== null &&
+        currentState !== lastExpired
+      ) {
+        return;
+      }
       // A withdrawal or rejection skips this queue. Remember the decision
       // before the read, and keep the old read if this tab decides meanwhile.
       const seenState = currentState;
@@ -3792,12 +3797,12 @@ export function createOpenCookieKernel(
       const base = await persistedBase(true, intent);
       const record = base.record;
       const state = base.state;
-      // An empty store that this tab also holds nothing of is unchanged,
-      // as it is after an expired decision left the store.
+      // An empty store is unchanged for a tab that holds nothing of it, or
+      // only what it read as expired, which any page may have removed.
       if (
         base.missing &&
-        currentState === null &&
-        seenState === null &&
+        (currentState === null || currentState === lastExpired) &&
+        seenState === currentState &&
         commandGeneration === seenCommand &&
         highWater === seenWater
       ) {
