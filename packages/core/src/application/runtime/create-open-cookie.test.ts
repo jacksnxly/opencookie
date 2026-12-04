@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createOpenCookie,
@@ -345,9 +345,8 @@ describe("createOpenCookie", () => {
       runtime: { consentEvaluation: { prompt: true, status: "expired" } },
     });
     expect(snapshot.pendingGrant).toBeUndefined();
-    expect(memory.stored()).toMatchObject({
-      method: "accept-all",
-      revision: 1,
+    await vi.waitFor(() => {
+      expect(memory.stored()).toBeNull();
     });
     expect(memory.readCount()).toBe(1);
     expect(broadcasts).toEqual([]);

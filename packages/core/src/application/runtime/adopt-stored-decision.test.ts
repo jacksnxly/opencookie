@@ -472,7 +472,6 @@ describe("adopting a decision another tab stored", () => {
     await deciding.client.initialize();
     await other.client.initialize();
     await deciding.client.acceptAll();
-    const bytes = storage.get("opencookie.consent");
     const writesBefore = other.writes();
     const held = gate();
     other.holds.broadcast = held.held;
@@ -491,7 +490,8 @@ describe("adopting a decision another tab stored", () => {
     expect(other.client.getSnapshot().pendingGrant).toBeUndefined();
     expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
     expect(other.writes()).toBe(writesBefore);
-    expect(storage.get("opencookie.consent")).toBe(bytes);
+    await flush();
+    expect(storage.get("opencookie.consent")).toBeUndefined();
   });
 
   it("retries a narrowing adoption's failed cleanup on refresh", async () => {

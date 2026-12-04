@@ -2312,7 +2312,13 @@ describe("createOpenCookie pending grant activation barrier", () => {
       expect(restored.runtime.policyReconciliation?.status).toBe(status);
       expect(broadcasts).toBe(0);
       expect(memory.compareCount()).toBe(0);
-      expect(memory.stored()).toEqual({ record });
+      if (status === "expired") {
+        await vi.waitFor(() => {
+          expect(memory.stored()).toBeNull();
+        });
+      } else {
+        expect(memory.stored()).toEqual({ record });
+      }
     },
   );
 });

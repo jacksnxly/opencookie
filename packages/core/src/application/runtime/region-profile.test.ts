@@ -664,7 +664,16 @@ describe("createOpenCookie with a region profile", () => {
       });
       expect(snapshot.runtime.permittedPurposeIds).toEqual([]);
       expect(prompts(snapshot)).toBe(true);
-      expectToday(pair);
+      // The page without the profile removes the expired decision; the listed
+      // page keeps it so the banner asks again.
+      expect(behaviour(snapshot)).toEqual(
+        behaviour(pair.control.client.getSnapshot()),
+      );
+      expect(pair.listed.ports).toEqual(pair.control.ports);
+      await vi.waitFor(() => {
+        expect([...pair.controlBrowser.entries]).toEqual([]);
+      });
+      expect([...pair.listedBrowser.entries]).toEqual([...expired.entries]);
     });
 
     it("keeps a grant stored under another policy blocked and prompting as today", async () => {
