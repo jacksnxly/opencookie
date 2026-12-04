@@ -1654,7 +1654,6 @@ export function mountOpenCookieHost(
       announcedDecision = decisionIdentity();
       noteLoadedGrant();
       if (!destroyed) deleteUnpermittedStores();
-      if (!destroyed) noticeNarrowedStart();
     }
     if (settlingRead) {
       const { pendingGrant } = client.getSnapshot();
@@ -1671,6 +1670,9 @@ export function mountOpenCookieHost(
         if (client.getSnapshot().grantActivation === "active") {
           announcedDecision = decisionIdentity();
         }
+        // The late read is judged on what it settled to, not on the grant it
+        // restores while that is pending.
+        if (!destroyed) noticeNarrowedStart();
         allowedWhenStored = allowedResources();
         permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
         if (!destroyed) deleteUnpermittedStores();
