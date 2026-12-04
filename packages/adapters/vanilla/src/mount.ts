@@ -603,16 +603,25 @@ export function mountOpenCookieHost(
     options.onError?.(error);
   };
 
+  // Choices made through this mount that have not settled. After a failed
+  // start, the read such a choice makes is the visitor's own, not a start.
+  let choicesRunning = 0;
   const runDecision = (operation: () => Promise<unknown>): void => {
     let pending: Promise<unknown>;
+    choicesRunning += 1;
     try {
       pending = operation();
     } catch (error: unknown) {
+      choicesRunning -= 1;
       decisionFailed(error);
       return;
     }
     focusLauncher();
-    void pending.then(focusLauncher, decisionFailed);
+    void pending
+      .finally(() => {
+        choicesRunning -= 1;
+      })
+      .then(focusLauncher, decisionFailed);
   };
 
   const openSettingsFrom = (opener: HTMLElement): void => {
@@ -1250,6 +1259,9 @@ export function mountOpenCookieHost(
   // decision are taken.
   let awaitingRead = false;
   let settlingRead = false;
+  // True when the visitor's own choice, made after a failed start, made the
+  // late read, so nothing reloads in the middle of it.
+  let choiceMadeTheRead = false;
   // The transitions of the grants that were pending when the page loaded: a
   // decision it restores, or a stored choice it resumes. Only `initialize()`
   // leaves a grant pending before it resolves: a choice waits for it. An
@@ -1651,6 +1663,7 @@ export function mountOpenCookieHost(
       // page loaded with, and keeps its storage while it is pending.
       awaitingRead = false;
       settlingRead = true;
+      choiceMadeTheRead = choicesRunning > 0;
       announcedDecision = decisionIdentity();
       noteLoadedGrant();
       if (!destroyed) deleteUnpermittedStores();
@@ -1672,7 +1685,7 @@ export function mountOpenCookieHost(
         }
         // The late read is judged on what it settled to, not on the grant it
         // restores while that is pending.
-        if (!destroyed) noticeNarrowedStart();
+        if (!destroyed && !choiceMadeTheRead) noticeNarrowedStart();
         allowedWhenStored = allowedResources();
         permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
         if (!destroyed) deleteUnpermittedStores();
