@@ -12,10 +12,10 @@ import {
 } from "./index.js";
 
 // Two purposeStores cleanup rules, each pinned by one case: a choice made on
-// this page keeps no storage once another tab's write beat its own, and a
-// grant the page loaded with keeps its purposes' storage even when
-// `initialize()` rejects. Each case reads two vendor keys, `ad_id` for
-// advertising and `an_id` for analytics, at the moments it names.
+// this page reads the stored refusal when another tab's write beat its own,
+// so it keeps nothing, and a grant the page loaded with keeps its purposes'
+// storage even when `initialize()` rejects. Each case reads two vendor keys,
+// `ad_id` for advertising and `an_id` for analytics, at the moments it names.
 
 const DECISION_KEY = "opencookie.consent";
 const STORES = { advertising: ["local:ad_*"], analytics: ["local:an_*"] };
@@ -145,9 +145,8 @@ async function storedDecision(granted: readonly string[]): Promise<string> {
 describe("a purpose's declared storage when another tab's stored refusal beats this tab's choice", () => {
   // Pins the rule that a choice made on this page keeps nothing in its
   // persistence phase (`keptByStoredGrant` in mount.ts). Its write lost to
-  // another tab's, so this tab cannot tell what is stored, and here the store
-  // holds that tab's refusal: keeping the storage would keep a vendor ID
-  // against it.
+  // another tab's, and the tab reads the stored refusal, so it keeps nothing:
+  // keeping the storage would keep a vendor ID against it.
   it("is gone before Accept all announces it revoked when its write loses to another tab's Reject all", async () => {
     const raw = await storedDecision(["analytics"]);
     const shared = sharedStorage();
