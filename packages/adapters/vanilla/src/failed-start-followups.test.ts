@@ -132,6 +132,8 @@ interface PageOptions {
   readonly failWrites?: true;
   /** Holds the broadcast of the page's client until `releaseBroadcast`. */
   readonly holdBroadcast?: true;
+  /** Names the tab that stored the choice, so its record id differs. */
+  readonly storedBy?: string;
   /** The id the initial record carries, as a server that mints one does. */
   readonly initialId?: string;
   /** Mounts with the public `mountOpenCookie`, which takes no hook. */
@@ -221,7 +223,7 @@ async function loadPage(options: PageOptions = {}) {
     .mockImplementation(() => undefined);
   if (options.stored !== undefined) {
     window.localStorage.removeItem(KEY);
-    await storeElsewhere(window, options.stored, "seed");
+    await storeElsewhere(window, options.stored, options.storedBy ?? "seed");
   }
   // What the vendors wrote while the page ran.
   window.localStorage.setItem("an_1", "vendor-id");
@@ -863,5 +865,33 @@ describe("what judges a narrowed start, once per mount", () => {
 
     expect(page.reload).not.toHaveBeenCalled();
     close(page);
+  });
+});
+
+describe("a narrowed start that is guarded by the stored choice's identity", () => {
+  it("reloads again when a different stored choice leaves out the same purposes", async () => {
+    const first = await loadPage({
+      initial: ["analytics"],
+      stored: "refusal",
+      storedBy: "one",
+    });
+    await first.begin();
+    await first.mounted.ready;
+    await settle();
+    expect(first.reload).toHaveBeenCalledTimes(1);
+
+    const second = await loadPage({
+      carry: first.window,
+      initial: ["analytics"],
+      stored: "refusal",
+      storedBy: "two",
+    });
+    await second.begin();
+    await second.mounted.ready;
+    await settle();
+
+    expect(second.reload).toHaveBeenCalledTimes(1);
+    close(first);
+    close(second);
   });
 });
