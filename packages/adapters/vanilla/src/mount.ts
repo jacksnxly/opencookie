@@ -606,25 +606,21 @@ export function mountOpenCookieHost(
     options.onError?.(error);
   };
 
-  // Choices made through this mount that have not settled. After a failed
-  // start, the read such a choice makes is the visitor's own, not a start.
-  let choicesRunning = 0;
+  // True once a choice made through this mount began before the narrowed
+  // start was judged: that choice is a stored decision, not a start.
+  let choiceMade = false;
+  let narrowedStartJudged = false;
   const runDecision = (operation: () => Promise<unknown>): void => {
     let pending: Promise<unknown>;
-    choicesRunning += 1;
+    if (!narrowedStartJudged) choiceMade = true;
     try {
       pending = operation();
     } catch (error: unknown) {
-      choicesRunning -= 1;
       decisionFailed(error);
       return;
     }
     focusLauncher();
-    void pending
-      .finally(() => {
-        choicesRunning -= 1;
-      })
-      .then(focusLauncher, decisionFailed);
+    void pending.then(focusLauncher, decisionFailed);
   };
 
   const openSettingsFrom = (opener: HTMLElement): void => {
@@ -1262,9 +1258,8 @@ export function mountOpenCookieHost(
   // decision are taken.
   let awaitingRead = false;
   let settlingRead = false;
-  // True when the visitor's own choice, made after a failed start, made the
-  // late read, so nothing reloads in the middle of it.
-  let choiceMadeTheRead = false;
+  // True once the first read has succeeded, at the start or late.
+  let firstReadDone = false;
   // The transitions of the grants that were pending when the page loaded: a
   // decision it restores, or a stored choice it resumes. Only `initialize()`
   // leaves a grant pending before it resolves: a choice waits for it. An
@@ -1655,6 +1650,24 @@ export function mountOpenCookieHost(
       narrowing = undefined;
     }
   };
+  // The narrowed start is judged once per mount: after the first successful
+  // read, once no grant that read loaded is pending. A choice made through the
+  // mount before that is a stored decision, and nothing is noticed.
+  const judgeNarrowedStart = (): void => {
+    if (narrowedStartJudged || !firstReadDone || destroyed) return;
+    const { pendingGrant } = client.getSnapshot();
+    if (
+      pendingGrant !== undefined &&
+      loadedTransitions.has(pendingGrant.transitionId)
+    ) {
+      return;
+    }
+    narrowedStartJudged = true;
+    if (choiceMade) return;
+    noticeNarrowedStart();
+    allowedWhenStored = allowedResources();
+    permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
+  };
   // A grant that is stored is reconciled once it is no longer pending, so an
   // effect for the pending grant's own transition is the client's correction.
   reconcileFeed?.((effect) => {
@@ -1677,11 +1690,13 @@ export function mountOpenCookieHost(
       // page loaded with, and keeps its storage while it is pending.
       awaitingRead = false;
       settlingRead = true;
-      choiceMadeTheRead = choicesRunning > 0;
+      firstReadDone = true;
       announcedDecision = decisionIdentity();
       noteLoadedGrant();
       if (!destroyed) deleteUnpermittedStores();
     }
+    // A start whose restore was still pending is judged once it settles.
+    if (!settlingRead) judgeNarrowedStart();
     if (settlingRead) {
       const { pendingGrant } = client.getSnapshot();
       if (
@@ -1699,7 +1714,7 @@ export function mountOpenCookieHost(
         }
         // The late read is judged on what it settled to, not on the grant it
         // restores while that is pending.
-        if (!destroyed && !choiceMadeTheRead) noticeNarrowedStart();
+        judgeNarrowedStart();
         allowedWhenStored = allowedResources();
         permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
         if (!destroyed) deleteUnpermittedStores();
@@ -1736,7 +1751,8 @@ export function mountOpenCookieHost(
     () => {
       noteLoadedGrant();
       restored = true;
-      if (!destroyed) noticeNarrowedStart();
+      firstReadDone = true;
+      judgeNarrowedStart();
       allowedWhenStored = allowedResources();
       permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
       if (renderedPrompt === undefined) render();
