@@ -785,6 +785,9 @@ export function createOpenCookieKernel(
   const attempts = new Set<Attempt>();
   let currentRecord = options.initialRecord;
   let currentState: PersistedConsentState | null = null;
+  // The expired state whose removal the store has not acknowledged. A choice
+  // made meanwhile may find the store empty or still holding it.
+  let removing: PersistedConsentState | undefined;
   let pending: Attempt | undefined;
   let staging: Attempt | undefined;
   let reserved: Attempt | undefined;
@@ -2103,7 +2106,9 @@ export function createOpenCookieKernel(
               ? [attempt.s, attempt.a, ...attempt.l]
               : attempt.l),
           ])
-      : Object.freeze([currentState]);
+      : removing !== undefined && removing === currentState
+        ? Object.freeze([null, currentState])
+        : Object.freeze([currentState]);
   const command = (): CommandIntent => ({ n: (commandGeneration += 1) });
   const ownsCommand = (intent: CommandIntent) =>
     intent.a === true && authorityOrder === intent.n;
@@ -2809,12 +2814,15 @@ export function createOpenCookieKernel(
     if (!state?.record || state.pendingGrant || context.optOut) return;
     void queue(0, async () => {
       if (currentState !== state) return;
+      removing = state;
       try {
         if ((await options.store.clearIfCurrent(state)) === "cleared") {
           if (currentState === state) currentState = null;
         }
       } catch {
         // Left stored; the next load tries again.
+      } finally {
+        removing = undefined;
       }
     }).catch(() => undefined);
   };
