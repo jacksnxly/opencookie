@@ -657,17 +657,32 @@ describe("what a narrowed start is judged on and guarded by", () => {
       await settle();
       (page.launcher() as HTMLElement | null)?.click();
       await settle();
+      // A refusal after a start that ran a script reloads, but only once the
+      // choice is stored; a choice that keeps what ran never reloads.
+      const storedAtReload: boolean[] = [];
+      page.reload.mockImplementation(() => {
+        storedAtReload.push(
+          page.client.getSnapshot().record !== undefined &&
+            page.window.localStorage.getItem(KEY) !== null,
+        );
+      });
       const input = [
         ...page.document.querySelectorAll<HTMLInputElement>("dialog input"),
       ].find((box) => box.parentElement?.textContent.includes("analytics"));
-      if (ticked) input?.click();
+      // The choices start from what the starting record permits.
+      if (input !== undefined) {
+        input.checked = ticked;
+        input.dispatchEvent(
+          new page.window.Event("change", { bubbles: true }) as never,
+        );
+      }
       page.document
         .querySelector<HTMLElement>('dialog [data-oc-action="save"]')
         ?.click();
       await settle();
       await settle();
 
-      expect(page.reload).not.toHaveBeenCalled();
+      expect(storedAtReload).toEqual(ticked ? [] : [true]);
       expect(page.window.localStorage.getItem(KEY)).not.toBeNull();
       expect(page.client.getSnapshot().record?.method).toBe("granular");
       close(page);
