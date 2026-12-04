@@ -33,6 +33,7 @@ import {
   mountOpenCookieHost,
   type MountedOpenCookie,
 } from "./mount.js";
+import { mountOpenCookie } from "./public-mount.js";
 import { projectPolicyPresentation } from "./policy-presentation.js";
 import { composeVanillaProduct } from "./product-composition.js";
 
@@ -74,17 +75,19 @@ const SCRIPTS = ["advertising", "analytics"]
   )
   .join("");
 
-function parts() {
+function parts(only?: "advertising") {
   const policy = definePolicy(POLICY);
   if (!policy.ok) throw new Error("Test policy must be valid.");
   const resourcePolicy = defineResourcePolicy({
     policy: policy.policy,
-    resources: ["advertising", "analytics"].map((id) => ({
-      access: "optional" as const,
-      id: `${id}-script`,
-      purposeIds: [id],
-      serviceId: "measurement-service",
-    })),
+    resources: (only === undefined ? ["advertising", "analytics"] : [only]).map(
+      (id) => ({
+        access: "optional" as const,
+        id: `${id}-script`,
+        purposeIds: [id],
+        serviceId: "measurement-service",
+      }),
+    ),
     services: [{ id: "measurement-service" }],
   });
   if (!resourcePolicy.ok) throw new Error("Test resource policy invalid.");
@@ -96,7 +99,11 @@ function parts() {
   return { policy: policy.policy, resourcePolicy, snapshot };
 }
 
-function granted(snapshot: PolicySnapshot, purposeIds: string[]) {
+function granted(
+  snapshot: PolicySnapshot,
+  purposeIds: string[],
+  recordId = "record-initial",
+) {
   const result = recordConsentDecision(
     undefined,
     projectConsentPolicy(snapshot),
@@ -105,7 +112,7 @@ function granted(snapshot: PolicySnapshot, purposeIds: string[]) {
       expiresAt: NOW + 86_400_000,
       grantedPurposeIds: purposeIds,
       method: "granular",
-      recordId: "record-initial",
+      recordId,
     },
   );
   if (!result.ok) throw new Error("Test decision must be valid.");
@@ -119,6 +126,14 @@ interface PageOptions {
   readonly carry?: Window;
   /** Reads the stored choice with the page's client, which fails once. */
   readonly failFirstRead?: boolean;
+  /** Gives the window the channel tabs announce their decisions on. */
+  readonly channel?: true;
+  /** The id the initial record carries, as a server that mints one does. */
+  readonly initialId?: string;
+  /** Mounts with the public `mountOpenCookie`, which takes no hook. */
+  readonly publicMount?: true;
+  /** The resources the client's policy declares: only the advertising one. */
+  readonly resources?: "advertising";
   /** The hook of the mount, so the host runs it in place of the reload. */
   readonly hook?: boolean;
   /** Purposes the client's initial record grants; none by default. */
@@ -189,6 +204,12 @@ async function loadPage(options: PageOptions = {}) {
       },
     });
   }
+  if (options.channel === true) {
+    Object.defineProperty(window, "BroadcastChannel", {
+      configurable: true,
+      value: globalThis.BroadcastChannel,
+    });
+  }
   window.document.body.innerHTML = `<main></main>${SCRIPTS}<footer><a href="#privacy" data-oc-open-preferences>Cookie settings</a></footer>`;
   const document = window.document as unknown as Document;
   const reload = vi
@@ -202,7 +223,7 @@ async function loadPage(options: PageOptions = {}) {
   window.localStorage.setItem("an_1", "vendor-id");
   window.localStorage.setItem("ad_1", "vendor-id");
 
-  const { policy, resourcePolicy, snapshot } = parts();
+  const { policy, resourcePolicy, snapshot } = parts(options.resources);
   let reads = 0;
   let ids = 0;
   // A page that starts from a record holds its first read until the test has
@@ -225,7 +246,13 @@ async function loadPage(options: PageOptions = {}) {
     idGenerator: (kind) => `${kind}-page-${String((ids += 1))}`,
     ...(options.initial === undefined
       ? {}
-      : { initialRecord: granted(snapshot, [...options.initial]) }),
+      : {
+          initialRecord: granted(
+            snapshot,
+            [...options.initial],
+            options.initialId,
+          ),
+        }),
     now: () => NOW,
     policySnapshot: snapshot,
     reconcile: (effect) => enforce(effect),
@@ -244,7 +271,14 @@ async function loadPage(options: PageOptions = {}) {
   });
   const hook = vi.fn<(revoked: readonly string[]) => void>();
   let mounted: MountedOpenCookie | VanillaBrowserRuntime;
-  if (options.hook === true) {
+  if (options.publicMount === true) {
+    mounted = mountOpenCookie({
+      client,
+      document,
+      onError: () => undefined,
+      purposeStores: STORES,
+    });
+  } else if (options.hook === true) {
     mounted = mountOpenCookieHost(
       {
         client,
@@ -384,6 +418,7 @@ describe("a page whose client starts from an initial record", () => {
       stored: "advertising",
     });
     await first.begin();
+    await first.begin();
     await first.mounted.ready;
     await settle();
     expect(first.reload).toHaveBeenCalledTimes(1);
@@ -392,6 +427,7 @@ describe("a page whose client starts from an initial record", () => {
       carry: first.window,
       initial: ["advertising", "analytics"],
     });
+    await second.begin();
     await second.begin();
     await second.mounted.ready;
     await settle();
@@ -572,6 +608,159 @@ describe("a page whose start failed to read the stored choice", () => {
     expect(page.dialogOpen()).toBe(false);
     expect(page.launcher()).not.toBeNull();
     expect(page.bar()).toBeNull();
+    close(page);
+  });
+});
+
+describe("what a narrowed start is judged on and guarded by", () => {
+  const KEY_NARROWED = "opencookie.narrowed-start";
+
+  it("does not reload when a late read restores a grant the starting record permits", async () => {
+    for (const hook of [false, true]) {
+      for (const through of ["refresh", "channel"] as const) {
+        const page = await loadPage({
+          channel: true,
+          failFirstRead: true,
+          hook,
+          initial: ["analytics"],
+        });
+        await page.begin();
+        await expect(page.mounted.ready).rejects.toThrow();
+        await settle();
+        await storeElsewhere(page.window, "grant");
+
+        if (through === "refresh") await page.client.refresh();
+        else {
+          const other = new BroadcastChannel("opencookie-decision");
+          other.postMessage("record-other-1:1");
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          other.close();
+        }
+        await settle();
+
+        expect(page.reload).not.toHaveBeenCalled();
+        expect(page.hook).not.toHaveBeenCalled();
+        expect(page.window.sessionStorage.getItem(KEY_NARROWED)).toBeNull();
+        close(page);
+      }
+    }
+  });
+
+  it("does not reload while the visitor's choice after a failed start is stored", async () => {
+    for (const ticked of [true, false]) {
+      const page = await loadPage({
+        failFirstRead: true,
+        initial: ["analytics"],
+      });
+      await page.begin();
+      await expect(page.mounted.ready).rejects.toThrow();
+      await settle();
+      (page.launcher() as HTMLElement | null)?.click();
+      await settle();
+      const input = [
+        ...page.document.querySelectorAll<HTMLInputElement>("dialog input"),
+      ].find((box) => box.parentElement?.textContent.includes("analytics"));
+      if (ticked) input?.click();
+      page.document
+        .querySelector<HTMLElement>('dialog [data-oc-action="save"]')
+        ?.click();
+      await settle();
+      await settle();
+
+      expect(page.reload).not.toHaveBeenCalled();
+      expect(page.window.localStorage.getItem(KEY)).not.toBeNull();
+      expect(page.client.getSnapshot().record?.method).toBe("granular");
+      close(page);
+    }
+  });
+
+  it("reloads at most once per session when every load makes up a new starting record", async () => {
+    let reloads = 0;
+    let previous: Window | undefined;
+    const pages: Page[] = [];
+    for (const [index, id] of ["record-a", "record-b", "record-c"].entries()) {
+      const page = await loadPage({
+        ...(previous === undefined ? {} : { carry: previous }),
+        initial: ["analytics"],
+        initialId: id,
+        ...(index === 0 ? { stored: "refusal" as const } : {}),
+      });
+      await page.begin();
+      await page.mounted.ready;
+      await settle();
+      reloads += page.reload.mock.calls.length;
+      previous = page.window;
+      pages.push(page);
+    }
+
+    expect(reloads).toBe(1);
+    for (const page of pages) close(page);
+  });
+
+  it("keeps the guard unused when a narrowed page does not reload", async () => {
+    const first = await loadPage({
+      initial: ["analytics"],
+      publicMount: true,
+      resources: "advertising",
+      stored: "refusal",
+    });
+    await first.begin();
+    await first.mounted.ready;
+    await settle();
+    expect(first.reload).not.toHaveBeenCalled();
+    expect(first.window.sessionStorage.getItem(KEY_NARROWED)).toBeNull();
+
+    const second = await loadPage({
+      carry: first.window,
+      initial: ["analytics"],
+      publicMount: true,
+    });
+    await second.begin();
+    await second.mounted.ready;
+    await settle();
+    expect(second.reload).toHaveBeenCalledTimes(1);
+    close(first);
+    close(second);
+  });
+
+  it("reloads a page mounted with mountOpenCookie once when its first read blocks a resource the starting record allowed", async () => {
+    const first = await loadPage({
+      initial: ["analytics"],
+      publicMount: true,
+      stored: "refusal",
+    });
+    await first.begin();
+    await first.mounted.ready;
+    await settle();
+    expect(first.reload).toHaveBeenCalledTimes(1);
+
+    const second = await loadPage({
+      carry: first.window,
+      initial: ["analytics"],
+      publicMount: true,
+    });
+    await second.begin();
+    await second.mounted.ready;
+    await settle();
+    expect(second.reload).not.toHaveBeenCalled();
+    close(first);
+    close(second);
+  });
+
+  it("runs the hook without sessionStorage and does not reload", async () => {
+    const page = await loadPage({
+      hook: true,
+      initial: ["analytics"],
+      sessionStorage: "throws",
+      stored: "refusal",
+    });
+    await page.begin();
+    await page.mounted.ready;
+    await settle();
+
+    expect(page.hook).toHaveBeenCalledTimes(1);
+    expect(page.hook).toHaveBeenCalledWith(["analytics"]);
+    expect(page.reload).not.toHaveBeenCalled();
     close(page);
   });
 });
