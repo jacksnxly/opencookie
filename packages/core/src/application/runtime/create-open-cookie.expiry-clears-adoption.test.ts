@@ -192,4 +192,20 @@ describe("asking the store again after an expired decision left it", () => {
 
     await expect(client.adoptStoredDecision()).resolves.toBe("unavailable");
   });
+
+  it.each(["at the first read", "while the page is open"] as const)(
+    "still asks for a reload when a grant saved after the decision expired %s has vanished from the store",
+    async (when) => {
+      const { client, memory } = await expiredAndCleared(when);
+      expect((await client.acceptAll()).outcome).toBe("committed");
+      await settle();
+      expect(evaluation(client)).toEqual({
+        permittedPurposeIds: ["analytics"],
+        status: "active",
+      });
+      memory.replace(null);
+
+      await expect(client.adoptStoredDecision()).resolves.toBe("unavailable");
+    },
+  );
 });
