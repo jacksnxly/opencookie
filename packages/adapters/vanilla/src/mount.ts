@@ -626,14 +626,19 @@ export function mountOpenCookieHost(
     if (!destroyed && settingsOpener?.isConnected) settingsOpener.focus();
   };
 
+  // After a failed start, until a read succeeds, the page does not prompt.
+  const promptHeldBack = (): boolean =>
+    awaitingRead && client.getSnapshot().readiness === "uninitialized";
   const closeDialog = (notifyClient: boolean): void => {
     settingsVisible = false;
     draftDirty = false;
     if (dialog.open) dialog.close();
     dialog.replaceChildren();
     restoreOpenerFocus();
+    // Core refuses to close its choices while it prompts and publishes
+    // nothing, so a page that holds the prompt back renders itself.
     if (notifyClient) client.closePreferences();
-    else render();
+    if (!notifyClient || promptHeldBack()) render();
   };
 
   const barLinkRow = (): HTMLElement | undefined => {
@@ -654,7 +659,11 @@ export function mountOpenCookieHost(
     const runtime = snapshot.runtime;
     const accessConsent = runtime.accessConsent;
     const pendingGrant = snapshot.pendingGrant;
-    const preferencesOpen = snapshot.preferencesOpen;
+    // Core opens the choices with its own prompt, which is on before any
+    // read. While the prompt is held back, only the visitor opens them.
+    const preferencesOpen = promptHeldBack()
+      ? settingsVisible
+      : snapshot.preferencesOpen;
     const policy = snapshot.policySnapshot.policy;
     const text = resolveText?.(policy, copy.lang) ?? policy;
     // The text is in policy order: each purpose shows its text in the page's
@@ -736,7 +745,7 @@ export function mountOpenCookieHost(
     // A page that could not read its stored choice does not prompt: before any
     // read the snapshot is a first visit, and the visitor may have chosen.
     const prompt =
-      !(awaitingRead && snapshot.readiness === "uninitialized") &&
+      !promptHeldBack() &&
       (runtime.policyReconciliation?.prompt ??
         runtime.consentEvaluation.prompt);
     promptActive = prompt;
