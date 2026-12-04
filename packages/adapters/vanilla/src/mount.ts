@@ -1597,7 +1597,6 @@ export function mountOpenCookieHost(
   // created with an initial record starts from, and nothing otherwise.
   const startPermitted = client.getSnapshot().runtime.permittedPurposeIds;
   const startAllowed = allowedResources();
-  const startIdentity = decisionIdentity();
   const reloadIfRevoked = (revokedPurposeIds: readonly string[]): void => {
     const allowed = allowedResources();
     const { resources } = client.getSnapshot().runtime.accessPolicy;
