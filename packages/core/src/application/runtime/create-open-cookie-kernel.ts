@@ -3621,7 +3621,7 @@ export function createOpenCookieKernel(
     ) {
       // The ports hear it directly: the grant owns the signal, and a signal
       // that permits something is not the narrowing's to send.
-      showAdopted(kept.runtime, "confirmed", true);
+      showAdopted(kept.runtime, "confirmed", attempt);
     }
     attempt.b = waiting;
     install(attempt, state);
@@ -3636,7 +3636,7 @@ export function createOpenCookieKernel(
   const showAdopted = (
     runtime: ConsentRuntimeProjection,
     persistence?: "confirmed",
-    direct?: boolean,
+    direct?: Attempt,
   ) => {
     snapshot = makeSnapshot("ready", runtime, persistence);
     publish();
@@ -3654,6 +3654,8 @@ export function createOpenCookieKernel(
     const captured = ports();
     void queue(1, async () => {
       for (const port of STEPS.expiry) {
+        // Anything else that claimed the signal since the grant did ends it.
+        if (direct && signalOwner !== direct.A) break;
         try {
           if (owner) await ownedPort(owner, captured, port, transition);
           else await captured[port](transition);
