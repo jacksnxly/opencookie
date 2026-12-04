@@ -132,4 +132,40 @@ describe("a decision that expired and left the store", () => {
     open.window.close();
     loading.window.close();
   });
+
+  it("does not reload the tab it expired in when the expiry's broadcast failed", async () => {
+    const clock = { now: 1_000_000 };
+    const tab = openTab();
+    const failure = new Error("The consent signal endpoint is unreachable.");
+    const started = bootstrapOpenCookie({
+      broadcast: (effect) =>
+        effect.runtime.consentEvaluation.status === "expired"
+          ? Promise.reject(failure)
+          : Promise.resolve(),
+      consentDurationMs: DURATION_MS,
+      document: tab.document,
+      now: () => clock.now,
+    });
+    await started.ready;
+    await started.client.acceptAll();
+    await settle(100);
+    expect(stateOf(tab, started)).toMatchObject({
+      bar: false,
+      permitted: ["analytics"],
+      stored: true,
+    });
+
+    clock.now += 2 * DURATION_MS;
+    await expect(started.client.refresh()).rejects.toBe(failure);
+    await settle(200);
+    tab.document.dispatchEvent(
+      new tab.window.Event("visibilitychange") as unknown as Event,
+    );
+    await outlastComparison();
+
+    expect(stateOf(tab, started)).toEqual(ASKING_AGAIN);
+
+    started.destroy();
+    tab.window.close();
+  });
 });
