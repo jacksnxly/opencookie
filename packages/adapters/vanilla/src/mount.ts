@@ -1565,6 +1565,11 @@ export function mountOpenCookieHost(
       .map((resource) => resource.resourceId);
   let allowedWhenStored: readonly string[] = [];
   let permittedWhenStored: readonly string[] = [];
+  // What the page permits and allows before its first read: what a client
+  // created with an initial record starts from, and nothing otherwise.
+  const startPermitted = client.getSnapshot().runtime.permittedPurposeIds;
+  const startAllowed = allowedResources();
+  const startIdentity = decisionIdentity();
   const reloadIfRevoked = (revokedPurposeIds: readonly string[]): void => {
     const allowed = allowedResources();
     const { resources } = client.getSnapshot().runtime.accessPolicy;
@@ -1584,6 +1589,32 @@ export function mountOpenCookieHost(
       resolvedDocument.defaultView?.location.reload();
     }
     allowedWhenStored = allowed;
+  };
+  // The first successful read, at the start or late after a failed start, can
+  // leave out purposes the starting record permitted, which the page may have
+  // started resources for. Those purposes are handed on as a stored decision's
+  // are, at most once per browser session for the same pair of records, so a
+  // reload cannot loop. Without a readable and writable sessionStorage, never.
+  const noticeNarrowedStart = (): void => {
+    const { permittedPurposeIds } = client.getSnapshot().runtime;
+    const revoked = startPermitted.filter(
+      (purposeId) => !permittedPurposeIds.includes(purposeId),
+    );
+    if (revoked.length === 0) return;
+    // The identity of a record is its id and revision; what it permits
+    // tells apart two records stored under the same identity.
+    const pair = `${startIdentity}|${decisionIdentity()}|${permittedPurposeIds.join(",")}`;
+    try {
+      const session = resolvedDocument.defaultView?.sessionStorage;
+      if (session === undefined) return;
+      if (session.getItem("opencookie.narrowed-start") === pair) return;
+      session.setItem("opencookie.narrowed-start", pair);
+    } catch {
+      return;
+    }
+    allowedWhenStored = startAllowed;
+    permittedWhenStored = startPermitted;
+    (onDecisionStored ?? reloadIfRevoked)(revoked);
   };
   // A grant that is stored is reconciled once it is no longer pending, so an
   // effect for the pending grant's own transition is the client's correction.
@@ -1610,6 +1641,7 @@ export function mountOpenCookieHost(
       announcedDecision = decisionIdentity();
       noteLoadedGrant();
       if (!destroyed) deleteUnpermittedStores();
+      if (!destroyed) noticeNarrowedStart();
     }
     if (settlingRead) {
       const { pendingGrant } = client.getSnapshot();
@@ -1662,6 +1694,7 @@ export function mountOpenCookieHost(
     () => {
       noteLoadedGrant();
       restored = true;
+      if (!destroyed) noticeNarrowedStart();
       allowedWhenStored = allowedResources();
       permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
       if (renderedPrompt === undefined) render();
