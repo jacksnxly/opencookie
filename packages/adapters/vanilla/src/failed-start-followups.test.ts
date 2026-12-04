@@ -1,0 +1,539 @@
+import {
+  CONSENT_RECORD_SCHEMA_VERSION,
+  createLocalStorageDecisionStore,
+  createOpenCookie,
+  createPolicySnapshot,
+  definePolicy,
+  defineResourcePolicy,
+  type OpenCookie,
+  type PolicyDefinition,
+  type PolicySnapshot,
+} from "@opencookie-dev/core";
+import { projectConsentPolicy } from "@opencookie-dev/core/application";
+import {
+  expandCategorySelection,
+  recordConsentDecision,
+  resolvePolicyText,
+  resolvePurposeDependencies,
+  resolvePurposeSelection,
+} from "@opencookie-dev/core/domain";
+import {
+  createAccessEnforcementReconciler,
+  projectAccessEnforcementDecisions,
+} from "@opencookie-dev/core/infrastructure";
+import { Window } from "happy-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  createVanillaBrowserRuntime,
+  type VanillaBrowserRuntime,
+} from "./browser-runtime.js";
+import {
+  launcherReplacement,
+  mountOpenCookieHost,
+  type MountedOpenCookie,
+} from "./mount.js";
+import { projectPolicyPresentation } from "./policy-presentation.js";
+import { composeVanillaProduct } from "./product-composition.js";
+
+// A site that builds its client by hand with an initial record mounts before
+// the client's first read, so the runtime starts what that record permits.
+// When the first read finds a narrower choice, or a start that failed to read
+// recovers and finds one, what the page started must stop. A start that could
+// not read the stored choice must not show a banner to a visitor who may have
+// chosen already.
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const NOW = 1_700_000_000_000;
+const KEY = "opencookie.consent";
+
+const POLICY: PolicyDefinition = {
+  dataCategories: [{ id: "usage-event" }],
+  operations: [{ id: "measure" }],
+  providers: [{ id: "site-operator" }],
+  purposes: ["advertising", "analytics"].map((id) => ({
+    dataCategoryIds: ["usage-event"],
+    disclosure: `Uses ${id}.`,
+    id,
+    label: id,
+    operationIds: ["measure"],
+    providerIds: ["site-operator"],
+    recipientIds: ["site-operator"],
+    retentionIds: ["thirteen-months"],
+  })) as unknown as PolicyDefinition["purposes"],
+  recipients: [{ id: "site-operator" }],
+  retentions: [{ id: "thirteen-months" }],
+};
+
+const STORES = { advertising: ["local:ad_*"], analytics: ["local:an_*"] };
+
+const SCRIPTS = ["advertising", "analytics"]
+  .map(
+    (id) =>
+      `<script type="text/plain" data-oc-resource="${id}-script" data-oc-category="${id}" data-oc-type="text/plain"></script>`,
+  )
+  .join("");
+
+function parts() {
+  const policy = definePolicy(POLICY);
+  if (!policy.ok) throw new Error("Test policy must be valid.");
+  const resourcePolicy = defineResourcePolicy({
+    policy: policy.policy,
+    resources: ["advertising", "analytics"].map((id) => ({
+      access: "optional" as const,
+      id: `${id}-script`,
+      purposeIds: [id],
+      serviceId: "measurement-service",
+    })),
+    services: [{ id: "measurement-service" }],
+  });
+  if (!resourcePolicy.ok) throw new Error("Test resource policy invalid.");
+  const snapshot: PolicySnapshot = createPolicySnapshot({
+    catalogueRevision: "catalogue-1",
+    policy: policy.policy,
+    policyVersion: "policy-1",
+  });
+  return { policy: policy.policy, resourcePolicy, snapshot };
+}
+
+function granted(snapshot: PolicySnapshot, purposeIds: string[]) {
+  const result = recordConsentDecision(
+    undefined,
+    projectConsentPolicy(snapshot),
+    {
+      decidedAt: NOW,
+      expiresAt: NOW + 86_400_000,
+      grantedPurposeIds: purposeIds,
+      method: "granular",
+      recordId: "record-initial",
+    },
+  );
+  if (!result.ok) throw new Error("Test decision must be valid.");
+  return result.record;
+}
+
+type Stored = "advertising" | "both" | "grant" | "refusal";
+
+interface PageOptions {
+  /** Copies the storage a previous load of the site left behind. */
+  readonly carry?: Window;
+  /** Reads the stored choice with the page's client, which fails once. */
+  readonly failFirstRead?: boolean;
+  /** The hook of the mount, so the host runs it in place of the reload. */
+  readonly hook?: boolean;
+  /** Purposes the client's initial record grants; none by default. */
+  readonly initial?: readonly string[];
+  readonly launcher?: false;
+  readonly sessionStorage?: "throws";
+  /** A choice another tab stored before this load. */
+  readonly stored?: Stored;
+}
+
+/** Stores a choice as another tab would, through a client of its own. */
+async function storeElsewhere(window: Window, decision: Stored, name = "tab") {
+  const { resourcePolicy, snapshot } = parts();
+  let ids = 0;
+  const other = createOpenCookie({
+    consentDurationMs: 86_400_000,
+    idGenerator: (kind) => `${kind}-${name}-${String((ids += 1))}`,
+    now: () => NOW,
+    policySnapshot: snapshot,
+    reconcile: () => Promise.resolve(),
+    resourcePolicy: resourcePolicy.resourcePolicy,
+    store: createLocalStorageDecisionStore({
+      key: KEY,
+      schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+      storage: window.localStorage,
+    }),
+  });
+  await other.initialize();
+  if (decision === "refusal") await other.rejectAll();
+  else {
+    await other.savePreferences(
+      decision === "both"
+        ? ["advertising", "analytics"]
+        : decision === "advertising"
+          ? ["advertising"]
+          : ["analytics"],
+    );
+  }
+}
+
+function copyStorage(from: Storage, to: Storage): void {
+  for (let index = 0; index < from.length; index += 1) {
+    const key = from.key(index);
+    if (key !== null) to.setItem(key, from.getItem(key) ?? "");
+  }
+}
+
+/** One load of a page whose client is built by hand, as bootstrap wires it. */
+async function loadPage(options: PageOptions = {}) {
+  const window = new Window({ url: "https://app.example.test/" });
+  if (options.carry !== undefined) {
+    copyStorage(options.carry.localStorage, window.localStorage);
+    copyStorage(options.carry.sessionStorage, window.sessionStorage);
+  }
+  if (options.sessionStorage === "throws") {
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      value: {
+        getItem: () => {
+          throw new Error("sessionStorage is unavailable.");
+        },
+        removeItem: () => {
+          throw new Error("sessionStorage is unavailable.");
+        },
+        setItem: () => {
+          throw new Error("sessionStorage is unavailable.");
+        },
+      },
+    });
+  }
+  window.document.body.innerHTML = `<main></main>${SCRIPTS}<footer><a href="#privacy" data-oc-open-preferences>Cookie settings</a></footer>`;
+  const document = window.document as unknown as Document;
+  const reload = vi
+    .spyOn(window.location, "reload")
+    .mockImplementation(() => undefined);
+  if (options.stored !== undefined) {
+    window.localStorage.removeItem(KEY);
+    await storeElsewhere(window, options.stored, "seed");
+  }
+  // What the vendors wrote while the page ran.
+  window.localStorage.setItem("an_1", "vendor-id");
+  window.localStorage.setItem("ad_1", "vendor-id");
+
+  const { policy, resourcePolicy, snapshot } = parts();
+  let reads = 0;
+  let ids = 0;
+  // A page that starts from a record holds its first read until the test has
+  // seen what that record started.
+  let release = (): void => undefined;
+  const gate =
+    options.initial === undefined
+      ? undefined
+      : new Promise<void>((resolve) => {
+          release = resolve;
+        });
+  let enforce: (plan: unknown) => Promise<void> = () => Promise.resolve();
+  const inner = createLocalStorageDecisionStore({
+    key: KEY,
+    schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+    storage: window.localStorage,
+  });
+  const client: OpenCookie = createOpenCookie({
+    consentDurationMs: 86_400_000,
+    idGenerator: (kind) => `${kind}-page-${String((ids += 1))}`,
+    ...(options.initial === undefined
+      ? {}
+      : { initialRecord: granted(snapshot, [...options.initial]) }),
+    now: () => NOW,
+    policySnapshot: snapshot,
+    reconcile: (effect) => enforce(effect),
+    resourcePolicy: resourcePolicy.resourcePolicy,
+    store: {
+      ...inner,
+      read: async (...args) => {
+        reads += 1;
+        if (reads === 1) await gate;
+        if (options.failFirstRead === true && reads === 1) {
+          throw new Error("The decision store is offline.");
+        }
+        return inner.read(...args);
+      },
+    },
+  });
+  const hook = vi.fn<(revoked: readonly string[]) => void>();
+  let mounted: MountedOpenCookie | VanillaBrowserRuntime;
+  if (options.hook === true) {
+    mounted = mountOpenCookieHost(
+      {
+        client,
+        document,
+        onError: () => undefined,
+        purposeStores: STORES,
+      },
+      (given, purposeId) =>
+        resolvePurposeDependencies(given, { [purposeId]: "granted" }),
+      resolvePurposeSelection,
+      expandCategorySelection,
+      projectPolicyPresentation,
+      undefined,
+      hook,
+      resolvePolicyText,
+      launcherReplacement(options.launcher),
+    );
+  } else {
+    mounted = createVanillaBrowserRuntime({
+      categoryDependencyResolver: resolvePurposeSelection,
+      categoryResolver: expandCategorySelection,
+      document,
+      keepStorageName: (name) => name === KEY,
+      knownPurposeIds: new Set(policy.purposes.map(({ id }) => id)),
+      onError: () => undefined,
+      ownEntryPoint: launcherReplacement(options.launcher),
+      prepareProduct: () => (context) => {
+        const reconciler = createAccessEnforcementReconciler({
+          resources: context.controllers,
+        });
+        enforce = (effect) => {
+          const { runtime } = effect as {
+            runtime: Parameters<typeof projectAccessEnforcementDecisions>[0];
+          };
+          context.reconciled(effect as { transitionId: string });
+          return context.runWhileActive(async () => {
+            await reconciler.reconcile(
+              projectAccessEnforcementDecisions(
+                (runtime as unknown as { effectiveAccess: never })
+                  .effectiveAccess,
+              ),
+            );
+          });
+        };
+        return composeVanillaProduct({
+          client,
+          enforceCurrentAccess: () =>
+            enforce({
+              runtime: client.getSnapshot().runtime,
+              transitionId: "start",
+            }),
+          now: () => NOW,
+        });
+      },
+      purposeResolver: (given, purposeId) =>
+        resolvePurposeDependencies(given, { [purposeId]: "granted" }),
+      purposeStores: STORES,
+      sectionResolver: projectPolicyPresentation,
+      textResolver: resolvePolicyText,
+    });
+  }
+  const started = (id: string) =>
+    document.querySelector(`script[data-oc-active-resource="${id}-script"]`) !==
+    null;
+  /** Starts what the record permits, then releases the first read. */
+  const begin = async (): Promise<void> => {
+    // The runtime itself enforces only once the first read settles, so the
+    // site's own start enforces the starting record while the read is held.
+    await enforce({
+      runtime: client.getSnapshot().runtime,
+      transitionId: "start",
+    });
+    await settle();
+    release();
+  };
+  return {
+    bar: () => document.querySelector(".oc-bar"),
+    begin,
+    client,
+    dialogOpen: () => document.querySelector("dialog")?.open === true,
+    document,
+    hook,
+    launcher: () => document.querySelector(".oc-launcher"),
+    mounted,
+    reload,
+    started,
+    window,
+  };
+}
+
+type Page = Awaited<ReturnType<typeof loadPage>>;
+
+function close(page: Page): void {
+  page.mounted.destroy();
+  page.window.close();
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("a page whose client starts from an initial record", () => {
+  it("reloads once when the first read narrows the starting record", async () => {
+    const page = await loadPage({ initial: ["analytics"], stored: "refusal" });
+    await page.begin();
+    expect(page.started("analytics")).toBe(true);
+
+    await page.mounted.ready;
+    await settle();
+
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(page.window.localStorage.getItem("an_1")).toBeNull();
+    close(page);
+  });
+
+  it("hands a narrowed starting record to onDecisionStored instead of reloading", async () => {
+    const page = await loadPage({
+      hook: true,
+      initial: ["analytics"],
+      stored: "refusal",
+    });
+    await page.begin();
+
+    await page.mounted.ready;
+    await settle();
+
+    expect(page.hook).toHaveBeenCalledTimes(1);
+    expect(page.hook).toHaveBeenCalledWith(["analytics"]);
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.window.localStorage.getItem("an_1")).toBeNull();
+    close(page);
+  });
+
+  it("does not reload twice for the same narrowed starting record", async () => {
+    const first = await loadPage({
+      initial: ["advertising", "analytics"],
+      stored: "advertising",
+    });
+    await first.begin();
+    await first.mounted.ready;
+    await settle();
+    expect(first.reload).toHaveBeenCalledTimes(1);
+
+    const second = await loadPage({
+      carry: first.window,
+      initial: ["advertising", "analytics"],
+    });
+    await second.begin();
+    await second.mounted.ready;
+    await settle();
+    expect(second.reload).not.toHaveBeenCalled();
+    expect(second.window.localStorage.getItem("an_1")).toBeNull();
+
+    const third = await loadPage({
+      carry: second.window,
+      initial: ["advertising", "analytics"],
+      stored: "refusal",
+    });
+    await third.begin();
+    await third.mounted.ready;
+    await settle();
+    expect(third.reload).toHaveBeenCalledTimes(1);
+    close(first);
+    close(second);
+    close(third);
+  });
+
+  it("does not reload without sessionStorage", async () => {
+    const page = await loadPage({
+      initial: ["analytics"],
+      sessionStorage: "throws",
+      stored: "refusal",
+    });
+    await page.begin();
+    expect(page.started("analytics")).toBe(true);
+
+    await page.mounted.ready;
+    await settle();
+
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.window.localStorage.getItem("an_1")).toBeNull();
+    close(page);
+  });
+
+  it("changes nothing when the first read permits what the starting record does", async () => {
+    for (const stored of ["grant", "both"] as const) {
+      for (const hook of [false, true]) {
+        const page = await loadPage({
+          hook,
+          initial: ["analytics"],
+          stored,
+        });
+        await page.begin();
+        await page.mounted.ready;
+        await settle();
+
+        expect(page.reload).not.toHaveBeenCalled();
+        expect(page.hook).not.toHaveBeenCalled();
+        expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
+        close(page);
+      }
+    }
+  });
+
+  it("reloads once when a late read narrows the starting record", async () => {
+    const page = await loadPage({
+      failFirstRead: true,
+      initial: ["analytics"],
+    });
+    await page.begin();
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+    expect(page.reload).not.toHaveBeenCalled();
+
+    await storeElsewhere(page.window, "refusal");
+    await page.client.refresh();
+    await settle();
+
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    expect(page.window.localStorage.getItem("an_1")).toBeNull();
+    close(page);
+
+    const hooked = await loadPage({
+      failFirstRead: true,
+      hook: true,
+      initial: ["analytics"],
+    });
+    await hooked.begin();
+    await expect(hooked.mounted.ready).rejects.toThrow();
+    await settle();
+    await storeElsewhere(hooked.window, "refusal");
+    await hooked.client.refresh();
+    await settle();
+
+    expect(hooked.hook).toHaveBeenCalledTimes(1);
+    expect(hooked.hook).toHaveBeenCalledWith(["analytics"]);
+    expect(hooked.reload).not.toHaveBeenCalled();
+    close(hooked);
+  });
+});
+
+describe("a page whose start failed to read the stored choice", () => {
+  it("shows the launcher after a failed start", async () => {
+    const page = await loadPage({ failFirstRead: true });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+
+    expect(page.bar()).toBeNull();
+    expect(page.launcher()).not.toBeNull();
+    close(page);
+
+    const own = await loadPage({ failFirstRead: true, launcher: false });
+    await expect(own.mounted.ready).rejects.toThrow();
+    await settle();
+
+    expect(own.bar()).toBeNull();
+    expect(own.launcher()).toBeNull();
+    own.document
+      .querySelector<HTMLElement>("[data-oc-open-preferences]")
+      ?.click();
+    expect(own.dialogOpen()).toBe(true);
+    close(own);
+  });
+
+  it("shows the banner once a later read finds no choice", async () => {
+    const page = await loadPage({ failFirstRead: true });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+    expect(page.bar()).toBeNull();
+    expect(page.launcher()).not.toBeNull();
+
+    await page.client.refresh();
+    await settle();
+
+    expect(page.bar()).not.toBeNull();
+    close(page);
+  });
+
+  it("keeps the launcher once a later read finds a choice", async () => {
+    const page = await loadPage({ failFirstRead: true });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+
+    await storeElsewhere(page.window, "grant");
+    await page.client.refresh();
+    await settle();
+
+    expect(page.bar()).toBeNull();
+    expect(page.launcher()).not.toBeNull();
+    close(page);
+  });
+});
