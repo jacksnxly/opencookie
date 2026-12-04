@@ -33,6 +33,7 @@ import {
   mountOpenCookieHost,
   type MountedOpenCookie,
 } from "./mount.js";
+import { createOpenCookieBrowserBinding } from "./browser-binding.js";
 import { mountOpenCookie } from "./public-mount.js";
 import { projectPolicyPresentation } from "./policy-presentation.js";
 import { composeVanillaProduct } from "./product-composition.js";
@@ -893,5 +894,99 @@ describe("a narrowed start that is guarded by the stored choice's identity", () 
     expect(second.reload).toHaveBeenCalledTimes(1);
     close(first);
     close(second);
+  });
+});
+
+describe("a binding whose client starts from an initial record", () => {
+  function bindingLoad(carry?: Window) {
+    const window = new Window({ url: "https://app.example.test/" });
+    if (carry !== undefined) {
+      copyStorage(carry.localStorage, window.localStorage);
+      copyStorage(carry.sessionStorage, window.sessionStorage);
+    }
+    window.document.body.innerHTML = `<main></main>${SCRIPTS}`;
+    const document = window.document as unknown as Document;
+    const reload = vi
+      .spyOn(window.location, "reload")
+      .mockImplementation(() => undefined);
+    window.localStorage.setItem("an_1", "vendor-id");
+    const { resourcePolicy, snapshot } = parts();
+    let reads = 0;
+    let client: OpenCookie | undefined;
+    const binding = createOpenCookieBrowserBinding({
+      createClient: (ports) => {
+        const inner = createLocalStorageDecisionStore({
+          key: KEY,
+          schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+          storage: ports.storage,
+        });
+        client = createOpenCookie({
+          consentDurationMs: 86_400_000,
+          idGenerator: ports.idGenerator,
+          initialRecord: granted(snapshot, ["analytics"]),
+          now: () => NOW,
+          policySnapshot: snapshot,
+          reconcile: ports.reconcile,
+          resourcePolicy: resourcePolicy.resourcePolicy,
+          store: {
+            ...inner,
+            read: async (...args) => {
+              reads += 1;
+              if (reads === 1)
+                throw new Error("The decision store is offline.");
+              return inner.read(...args);
+            },
+          },
+        });
+        return client;
+      },
+      now: () => NOW,
+    });
+    const mounted = binding.mount({
+      document,
+      onError: () => undefined,
+      purposeStores: STORES,
+    });
+    if (client === undefined) throw new Error("No client.");
+    return { client, document, mounted, reload, window };
+  }
+
+  /** A load whose script, added after the failed start, starts from the record. */
+  async function narrowedLoad(carry?: Window) {
+    const page = bindingLoad(carry);
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+    // The runtime enforces what the page adds after the failed start against
+    // the starting record, so the script starts before the late read.
+    for (const source of page.document.querySelectorAll(
+      "script[data-oc-resource]",
+    )) {
+      source.replaceWith(source.cloneNode(true));
+    }
+    await settle();
+    const started =
+      page.document.querySelector(
+        'script[data-oc-active-resource="analytics-script"]',
+      ) !== null;
+    if (carry === undefined) await storeElsewhere(page.window, "refusal");
+    await page.client.refresh();
+    await settle();
+    return { ...page, started };
+  }
+
+  it("reloads once per session when the binding started a script from the starting record and a late read narrows it away", async () => {
+    const first = await narrowedLoad();
+    expect(first.started).toBe(true);
+    expect(first.reload).toHaveBeenCalledTimes(1);
+    expect(first.window.localStorage.getItem("an_1")).toBeNull();
+
+    const second = await narrowedLoad(first.window);
+    expect(second.started).toBe(true);
+    expect(second.reload).not.toHaveBeenCalled();
+    expect(second.window.localStorage.getItem("an_1")).toBeNull();
+    first.mounted.destroy();
+    second.mounted.destroy();
+    first.window.close();
+    second.window.close();
   });
 });
