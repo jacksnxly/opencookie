@@ -128,6 +128,10 @@ interface PageOptions {
   readonly failFirstRead?: boolean;
   /** Gives the window the channel tabs announce their decisions on. */
   readonly channel?: true;
+  /** Makes every write the page's client tries to the store fail. */
+  readonly failWrites?: true;
+  /** Holds the broadcast of the page's client until `releaseBroadcast`. */
+  readonly holdBroadcast?: true;
   /** The id the initial record carries, as a server that mints one does. */
   readonly initialId?: string;
   /** Mounts with the public `mountOpenCookie`, which takes no hook. */
@@ -235,6 +239,10 @@ async function loadPage(options: PageOptions = {}) {
       : new Promise<void>((resolve) => {
           release = resolve;
         });
+  let releaseBroadcast = (): void => undefined;
+  const broadcastHeld = new Promise<void>((resolve) => {
+    releaseBroadcast = resolve;
+  });
   let enforce: (plan: unknown) => Promise<void> = () => Promise.resolve();
   const inner = createLocalStorageDecisionStore({
     key: KEY,
@@ -242,6 +250,9 @@ async function loadPage(options: PageOptions = {}) {
     storage: window.localStorage,
   });
   const client: OpenCookie = createOpenCookie({
+    ...(options.holdBroadcast === true
+      ? { broadcast: () => broadcastHeld }
+      : {}),
     consentDurationMs: 86_400_000,
     idGenerator: (kind) => `${kind}-page-${String((ids += 1))}`,
     ...(options.initial === undefined
@@ -259,6 +270,11 @@ async function loadPage(options: PageOptions = {}) {
     resourcePolicy: resourcePolicy.resourcePolicy,
     store: {
       ...inner,
+      ...(options.failWrites === true
+        ? {
+            compareAndSet: () => Promise.reject(new Error("Write failed.")),
+          }
+        : {}),
       read: async (...args) => {
         reads += 1;
         if (reads === 1) await gate;
@@ -363,6 +379,7 @@ async function loadPage(options: PageOptions = {}) {
     hook,
     launcher: () => document.querySelector(".oc-launcher"),
     mounted,
+    release: () => releaseBroadcast(),
     reload,
     started,
     window,
@@ -773,6 +790,85 @@ describe("what a narrowed start is judged on and guarded by", () => {
 
     expect(page.hook).toHaveBeenCalledTimes(1);
     expect(page.hook).toHaveBeenCalledWith(["analytics"]);
+    expect(page.reload).not.toHaveBeenCalled();
+    close(page);
+  });
+});
+
+describe("what judges a narrowed start, once per mount", () => {
+  it("does not reload when the start's restore is still pending after a failed staging write", async () => {
+    for (const hook of [false, true]) {
+      const page = await loadPage({
+        failWrites: true,
+        hook,
+        initial: ["analytics"],
+        stored: "grant",
+      });
+      await page.begin();
+      await page.mounted.ready;
+      await settle();
+
+      expect(page.reload).not.toHaveBeenCalled();
+      expect(page.hook).not.toHaveBeenCalled();
+      expect(
+        page.window.sessionStorage.getItem("opencookie.narrowed-start"),
+      ).toBeNull();
+      close(page);
+    }
+  });
+
+  it("does not reload while a choice made during the late read's restore is stored", async () => {
+    const page = await loadPage({
+      failFirstRead: true,
+      holdBroadcast: true,
+      initial: ["analytics"],
+    });
+    await page.begin();
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+    await storeElsewhere(page.window, "advertising");
+    void page.client.refresh();
+    await settle();
+    (page.launcher() as HTMLElement | null)?.click();
+    await settle();
+    const input = [
+      ...page.document.querySelectorAll<HTMLInputElement>("dialog input"),
+    ].find((box) => box.parentElement?.textContent.includes("analytics"));
+    if (input !== undefined) {
+      input.checked = true;
+      input.dispatchEvent(
+        new page.window.Event("change", { bubbles: true }) as never,
+      );
+    }
+    page.document
+      .querySelector<HTMLElement>('dialog [data-oc-action="save"]')
+      ?.click();
+    await settle();
+    page.release();
+    await settle();
+    await settle();
+
+    expect(page.reload).not.toHaveBeenCalled();
+    close(page);
+  });
+
+  it("does not reload while a choice made during the start's restore is stored", async () => {
+    const page = await loadPage({
+      holdBroadcast: true,
+      initial: ["analytics"],
+      stored: "advertising",
+    });
+    await page.begin();
+    await settle();
+    page.document
+      .querySelector<HTMLElement>('[data-oc-action="accept-all"]')
+      ?.click();
+    await settle();
+    page.release();
+    await page.mounted.ready;
+    await settle();
+    await settle();
+
     expect(page.reload).not.toHaveBeenCalled();
     close(page);
   });
