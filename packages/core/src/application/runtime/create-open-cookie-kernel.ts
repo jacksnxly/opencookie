@@ -2732,6 +2732,9 @@ export function createOpenCookieKernel(
           }
           snapshot = makeSnapshot("ready", runtime);
           publish();
+          if (runtime.policyReconciliation?.status === "expired") {
+            clearExpired(result.state);
+          }
         } else {
           const defaults = result.status === "first-visit" ? optOut : undefined;
           const runtime = runtimeFor(undefined, 0, defaults);
@@ -2789,6 +2792,23 @@ export function createOpenCookieKernel(
     });
     return active;
   }
+
+  // A decision read as expired leaves the store, so a server that reads the
+  // same cookie stops permitting too. A listed opt-out region keeps it, a
+  // pending choice is newer, and only the exact state last read is cleared.
+  const clearExpired = (state: PersistedConsentState | null) => {
+    if (!state?.record || state.pendingGrant || context.optOut) return;
+    void queue(0, async () => {
+      if (currentState !== state) return;
+      try {
+        if ((await options.store.clearIfCurrent(state)) === "cleared") {
+          if (currentState === state) currentState = null;
+        }
+      } catch {
+        // Left stored; the next load tries again.
+      }
+    }).catch(() => undefined);
+  };
 
   const unchanged = (record: ConsentRecord, at: number) =>
     Object.freeze({
@@ -3502,6 +3522,7 @@ export function createOpenCookieKernel(
     // the store holds now; one whose steps are running is left alone.
     await settleStuck("S");
     await retrySignalFailures();
+    let expiredState: PersistedConsentState | null = null;
     const prepared = await queue(0, () => {
       if (terminalPending) return "terminal" as const;
       const activeRecord = pending?.z ? pending.b.record : currentRecord;
@@ -3544,36 +3565,42 @@ export function createOpenCookieKernel(
         q: undefined,
       };
       expiryPreparing = false;
+      expiredState = currentState;
       return expiry;
     });
     if (!prepared || prepared === "terminal") return snapshot;
     prepared.q ??= queue(1, async () => {
       // A failed cleanup still lets the host hear the expiry, then throws.
       let cleanup: { readonly e: unknown } | undefined;
-      for (const port of STEPS.expiry) {
-        if (prepared.c[port]) continue;
-        const active = { a: prepared, p: port } as const;
-        activeExpiry = active;
-        try {
-          let completion: Promise<void>;
-          invokingExpiry = true;
+      try {
+        for (const port of STEPS.expiry) {
+          if (prepared.c[port]) continue;
+          const active = { a: prepared, p: port } as const;
+          activeExpiry = active;
           try {
-            completion = ownedPort(prepared.o, prepared.p, port, prepared.e);
+            let completion: Promise<void>;
+            invokingExpiry = true;
+            try {
+              completion = ownedPort(prepared.o, prepared.p, port, prepared.e);
+            } finally {
+              invokingExpiry = false;
+            }
+            await completion;
+            prepared.c[port] = true;
+          } catch (error) {
+            if (port !== "reconcile") throw cleanup ? cleanup.e : error;
+            cleanup = { e: error };
           } finally {
-            invokingExpiry = false;
+            if (activeExpiry === active) activeExpiry = undefined;
           }
-          await completion;
-          prepared.c[port] = true;
-        } catch (error) {
-          if (port !== "reconcile") throw cleanup ? cleanup.e : error;
-          cleanup = { e: error };
-        } finally {
-          if (activeExpiry === active) activeExpiry = undefined;
         }
-      }
-      if (cleanup) throw cleanup.e;
-      if (expiry === prepared) {
-        expiry = undefined;
+        if (cleanup) throw cleanup.e;
+        if (expiry === prepared) {
+          expiry = undefined;
+        }
+      } finally {
+        // A choice made while the ports ran is stored first.
+        clearExpired(expiredState);
       }
     });
     if (reentrantExpiry || running) return snapshot;
