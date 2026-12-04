@@ -606,8 +606,8 @@ export function mountOpenCookieHost(
     options.onError?.(error);
   };
 
-  // True once a choice made through this mount began before the narrowed
-  // start was judged: that choice is a stored decision, not a start.
+  // True once a choice made through this mount stored a decision before the
+  // narrowed start was judged: that decision is the visitor's own, not a start.
   let choiceMade = false;
   let narrowedStartJudged = false;
   // Choices made through this mount that have not settled; the judgment waits
