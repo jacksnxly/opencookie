@@ -228,6 +228,8 @@ interface TerminalReservationSignals {
 
 interface PersistedBase {
   readonly adopted: boolean;
+  // The read succeeded and found nothing.
+  readonly missing?: true;
   readonly record: ConsentRecord | undefined;
   readonly state: PersistedConsentState | null;
 }
@@ -2290,7 +2292,12 @@ export function createOpenCookieKernel(
       }
       const result = await initializeConsent({ read: () => read });
       if (result.status !== "restored" && result.status !== "pending") {
-        return { adopted: true, record: fallbackRecord, state: null };
+        return {
+          adopted: true,
+          ...(result.status === "first-visit" ? { missing: true as const } : {}),
+          record: fallbackRecord,
+          state: null,
+        };
       }
       if (
         intent.d === true &&
@@ -3729,6 +3736,18 @@ export function createOpenCookieKernel(
       const base = await persistedBase(true, intent);
       const record = base.record;
       const state = base.state;
+      // An empty store that this tab also holds nothing of is unchanged,
+      // as it is after an expired decision left the store.
+      if (
+        base.missing &&
+        currentState === null &&
+        seenState === null &&
+        !adoptionBusy() &&
+        commandGeneration === seenCommand &&
+        highWater === seenWater
+      ) {
+        return "unchanged" as const;
+      }
       if (
         adoptionBusy() ||
         commandGeneration !== seenCommand ||
