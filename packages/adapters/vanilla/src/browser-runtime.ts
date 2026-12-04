@@ -997,8 +997,8 @@ export function createVanillaBrowserRuntime(
       // The reconciler runs one pass at a time and repeats a pass safely.
       // When that fails too, the tab ends as a rejected adoption did.
       if (result === "adopted") {
-        void reconcileWhenSettled().catch((error: unknown) => {
-          reportError(error);
+        void reconcileWhenSettled(true).catch((error: unknown) => {
+          if (sharedFailure?.error !== error) reportError(error);
           requestReload(stored);
         });
       }
@@ -1118,26 +1118,39 @@ export function createVanillaBrowserRuntime(
       return false;
     }
   };
-  const reconcileWhenSettled = (): Promise<void> => {
+  // The page start and the scheduled pass do not wait for the deferred pass.
+  // An adoption does (`wait`), so a failure there reloads the tab as a failed
+  // adoption did. The deferred pass is shared and reports its failure once.
+  let deferred: Promise<void> | undefined;
+  let sharedFailure: { readonly error: unknown } | undefined;
+  const reconcileWhenSettled = (wait = false): Promise<void> => {
     if (!awaitingBroadcast()) return reconcileCurrent();
     if (unsubscribeDeferred === undefined) {
-      const cancel = (): void => {
-        unsubscribeDeferred?.();
-        unsubscribeDeferred = undefined;
-      };
+      let finish: (pass?: Promise<void>) => void = () => undefined;
+      deferred = new Promise<void>((resolve) => {
+        finish = (pass) => {
+          unsubscribeDeferred?.();
+          unsubscribeDeferred = undefined;
+          resolve(pass);
+        };
+      });
+      deferred.catch((error: unknown) => {
+        sharedFailure = { error };
+        reportError(error);
+      });
       unsubscribeDeferred = client.subscribe(() => {
-        if (destroyed) {
-          cancel();
-        } else if (!awaitingBroadcast()) {
-          cancel();
-          void reconcileCurrent().catch(reportError);
-        }
+        if (destroyed) finish();
+        else if (!awaitingBroadcast()) finish(reconcileCurrent());
       });
-      resourceLifecycle.signal.addEventListener("abort", cancel, {
-        once: true,
-      });
+      resourceLifecycle.signal.addEventListener(
+        "abort",
+        () => {
+          finish();
+        },
+        { once: true },
+      );
     }
-    return Promise.resolve();
+    return wait && deferred ? deferred : Promise.resolve();
   };
   const scheduleReconciliation = (): void => {
     if (destroyed || reconciliationQueued) return;
