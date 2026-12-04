@@ -708,6 +708,65 @@ describe("adopting a decision another tab stored", () => {
     });
   });
 
+  describe("a refusal made while an adopted grant's narrowing waits", () => {
+    const three = { purposeIds: ["analytics", "ads", "marketing"] };
+    // The narrowing waits on lane 1 behind a held port; the visitor then
+    // decides in this tab, and the narrowing's ports must not follow.
+    async function waiting(hold: "broadcast" | "reconcile") {
+      const storage = new Map<string, string>();
+      const deciding = tab("deciding", storage, "policy-1", three);
+      const other = tab("other", storage, "policy-1", three);
+      await deciding.client.initialize();
+      await other.client.initialize();
+      await deciding.client.savePreferences(["analytics", "ads"]);
+      expect(await other.client.adoptStoredDecision()).toBe("adopted");
+      await flush();
+      await deciding.client.savePreferences(["analytics", "marketing"]);
+      const held = gate();
+      if (hold === "broadcast") {
+        // An earlier adoption's slow broadcast keeps lane 1 busy.
+        await deciding.client.savePreferences(["analytics", "ads"]);
+        other.holds.broadcast = held.held;
+        expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+          "adopted",
+        );
+        await flush();
+        await deciding.client.savePreferences(["analytics", "marketing"]);
+      } else {
+        other.holds.reconcile = held.held;
+      }
+      expect(await withinTurns(other.client.adoptStoredDecision())).toBe(
+        "adopted",
+      );
+      await flush();
+      return { held, other };
+    }
+
+    it.each([
+      ["rejecting", "broadcast", "rejectAll"],
+      ["withdrawing", "broadcast", "withdrawConsent"],
+      ["rejecting", "reconcile", "rejectAll"],
+    ] as const)(
+      "stops the narrowing's ports after %s, held on its %s",
+      async (_name, hold, decide) => {
+        const { held, other } = await waiting(hold);
+        const mark = other.effects.length;
+
+        void other.client[decide]().catch(() => undefined);
+        await flush();
+        held.release();
+        await flush();
+        await flush();
+
+        const heard = other.effects.slice(mark);
+        for (const entry of heard) expect(entry.permitted).toEqual([]);
+        expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+          [],
+        );
+      },
+    );
+  });
+
   describe("another tab's commit in progress", () => {
     const two = { purposeIds: ["analytics", "ads"] };
     const key = "opencookie.consent";
