@@ -229,7 +229,7 @@ interface TerminalReservationSignals {
 interface PersistedBase {
   readonly adopted: boolean;
   // The read succeeded and found nothing.
-  readonly missing?: true;
+  readonly missing?: boolean;
   readonly record: ConsentRecord | undefined;
   readonly state: PersistedConsentState | null;
 }
@@ -2107,9 +2107,9 @@ export function createOpenCookieKernel(
               ? [attempt.s, attempt.a, ...attempt.l]
               : attempt.l),
           ])
-      : lastExpired === currentState
-        ? Object.freeze([null, currentState])
-        : Object.freeze([currentState]);
+      : Object.freeze(
+          lastExpired === currentState ? [null, currentState] : [currentState],
+        );
   const command = (): CommandIntent => ({ n: (commandGeneration += 1) });
   const ownsCommand = (intent: CommandIntent) =>
     intent.a === true && authorityOrder === intent.n;
@@ -2331,9 +2331,7 @@ export function createOpenCookieKernel(
       if (result.status !== "restored" && result.status !== "pending") {
         return {
           adopted: true,
-          ...(result.status === "first-visit"
-            ? { missing: true as const }
-            : {}),
+          missing: result.status === "first-visit",
           record: fallbackRecord,
           state: null,
         };
@@ -2831,7 +2829,7 @@ export function createOpenCookieKernel(
       } catch {
         // Left stored; the next load tries again.
       }
-    }).catch(() => undefined);
+    });
   };
 
   const unchanged = (record: ConsentRecord, at: number) =>
