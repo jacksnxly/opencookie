@@ -192,9 +192,9 @@ function declarationCount(sourceFile: ts.SourceFile, name: string): number {
   return count;
 }
 
-function propertyCallCount(sourceFile: ts.SourceFile, name: string): number {
+function propertyCallCount(node: ts.Node, name: string): number {
   let count = 0;
-  walk(sourceFile, (candidate) => {
+  walk(node, (candidate) => {
     if (
       ts.isCallExpression(candidate) &&
       ts.isPropertyAccessExpression(candidate.expression) &&
@@ -752,7 +752,13 @@ describe("generated terminal transition ownership", () => {
     ];
     for (const module of modules) {
       expect.soft(propertyCallCount(module, "compareAndSet")).toBe(2);
-      expect.soft(propertyCallCount(module, "clearIfCurrent")).toBe(1);
+      // Two sinks clear the store: a failed grant stage, and a decision the
+      // client reads as expired. Neither is a denial.
+      expect.soft(propertyCallCount(module, "clearIfCurrent")).toBe(2);
+      for (const owner of ["clearFailedStage", "clearExpired"]) {
+        const sink = namedFunctions(module).get(owner);
+        expect.soft(sink && propertyCallCount(sink, "clearIfCurrent")).toBe(1);
+      }
       expect.soft(namedFunctions(module).has("clearFailedStage")).toBe(true);
       expect
         .soft(
