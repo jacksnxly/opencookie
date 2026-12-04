@@ -2773,10 +2773,18 @@ export function createOpenCookieKernel(
   }
 
   // A decision read as expired leaves the store, so a server that reads the
-  // same cookie stops permitting too. A listed opt-out region keeps it, a
+  // same cookie stops permitting too. A refusal stays on every page, since a
+  // later page may be in a listed opt-out region, which keeps any decision. A
   // pending choice is newer, and only the exact state last read is cleared.
   const clearExpired = (state: PersistedConsentState | null) => {
-    if (!state?.record || state.pendingGrant || context.optOut) return;
+    if (
+      !state?.record ||
+      state.pendingGrant ||
+      context.optOut ||
+      Object.values(state.record.decisions).includes("denied")
+    ) {
+      return;
+    }
     void queue(0, async () => {
       if (currentState !== state) return;
       removing = state;
