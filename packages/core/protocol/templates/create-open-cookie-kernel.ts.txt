@@ -3726,7 +3726,8 @@ export function createOpenCookieKernel(
     // settles to what the store holds now, before a new adoption.
     await settleStuck("I");
     const ready = await queue(0, async () => {
-      if (adoptionBusy()) return;
+      // A tab that holds nothing can read the store whatever it is busy with.
+      if (adoptionBusy() && currentState !== null) return;
       // A withdrawal or rejection skips this queue. Remember the decision
       // before the read, and keep the old read if this tab decides meanwhile.
       const seenState = currentState;
@@ -3742,7 +3743,6 @@ export function createOpenCookieKernel(
         base.missing &&
         currentState === null &&
         seenState === null &&
-        !adoptionBusy() &&
         commandGeneration === seenCommand &&
         highWater === seenWater
       ) {
