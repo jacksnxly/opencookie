@@ -1666,10 +1666,14 @@ export function mountOpenCookieHost(
     try {
       const session = resolvedDocument.defaultView?.sessionStorage;
       if (session === undefined) return false;
-      if (session.getItem("opencookie.narrowed-start") === narrowing) {
-        return false;
-      }
-      session.setItem("opencookie.narrowed-start", narrowing);
+      // Every pair this session reloaded for, one per line.
+      const seen = session.getItem("opencookie.narrowed-start");
+      const pairs = seen === null || seen === "" ? [] : seen.split("\n");
+      if (pairs.includes(narrowing)) return false;
+      session.setItem(
+        "opencookie.narrowed-start",
+        [...pairs, narrowing].join("\n"),
+      );
       return true;
     } catch {
       return false;
