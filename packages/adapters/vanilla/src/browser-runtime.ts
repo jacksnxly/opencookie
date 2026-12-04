@@ -518,10 +518,10 @@ export function createVanillaBrowserRuntime(
       .catch(() => undefined);
     return activeOperation;
   };
-  // The mounted host hears the client's reconcile effects. A failure there is
-  // reported and never stops the enforcement that follows.
   // Asked right before a reload for a decision; the mount answers it.
   let reloadAllowed = (): boolean => true;
+  // The mounted host hears the client's reconcile effects. A failure there is
+  // reported and never stops the enforcement that follows.
   let hearReconcile:
     ((effect: { readonly transitionId: string }) => void) | undefined;
   const [client, reconcileCurrent, refreshLifecycle] = finishProduct({
