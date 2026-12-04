@@ -520,6 +520,8 @@ export function createVanillaBrowserRuntime(
   };
   // The mounted host hears the client's reconcile effects. A failure there is
   // reported and never stops the enforcement that follows.
+  // Asked right before a reload for a decision; the mount answers it.
+  let reloadAllowed = (): boolean => true;
   let hearReconcile:
     ((effect: { readonly transitionId: string }) => void) | undefined;
   const [client, reconcileCurrent, refreshLifecycle] = finishProduct({
@@ -607,13 +609,17 @@ export function createVanillaBrowserRuntime(
                   )),
             )
         ) {
-          reload();
+          if (reloadAllowed()) reload();
         }
       },
       options.textResolver,
       options.ownEntryPoint,
       (listener) => {
         hearReconcile = listener;
+      },
+      undefined,
+      (gate) => {
+        reloadAllowed = gate;
       },
     );
     return mounted;

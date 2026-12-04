@@ -460,6 +460,9 @@ export function mountOpenCookieHost(
     readonly copy: Partial<VanillaOpenCookieCopy> | undefined;
     readonly document: Document;
   },
+  // Hands the entry point the gate to ask right before it reloads the page
+  // for a decision, so a reload during a narrowed start cannot loop.
+  registerReloadGate?: (gate: () => boolean) => void,
 ): MountedOpenCookie {
   // Read once: the bar shows these links, as they were checked here.
   const bannerLinks = assertBannerLinks(options.links);
@@ -1611,35 +1614,47 @@ export function mountOpenCookieHost(
           ),
       )
     ) {
-      resolvedDocument.defaultView?.location.reload();
+      if (reloadAllowed()) resolvedDocument.defaultView?.location.reload();
     }
     allowedWhenStored = allowed;
   };
   // The first successful read, at the start or late after a failed start, can
   // leave out purposes the starting record permitted, which the page may have
   // started resources for. Those purposes are handed on as a stored decision's
-  // are, at most once per browser session for the same pair of records, so a
-  // reload cannot loop. Without a readable and writable sessionStorage, never.
+  // are, on every such load. Only a reload can loop, so it is gated: once per
+  // browser session for the same stored choice and the same purposes left
+  // out. The starting record's identity is no part of it, as a server may make
+  // one up on every load.
+  let narrowing: string | undefined;
+  const reloadAllowed = (): boolean => {
+    if (narrowing === undefined) return true;
+    try {
+      const session = resolvedDocument.defaultView?.sessionStorage;
+      if (session === undefined) return false;
+      if (session.getItem("opencookie.narrowed-start") === narrowing) {
+        return false;
+      }
+      session.setItem("opencookie.narrowed-start", narrowing);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  registerReloadGate?.(reloadAllowed);
   const noticeNarrowedStart = (): void => {
     const { permittedPurposeIds } = client.getSnapshot().runtime;
     const revoked = startPermitted.filter(
       (purposeId) => !permittedPurposeIds.includes(purposeId),
     );
     if (revoked.length === 0) return;
-    // The identity of a record is its id and revision; what it permits
-    // tells apart two records stored under the same identity.
-    const pair = `${startIdentity}|${decisionIdentity()}|${permittedPurposeIds.join(",")}`;
-    try {
-      const session = resolvedDocument.defaultView?.sessionStorage;
-      if (session === undefined) return;
-      if (session.getItem("opencookie.narrowed-start") === pair) return;
-      session.setItem("opencookie.narrowed-start", pair);
-    } catch {
-      return;
-    }
     allowedWhenStored = startAllowed;
     permittedWhenStored = startPermitted;
-    (onDecisionStored ?? reloadIfRevoked)(revoked);
+    narrowing = `${decisionIdentity()}|${[...revoked].sort().join(",")}`;
+    try {
+      (onDecisionStored ?? reloadIfRevoked)(revoked);
+    } finally {
+      narrowing = undefined;
+    }
   };
   // A grant that is stored is reconciled once it is no longer pending, so an
   // effect for the pending grant's own transition is the client's correction.
