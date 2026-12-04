@@ -1061,7 +1061,7 @@ describe("what cancels or waits for a narrowed start's judgment", () => {
     expect(page.reload).not.toHaveBeenCalled();
 
     page.document
-      .querySelector<HTMLElement>('[data-oc-action="retry-save"]')
+      .querySelector<HTMLElement>('[data-oc-action="retry-pending-grant"]')
       ?.click();
     await settle();
     await settle();
@@ -1086,7 +1086,7 @@ describe("what cancels or waits for a narrowed start's judgment", () => {
     expect(page.reload).not.toHaveBeenCalled();
 
     page.document
-      .querySelector<HTMLElement>('[data-oc-action="retry-save"]')
+      .querySelector<HTMLElement>('[data-oc-action="retry-pending-grant"]')
       ?.click();
     await settle();
     await settle();
