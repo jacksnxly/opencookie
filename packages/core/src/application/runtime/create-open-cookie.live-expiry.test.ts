@@ -316,7 +316,6 @@ describe("createOpenCookie live expiry", () => {
   it("expires a requires-reconsent record even while legacy evaluation is already invalid", async () => {
     const fixture = await selectiveReconsentClient();
     const before = fixture.client.getSnapshot();
-    const storedBefore = fixture.memory.stored();
     expect(before).toMatchObject({
       grantActivation: "not-applicable",
       runtime: {
@@ -341,13 +340,14 @@ describe("createOpenCookie live expiry", () => {
     expect(fixture.broadcast).toHaveBeenCalledTimes(1);
     expect(fixture.reconcile).toHaveBeenCalledTimes(1);
     expect(fixture.broadcast.mock.calls[0]?.[0].record).toEqual(before.record);
-    expect(fixture.memory.stored()).toEqual(storedBefore);
+    await vi.waitFor(() => {
+      expect(fixture.memory.stored()).toBeNull();
+    });
   });
 
   it("publishes blocked access and reblocks resources before signals without rewriting the decision", async () => {
     const fixture = await activeClient();
     const before = fixture.client.getSnapshot();
-    const storedBefore = fixture.memory.stored();
     const compareCount = fixture.memory.compareCount();
     const readCount = fixture.memory.readCount();
     const order: string[] = [];
@@ -376,7 +376,9 @@ describe("createOpenCookie live expiry", () => {
     expect(refreshed).toBe(fixture.client.getSnapshot());
     expect(order).toEqual(["notify", "reconcile", "broadcast"]);
     expect(fixture.client.getSnapshot().record).toBe(before.record);
-    expect(fixture.memory.stored()).toEqual(storedBefore);
+    await vi.waitFor(() => {
+      expect(fixture.memory.stored()).toBeNull();
+    });
     expect(fixture.memory.compareCount()).toBe(compareCount);
     expect(fixture.memory.readCount()).toBe(readCount);
   });
@@ -449,7 +451,9 @@ describe("createOpenCookie live expiry", () => {
       expect(broadcast).toHaveBeenCalledTimes(1);
       expect(reconcile).toHaveBeenCalledTimes(1);
       expect(broadcast.mock.calls[0]?.[0]).toBe(reconcile.mock.calls[0]?.[0]);
-      expect(memory.stored()).toEqual(durableBefore);
+      await vi.waitFor(() => {
+        expect(memory.stored()).toBeNull();
+      });
       expect(memory.compareCount()).toBe(compareCount);
       expect(memory.readCount()).toBe(readCount);
     },
