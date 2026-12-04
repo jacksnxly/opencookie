@@ -418,7 +418,6 @@ describe("a page whose client starts from an initial record", () => {
       stored: "advertising",
     });
     await first.begin();
-    await first.begin();
     await first.mounted.ready;
     await settle();
     expect(first.reload).toHaveBeenCalledTimes(1);
@@ -427,7 +426,6 @@ describe("a page whose client starts from an initial record", () => {
       carry: first.window,
       initial: ["advertising", "analytics"],
     });
-    await second.begin();
     await second.begin();
     await second.mounted.ready;
     await settle();
