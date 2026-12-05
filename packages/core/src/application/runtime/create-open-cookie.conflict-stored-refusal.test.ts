@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  type ConsentRuntimeDecisionResult,
+  createOpenCookie,
+  type DecisionStore,
+  type DecisionStoreReadResult,
+  type OpenCookieOptions,
+  type PersistedConsentState,
+} from "../../index.js";
+import {
+  createPolicySnapshot,
+  definePolicy,
+  defineResourcePolicy,
+} from "../../domain/policy-catalogue/index.js";
+import { completeTestPolicyDefinition } from "../../testing/policy-test-fixtures.test-helper.js";
+import {
+  decisionStoreClearPrecondition,
+  decisionStorePreconditionFailure,
+} from "../persistence/persist-grant.js";
+
+// When another tab's write changes the store first, this tab's choice is not
+// written, and the tab keeps only what the stored decision still grants. Only
+// the committed decision counts: another tab's pending grant grants nothing
+// until it is confirmed, and an expired decision grants nothing at all.
+
+const DAY_MS = 86_400_000;
+const clock = { now: 1_700_000_000_000 };
+
+function runtimePolicy() {
+  const catalogue = definePolicy(
+    completeTestPolicyDefinition({
+      purposes: [{ id: "advertising" }, { id: "analytics" }],
+    }),
+  );
+  if (!catalogue.ok) throw new Error("Policy must be valid.");
+  const resources = defineResourcePolicy({
+    policy: catalogue.policy,
+    resources: [
+      {
+        access: "optional",
+        id: "advertising-script",
+        purposeIds: ["advertising"],
+        serviceId: "ads",
+      },
+      {
+        access: "optional",
+        id: "analytics-script",
+        purposeIds: ["analytics"],
+        serviceId: "metrics",
+      },
+    ],
+    services: [{ id: "ads" }, { id: "metrics" }],
+  });
+  if (!resources.ok) throw new Error("Resource policy must be valid.");
+  return {
+    policySnapshot: createPolicySnapshot({
+      catalogueRevision: "catalogue-1",
+      policy: catalogue.policy,
+      policyVersion: "policy-1",
+    }),
+    resourcePolicy: resources.resourcePolicy,
+  };
+}
+
+/** One decision store that every tab shares, with the built-in stores' preconditions. */
+function sharedStore() {
+  let durable: PersistedConsentState | null = null;
+  const current = (): DecisionStoreReadResult =>
+    durable === null
+      ? { status: "missing" }
+      : { state: durable, status: "stored" };
+  const store: DecisionStore = {
+    clear: () => {
+      durable = null;
+      return Promise.resolve();
+    },
+    clearIfCurrent: (expected) => {
+      const failure = decisionStoreClearPrecondition(current(), expected);
+      if (failure !== undefined) return Promise.resolve(failure);
+      durable = null;
+      return Promise.resolve("cleared" as const);
+    },
+    compareAndSet: (expected, candidate) => {
+      const failure = decisionStorePreconditionFailure(current(), expected);
+      if (failure !== undefined) return Promise.resolve({ status: failure });
+      durable = candidate;
+      return Promise.resolve({ status: "written" as const });
+    },
+    read: () => Promise.resolve(current()),
+  };
+  return { store, stored: () => durable };
+}
+
+function tab(
+  name: string,
+  store: DecisionStore,
+  ports: Pick<OpenCookieOptions, "broadcast"> = {},
+  consentDurationMs = DAY_MS,
+) {
+  let sequence = 0;
+  return createOpenCookie({
+    ...runtimePolicy(),
+    ...ports,
+    consentDurationMs,
+    idGenerator: (kind) => `${name}-${kind}-${String((sequence += 1))}`,
+    now: () => (clock.now += 1),
+    store,
+  });
+}
+
+type Tab = ReturnType<typeof tab>;
+
+const permitted = (client: Tab) =>
+  client.getSnapshot().runtime.permittedPurposeIds;
+
+const outcomeOf = (result: ConsentRuntimeDecisionResult) => ({
+  codes:
+    "diagnostics" in result
+      ? (result.diagnostics ?? []).map(({ code }) => code)
+      : [],
+  outcome: result.outcome,
+});
+
+const COMMITTED = { codes: [], outcome: "committed" };
+const NOT_WRITTEN = { codes: ["grant-write-conflict"], outcome: "pending" };
+
+/** Lets every store call and port the tabs started settle. */
+const settle = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 20);
+  });
+
+/** Every list of purposes the tab permits from now on, as it publishes it. */
+function watch(client: Tab) {
+  const seen: (readonly string[])[] = [];
+  client.subscribe(() => {
+    seen.push(permitted(client));
+  });
+  return seen;
+}
+
+/** Tab A permits analytics from its own stored choice. */
+async function tabPermittingAnalytics(memory: ReturnType<typeof sharedStore>) {
+  const a = tab("a", memory.store);
+  await a.initialize();
+  expect(outcomeOf(await a.savePreferences(["analytics"]))).toEqual(COMMITTED);
+  await settle();
+  expect(permitted(a)).toEqual(["analytics"]);
+  return a;
+}
+
+describe("a choice whose write another tab's write beat", () => {
+  it("keeps nothing when the stored decision refuses, though another tab's Accept all waits in the store", async () => {
+    const memory = sharedStore();
+    const a = await tabPermittingAnalytics(memory);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding = false;
+    const b = tab("b", memory.store, {
+      broadcast: () => (holding ? held : Promise.resolve()),
+    });
+    await b.initialize();
+    await settle();
+    expect(outcomeOf(await b.rejectAll())).toEqual(COMMITTED);
+    await settle();
+    holding = true;
+    const other = b.acceptAll();
+    await settle();
+    // The premise: the store's decision refuses, and tab B's Accept all waits
+    // in it as a pending grant, held in its broadcast.
+    const inFlight = memory.stored();
+    expect(inFlight?.record?.method).toBe("reject-all");
+    expect(inFlight?.pendingGrant).toBeDefined();
+    expect(permitted(a)).toEqual(["analytics"]);
+    const published = watch(a);
+
+    const result = await a.acceptAll();
+    await settle();
+
+    expect(outcomeOf(result)).toEqual(NOT_WRITTEN);
+    expect(permitted(a)).toEqual([]);
+    expect(published.some((purposes) => purposes.includes("analytics"))).toBe(
+      false,
+    );
+    expect(memory.stored()).toEqual(inFlight);
+
+    release();
+    expect(outcomeOf(await other)).toEqual(COMMITTED);
+  });
+
+  it("keeps nothing when the stored decision has expired", async () => {
+    const memory = sharedStore();
+    const a = await tabPermittingAnalytics(memory);
+    // Tab B's page asks again after 10 ms, so its decision expires first.
+    const b = tab("b", memory.store, {}, 10);
+    await b.initialize();
+    await settle();
+    expect(outcomeOf(await b.acceptAll())).toEqual(COMMITTED);
+    await settle();
+    const stored = memory.stored();
+    clock.now += 60_000;
+    expect(stored?.record?.expiresAt).toBeLessThan(clock.now);
+    const published = watch(a);
+
+    const result = await a.acceptAll();
+    await settle();
+
+    expect(outcomeOf(result)).toEqual(NOT_WRITTEN);
+    expect(permitted(a)).toEqual([]);
+    expect(published.some((purposes) => purposes.includes("analytics"))).toBe(
+      false,
+    );
+    expect(memory.stored()).toEqual(stored);
+  });
+});
