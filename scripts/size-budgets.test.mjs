@@ -101,14 +101,14 @@ test("each budget axis reports its size against the budget and the last release"
     Object.keys(RELEASED_SIZES).sort(),
     [...SIZE_BUDGET_AXES].sort(),
   );
-  assert.equal(RELEASED_SIZES["vanilla auto IIFE"], 41_562);
+  assert.equal(RELEASED_SIZES["vanilla auto IIFE"], 43_162);
   assert.equal(
     describeBudgetGrowth({
       limitBytes: 45_000,
       measuredBytes: 39_700,
       name: "vanilla auto IIFE",
     }),
-    "vanilla auto IIFE: 39,700 of 45,000 bytes (5,300 left), -1,862 since the last release",
+    "vanilla auto IIFE: 39,700 of 45,000 bytes (5,300 left), -3,462 since the last release",
   );
   assert.equal(
     describeBudgetGrowth({
@@ -116,6 +116,6 @@ test("each budget axis reports its size against the budget and the last release"
       measuredBytes: 39_465,
       name: "vanilla auto IIFE",
     }),
-    "vanilla auto IIFE: 39,465 of 45,000 bytes (5,535 left), -2,097 since the last release",
+    "vanilla auto IIFE: 39,465 of 45,000 bytes (5,535 left), -3,697 since the last release",
   );
 });
