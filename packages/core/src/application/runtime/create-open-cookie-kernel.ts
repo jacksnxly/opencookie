@@ -817,14 +817,6 @@ export function createOpenCookieKernel(
   const listeners = new Set<() => void>();
   const attempts = new Set<Attempt>();
   let currentRecord = options.initialRecord;
-  // Set only when this page applies a record it confirmed (a read back, or a
-  // stored decision it showed as its own). A same choice against any other
-  // record is a grant, counted only after its own read back.
-  let confirmedRecord: ConsentRecord | undefined;
-  const baseConfirmed = (record: ConsentRecord) =>
-    confirmedRecord !== undefined &&
-    confirmedRecord.recordId === record.recordId &&
-    confirmedRecord.revision === record.revision;
   let currentState: PersistedConsentState | null = null;
   // The state this tab last read as expired. This tab's removal or another
   // page's may take it out of the store, so while the tab still holds it, a
@@ -1968,7 +1960,6 @@ export function createOpenCookieKernel(
               attempt.y = 1;
               currentState = activated.state;
               currentRecord = activated.effect.record;
-              confirmedRecord = currentRecord;
               if (pending === attempt) pending = undefined;
               expiry = undefined;
               expiryPreparing = false;
@@ -2475,7 +2466,6 @@ export function createOpenCookieKernel(
           prompt(runtime),
         );
         publish();
-        if (currentRecord) confirmedRecord = currentRecord;
       }),
     );
   };
@@ -2574,7 +2564,6 @@ export function createOpenCookieKernel(
           if (status === "confirmed") intent.k = retiredStates;
           currentState = status === "confirmed" ? candidate : null;
           currentRecord = prepared.e.record;
-          if (status === "confirmed") confirmedRecord = currentRecord;
           finalSnapshot = makeSnapshot(
             "ready",
             prepared.e.runtime,
@@ -2779,7 +2768,6 @@ export function createOpenCookieKernel(
               if (signalOwner === attempt.A) signalOwner = undefined;
               snapshot = makeSnapshot("ready", runtime);
               publish();
-              if (currentRecord) confirmedRecord = currentRecord;
               return Object.freeze({});
             }
             if (written.f !== undefined) {
@@ -2799,7 +2787,6 @@ export function createOpenCookieKernel(
           }
           snapshot = makeSnapshot("ready", runtime);
           publish();
-          if (currentRecord) confirmedRecord = currentRecord;
           if (runtime.policyReconciliation?.status === "expired") {
             lastExpired = result.state;
             clearExpired(lastExpired);
@@ -3251,21 +3238,38 @@ export function createOpenCookieKernel(
           }
           if (reserved === active && reentrant === undefined)
             reserved = undefined;
+          // A non-terminal same choice is a grant when its record would
+          // permit a purpose the page does not permit and the record just
+          // read back does not already grant that purpose. It is staged
+          // below and counted only after its read back. A failed write stays
+          // pending with grant-write-failed and keeps what the page permitted.
+          const pagePermits = snapshot.runtime.permittedPurposeIds;
+          const storedPermits =
+            persisted.adopted && persisted.state?.record
+              ? runtimeFor(toConsentRecord(persisted.state.record), at)
+                  .permittedPurposeIds
+              : EMPTY;
+          const widens = (record: ConsentRecord) =>
+            runtimeFor(record, at).permittedPurposeIds.some(
+              (purposeId) => !pagePermits.includes(purposeId),
+            );
+          const unstored = (record: ConsentRecord) =>
+            runtimeFor(record, at).permittedPurposeIds.some(
+              (purposeId) =>
+                !pagePermits.includes(purposeId) &&
+                !storedPermits.includes(purposeId),
+            );
           if (prepared.k === "same" && active && base) {
             if (
               !terminal &&
               active.k === "restore" &&
-              (baseConfirmed(base) ||
-                active.B === undefined ||
-                ownsCommand(active.B))
+              (active.B === undefined || ownsCommand(active.B) || !widens(base))
             ) {
               return {
                 completion: publicGrantCompletion(active, retry(active)),
               };
             }
-            // A record this page has not confirmed is not this page's
-            // decision. The same choice is staged below as its grant.
-            if (terminal || baseConfirmed(base)) {
+            if (terminal || !unstored(base)) {
               const plan = await terminalProgram(
                 active,
                 preparedTerminal(base, at, transitionId),
@@ -3287,7 +3291,7 @@ export function createOpenCookieKernel(
             !terminal &&
             prepared.k === "same" &&
             base &&
-            (failed || (active !== undefined && !baseConfirmed(base)))
+            (failed || unstored(base))
           ) {
             const captured = ports();
             const staged = frozenState({
@@ -3355,7 +3359,6 @@ export function createOpenCookieKernel(
               );
             }
             currentRecord = base;
-            confirmedRecord = currentRecord;
             const result = unchanged(base, at);
             snapshot = makeSnapshot(
               "ready",
@@ -3759,9 +3762,6 @@ export function createOpenCookieKernel(
     persistence?: "confirmed",
     direct?: Attempt,
   ) => {
-    if (persistence === "confirmed" && currentRecord) {
-      confirmedRecord = currentRecord;
-    }
     snapshot = makeSnapshot("ready", runtime, persistence);
     publish();
     const transition = Object.freeze({
