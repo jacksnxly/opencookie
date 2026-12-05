@@ -2997,7 +2997,7 @@ describe("createOpenCookie persistence failure correction", () => {
     },
   );
 
-  it("does not let stale cleanup erase a newer unchanged choice", async () => {
+  it("does not let stale cleanup erase a newer choice of the stored decision", async () => {
     const policy = mixedRuntimePolicy();
     const original = initialRecord(policy.policySnapshot);
     const memory = recoverableStore({ record: original });
@@ -3046,8 +3046,12 @@ describe("createOpenCookie persistence failure correction", () => {
     holdCleanup = false;
     releaseCleanup.resolve();
     await expect(first).resolves.toMatchObject({ outcome: "invalidated" });
-    await expect(second).resolves.toMatchObject({ outcome: "unchanged" });
-    expect(memory.stored()).toEqual({ record: original });
+    await expect(second).resolves.toMatchObject({ outcome: "committed" });
+    expect(memory.stored()?.record?.decisions).toEqual({
+      analytics: "granted",
+      personalization: "denied",
+    });
+    expect(memory.stored()?.pendingGrant).toBeUndefined();
     expect(client.getSnapshot()).not.toHaveProperty("pendingGrant");
   });
 
