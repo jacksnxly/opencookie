@@ -3216,13 +3216,8 @@ export function createOpenCookieKernel(
                 !snapshot.runtime.permittedPurposeIds.includes(purposeId),
             );
           if (prepared.k === "same" && active && base) {
-            if (
-              !terminal &&
-              active.k === "restore" &&
-              (active.B === undefined ||
-                ownsCommand(active.B) ||
-                !widens(base))
-            ) {
+            // Only a load restore, which has no command yet, is retried in place.
+            if (!terminal && active.k === "restore" && active.B === undefined) {
               return {
                 completion: publicGrantCompletion(active, retry(active)),
               };
