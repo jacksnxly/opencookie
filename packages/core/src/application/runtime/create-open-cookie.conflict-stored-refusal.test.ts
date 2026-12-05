@@ -124,7 +124,7 @@ function sharedStore() {
 function tab(
   name: string,
   store: DecisionStore,
-  ports: Pick<OpenCookieOptions, "broadcast"> = {},
+  ports: Pick<OpenCookieOptions, "broadcast" | "regionProfile"> = {},
   consentDurationMs = DAY_MS,
 ) {
   let sequence = 0;
@@ -375,5 +375,22 @@ describe("a choice whose write another tab's write beat", () => {
     expect(outcomeOf(result).codes).toContain("grant-write-conflict");
     expect(permitted(a)).toEqual([]);
     expect(memory.stored()).toEqual(refusal);
+  });
+  it("still counts an emptied store as unchanged where an opt-out region's default runs with no decision", async () => {
+    const memory = sharedStore();
+    // A visitor in California, a region the site lists as opt-out.
+    const a = tab("a", memory.store, {
+      regionProfile: {
+        optOutPurposeIds: ["analytics"],
+        optOutRegions: ["US"],
+        region: "US-CA",
+      },
+    });
+    await a.initialize();
+    await settle();
+    expect(permitted(a)).toEqual(["analytics"]);
+    expect(a.getSnapshot().record).toBeUndefined();
+
+    expect(await a.adoptStoredDecision()).toBe("unchanged");
   });
 });
