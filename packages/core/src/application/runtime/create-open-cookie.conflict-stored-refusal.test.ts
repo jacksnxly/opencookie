@@ -30,7 +30,11 @@ const clock = { now: 1_700_000_000_000 };
 function runtimePolicy() {
   const catalogue = definePolicy(
     completeTestPolicyDefinition({
-      purposes: [{ id: "advertising" }, { id: "analytics" }],
+      purposes: [
+        { id: "advertising" },
+        { id: "analytics" },
+        { id: "personalization" },
+      ],
     }),
   );
   if (!catalogue.ok) throw new Error("Policy must be valid.");
@@ -49,8 +53,14 @@ function runtimePolicy() {
         purposeIds: ["analytics"],
         serviceId: "metrics",
       },
+      {
+        access: "optional",
+        id: "personalization-script",
+        purposeIds: ["personalization"],
+        serviceId: "recommendations",
+      },
     ],
-    services: [{ id: "ads" }, { id: "metrics" }],
+    services: [{ id: "ads" }, { id: "metrics" }, { id: "recommendations" }],
   });
   if (!resources.ok) throw new Error("Resource policy must be valid.");
   return {
@@ -189,6 +199,73 @@ describe("a choice whose write another tab's write beat", () => {
 
     release();
     expect(outcomeOf(await other)).toEqual(COMMITTED);
+  });
+
+  it("stops what another tab's narrowing refuses while that narrowing waits in the store", async () => {
+    const memory = sharedStore();
+    const a = tab("a", memory.store);
+    await a.initialize();
+    expect(
+      outcomeOf(await a.savePreferences(["advertising", "analytics"])),
+    ).toEqual(COMMITTED);
+    await settle();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding = false;
+    const b = tab("b", memory.store, {
+      broadcast: () => (holding ? held : Promise.resolve()),
+    });
+    await b.initialize();
+    await settle();
+    expect(permitted(b)).toEqual(["advertising", "analytics"]);
+    holding = true;
+    const other = b.savePreferences(["analytics"]);
+    await settle();
+    // The premise: the stored decision still grants advertising, and tab B's
+    // choice that refuses it waits in the store as a pending grant.
+    const inFlight = memory.stored();
+    expect(inFlight?.record?.decisions["advertising"]).toBe("granted");
+    expect(inFlight?.pendingGrant?.kind).toBe("decision");
+    expect(permitted(a)).toEqual(["advertising", "analytics"]);
+    const published = watch(a);
+
+    const result = await a.acceptAll();
+    await settle();
+
+    expect(outcomeOf(result)).toEqual(NOT_WRITTEN);
+    expect(permitted(a)).toEqual(["analytics"]);
+    expect(published.some((purposes) => purposes.includes("advertising"))).toBe(
+      false,
+    );
+    expect(memory.stored()).toEqual(inFlight);
+
+    release();
+    expect(outcomeOf(await other)).toEqual(COMMITTED);
+    await settle();
+    expect(permitted(a)).toEqual(["analytics"]);
+  });
+
+  it("keeps nothing when the tab had no decision of its own", async () => {
+    const memory = sharedStore();
+    const a = tab("a", memory.store);
+    await a.initialize();
+    expect(permitted(a)).toEqual([]);
+    const b = tab("b", memory.store);
+    await b.initialize();
+    expect(outcomeOf(await b.acceptAll())).toEqual(COMMITTED);
+    await settle();
+    const stored = memory.stored();
+    const published = watch(a);
+
+    const result = await a.acceptAll();
+    await settle();
+
+    expect(outcomeOf(result)).toEqual(NOT_WRITTEN);
+    expect(permitted(a)).toEqual([]);
+    expect(published.every((purposes) => purposes.length === 0)).toBe(true);
+    expect(memory.stored()).toEqual(stored);
   });
 
   it("keeps nothing when the stored decision has expired", async () => {
