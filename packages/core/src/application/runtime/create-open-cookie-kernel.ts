@@ -585,12 +585,25 @@ async function write(
   return { f: "grant-write-conflict" as const };
 }
 
+function narrowingCleanup(state: PersistedConsentState): boolean {
+  const pending = state.pendingGrant;
+  const record = state.record;
+  if (!record || pending?.kind !== "decision") return false;
+  const kept = grantedPurposeIds(pending.candidate);
+  const stored = grantedPurposeIds(record);
+  return (
+    kept.length < stored.length &&
+    kept.every((purposeId) => stored.includes(purposeId))
+  );
+}
+
 async function clearFailedStage(
   store: CapturedConsentRuntimeKernelPorts["store"],
   states: readonly (PersistedConsentState | null)[],
   candidate: PersistedConsentState | undefined,
   effective: PersistedDecisionRecord,
   cancelled?: () => boolean,
+  trackClear?: (state: PersistedConsentState) => () => void,
 ): Promise<
   readonly [
     cleared: boolean,
@@ -628,12 +641,15 @@ async function clearFailedStage(
       }
       unsafe = true;
     }
+    const releaseClear = trackClear?.(state);
     try {
       status = await store.clearIfCurrent(state);
     } catch {
       failed = true;
       (isCandidate ? retainedCandidate : retained).push(state);
       continue;
+    } finally {
+      releaseClear?.();
     }
     if (status === "cleared") return [true, EMPTY];
     if (status === "readback-mismatch") {
@@ -771,6 +787,26 @@ export function createOpenCookieKernel(
       highWater,
       checked(Reflect.apply(nowPort, options, []), "Current time"),
     ));
+  // States whose clear is in flight. A record they are narrowing away does
+  // not count as read back while that clear is outstanding.
+  const clearing: PersistedConsentState[] = [];
+  const trackClear = (state: PersistedConsentState) => {
+    clearing.push(state);
+    return () => {
+      const index = clearing.lastIndexOf(state);
+      if (index >= 0) clearing.splice(index, 1);
+    };
+  };
+  const cleanupRemoves = (observed: PersistedConsentState | null) =>
+    observed !== null &&
+    clearing.some(
+      (state) =>
+        same(state, observed) ||
+        (observed.record !== undefined &&
+          state.record?.recordId === observed.record.recordId &&
+          state.record.revision === observed.record.revision &&
+          narrowingCleanup(state)),
+    );
   const commandContext = (at: number) => ({
     now: at,
     policyHistory: context.policyHistory,
@@ -1383,6 +1419,8 @@ export function createOpenCookieKernel(
       attempt.l,
       attempt.a,
       effective,
+      undefined,
+      trackClear,
     );
     if (cleared) {
       attempt.l = Object.freeze([null]);
@@ -1462,6 +1500,7 @@ export function createOpenCookieKernel(
         clearCandidate ? staged : undefined,
         projection.effectiveRecord,
         () => attempt.x,
+        trackClear,
       );
       if (cleared) {
         attempt.l = Object.freeze([null]);
@@ -3169,7 +3208,9 @@ export function createOpenCookieKernel(
           };
         }
         const barrier = settlementBarrier();
-        if (barrier) {
+        // Waiting out a narrowing cleanup would read the record again
+        // after the clear returns and count it as already stored.
+        if (barrier && !(persisted.state && cleanupRemoves(persisted.state))) {
           if (!samePending) {
             for (const attempt of liveAttempts()) attempt.x = true;
           }
@@ -3240,12 +3281,16 @@ export function createOpenCookieKernel(
             reserved = undefined;
           // A non-terminal same choice is a grant when its record would
           // permit a purpose the page does not permit and the record just
-          // read back does not already grant that purpose. It is staged
-          // below and counted only after its read back. A failed write stays
-          // pending with grant-write-failed and keeps what the page permitted.
+          // read back does not already grant that purpose. A record this
+          // page is still narrowing away was not read back. The grant is
+          // staged below and counted only after its read back. A failed
+          // write stays pending with grant-write-failed and keeps what the
+          // page permitted.
           const pagePermits = snapshot.runtime.permittedPurposeIds;
           const storedPermits =
-            persisted.adopted && persisted.state?.record
+            persisted.adopted &&
+            persisted.state?.record &&
+            !cleanupRemoves(persisted.state)
               ? runtimeFor(toConsentRecord(persisted.state.record), at)
                   .permittedPurposeIds
               : EMPTY;
