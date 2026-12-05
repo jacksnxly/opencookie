@@ -142,8 +142,12 @@ export interface ConsentCookieReadOptions {
  * The stored decision as a server may act on it. An `active` decision permits
  * the purposes it grants. That includes the purposes a decision made under an
  * earlier policy version still grants when `policyHistory` carries that
- * version across: a purpose the change affected, and a purpose the new policy
- * adds, stay blocked, and `prompt` is `true`. A first visit from a region the
+ * version across. A purpose the change affected, and a purpose the new policy
+ * adds, stay blocked. `prompt` is `true` while the change leaves a purpose to
+ * ask about, one it added or one it affected that the decision granted, as
+ * the browser asks again. A change that only removed purposes, or that touched
+ * only purposes the decision denied, leaves the decision as it was, with
+ * `prompt` `false`. A first visit from a region the
  * reader's `regionProfile` lists permits that profile's purposes; every other
  * status permits nothing. A new choice the browser is still storing only
  * removes purposes: it never adds one.
@@ -647,18 +651,28 @@ export function createConsentCookieReader(
           )
         : 0,
     );
-    // A record from an earlier entry is judged with that history. Its
-    // evaluation against the installed policy is invalid, so the status comes
-    // from the reconciliation. A choice still being stored is the overlap the
-    // browser keeps, and that record carries the installed policy, so it is
-    // read as a current decision.
+    // A record from an earlier entry is judged with that entry. Its evaluation
+    // against the installed policy is invalid, so the status comes from the
+    // reconciliation. The history was checked at creation, so a read passes
+    // only the installed policy and, for an earlier record, that one entry.
+    // A choice still being stored keeps the overlap when the stored decision
+    // is still current, and keeps the stored decision's status when it is
+    // expired or withdrawn.
     if (!matchesInstalled && historySnapshots !== undefined) {
       const projectEarlier = (subject: PersistedDecisionRecord) => {
+        const earlier = historySnapshots.find(
+          (snapshot) =>
+            samePolicyIdentity(snapshot, subject) &&
+            !samePolicyIdentity(snapshot, policySnapshot),
+        );
         try {
           return projectConsentRuntimeState({
             consentRecord: toConsentRecord(subject),
             now: at,
-            policyHistory: historySnapshots,
+            policyHistory:
+              earlier === undefined
+                ? [policySnapshot]
+                : [policySnapshot, earlier],
             policySnapshot,
             ...privacy,
             resourcePolicy,
@@ -685,13 +699,22 @@ export function createConsentCookieReader(
         // The stored grants are the earlier policy's. The browser intersects
         // the purposes that record still permits, then the choice.
         const carried = projectEarlier(record);
-        const carriedStatus = carried?.policyReconciliation?.status;
+        const carriedReconciliation = carried?.policyReconciliation;
+        const carriedStatus = carriedReconciliation?.status;
         if (
           carried === undefined ||
+          carriedReconciliation === undefined ||
           carriedStatus === undefined ||
           carriedStatus === "invalid"
         ) {
           return invalid("invalid-record");
+        }
+        if (carriedStatus === "expired" || carriedStatus === "withdrawn") {
+          return storedDecision(
+            NOTHING,
+            carriedReconciliation.prompt,
+            carriedStatus,
+          );
         }
         const reconciled = {
           ...record,
@@ -728,18 +751,25 @@ export function createConsentCookieReader(
         );
       }
       const runtime = projectEarlier(record);
-      const reconciliation = runtime?.policyReconciliation?.status;
+      const reconciliation = runtime?.policyReconciliation;
       if (runtime === undefined || reconciliation === undefined) {
         return invalid("invalid-record");
       }
-      if (reconciliation === "requires-reconsent") {
-        return storedDecision(runtime.permittedPurposeIds, true, "active");
+      if (
+        reconciliation.status === "requires-reconsent" ||
+        reconciliation.status === "current"
+      ) {
+        return storedDecision(
+          runtime.permittedPurposeIds,
+          reconciliation.prompt,
+          "active",
+        );
       }
-      if (reconciliation === "withdrawn") {
-        return storedDecision(runtime.permittedPurposeIds, false, "withdrawn");
+      if (reconciliation.status === "withdrawn") {
+        return storedDecision(NOTHING, reconciliation.prompt, "withdrawn");
       }
-      if (reconciliation === "expired") {
-        return storedDecision(runtime.permittedPurposeIds, true, "expired");
+      if (reconciliation.status === "expired") {
+        return storedDecision(NOTHING, reconciliation.prompt, "expired");
       }
       return invalid("invalid-record");
     }
