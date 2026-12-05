@@ -1,0 +1,6 @@
+---
+"@opencookie-dev/core": patch
+"@opencookie-dev/vanilla": patch
+---
+
+When the browser refused to save a decision the page restored as it loaded, and a later choice failed to save as well, an Accept all (or the same choice) that also failed permitted everything the stored decision had granted, with nothing stored. That choice now permits nothing until it is stored and read back, and the next successful save permits it.
