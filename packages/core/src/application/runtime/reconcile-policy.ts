@@ -111,7 +111,9 @@ interface CapturedPolicyHistory {
   readonly valid: boolean;
 }
 
-function capturePolicyHistory(candidate: unknown): CapturedPolicyHistory {
+export function capturePolicyHistory(
+  candidate: unknown,
+): CapturedPolicyHistory {
   const captured: unknown = captureDataArray(
     candidate,
     MAX_POLICY_HISTORY_LENGTH,
@@ -187,7 +189,9 @@ function sameRecordIdentity(
   return sameIdentity(snapshot, record.policy);
 }
 
-function hasDuplicateHistory(history: readonly PolicySnapshot[]): boolean {
+export function hasDuplicateHistory(
+  history: readonly PolicySnapshot[],
+): boolean {
   return history.some((snapshot, index) =>
     history
       .slice(index + 1)

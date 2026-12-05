@@ -4,6 +4,10 @@ import {
   type PersistedDecisionRecord,
 } from "../../application/runtime/persisted-consent-record.js";
 import { projectConsentRuntimeState } from "../../application/runtime/project-consent-runtime.js";
+import {
+  capturePolicyHistory,
+  hasDuplicateHistory,
+} from "../../application/runtime/reconcile-policy.js";
 import { captureProcessingRestrictionSet } from "../../application/runtime/snapshot-consent-runtime-projection-context.js";
 import { projectConsentRuntimeStateWith } from "../../application/runtime/project-consent-runtime-kernel.js";
 import { projectVerifiedConsentPolicy } from "../../application/runtime/verified-consent-runtime-projector.js";
@@ -61,6 +65,15 @@ export interface ConsentCookieReaderOptions {
   readonly installedPolicy: InstalledOpenCookiePolicy;
   /** The consent cookie's name: `opencookie-consent` unless the site chose another. */
   readonly key?: string;
+  /**
+   * The same current-inclusive list the browser's `policyHistory` takes: the
+   * installed policy and each earlier policy whose decisions still count, as
+   * the browser's snapshots or as installed-policy files. Absent, the reader
+   * knows only the installed policy. A list the browser would refuse throws a
+   * `TypeError` when the reader is created, and a decision from a version the
+   * list does not include permits nothing.
+   */
+  readonly policyHistory?: readonly InstalledOpenCookiePolicy[];
   /**
    * Regions the site names as opt-out, and the purposes that run there until
    * the visitor objects, as the browser's `regionProfile` option names them.
@@ -127,10 +140,13 @@ export interface ConsentCookieReadOptions {
 
 /**
  * The stored decision as a server may act on it. An `active` decision permits
- * the purposes it grants, and a first visit from a region the reader's
- * `regionProfile` lists permits that profile's purposes; every other status
- * permits nothing. A new choice the browser is still storing only removes
- * purposes: it never adds one.
+ * the purposes it grants. That includes the purposes a decision made under an
+ * earlier policy version still grants when `policyHistory` carries that
+ * version across: a purpose the change affected, and a purpose the new policy
+ * adds, stay blocked, and `prompt` is `true`. A first visit from a region the
+ * reader's `regionProfile` lists permits that profile's purposes; every other
+ * status permits nothing. A new choice the browser is still storing only
+ * removes purposes: it never adds one.
  *
  * @public
  */
@@ -182,9 +198,11 @@ export interface ConsentCookieReader {
    * seconds; for a malformed `privacyRestrictions`; for `privacyRestrictions`
    * given to a reader created with `globalPrivacyControl`; and, for a reader
    * with a `regionProfile` and no `globalPrivacyControl`, for a read without
-   * `privacyRestrictions`. A duplicated, malformed or foreign cookie reads as a result
-   * that permits nothing, and so does a missing one, unless the reader's
-   * `regionProfile` lists the request's `region`.
+   * `privacyRestrictions`. A duplicated, malformed or foreign cookie reads as a
+   * result that permits nothing, and so does a missing one, unless the
+   * reader's `regionProfile` lists the request's `region`. A decision made
+   * under a policy version, catalogue or decision surface the reader's
+   * `policyHistory` does not include is foreign (`policy-identity-mismatch`).
    */
   readonly read: (
     cookieHeader: string | null | undefined,
@@ -264,6 +282,62 @@ function installedPolicySnapshot(installed: unknown): PolicySnapshot {
     }
   }
   return snapshot;
+}
+
+/**
+ * The browser's history, checked once: the shape it accepts, then each entry
+ * verified as an installed policy, then the installed policy's identity, then
+ * a repeated identity. Absent means the installed policy alone.
+ */
+function verifiedPolicyHistory(
+  candidate: unknown,
+  installed: PolicySnapshot,
+): readonly PolicySnapshot[] | undefined {
+  if (candidate === undefined) return undefined;
+  const captured = capturePolicyHistory(candidate);
+  if (!captured.valid) {
+    throw new TypeError(
+      "The OpenCookie policy history must be an array of installed policies.",
+    );
+  }
+  const verified: PolicySnapshot[] = [];
+  for (const snapshot of captured.snapshots) {
+    try {
+      verified.push(installedPolicySnapshot(snapshot));
+    } catch {
+      throw new TypeError(
+        "The OpenCookie policy history holds an invalid installed policy.",
+      );
+    }
+  }
+  if (!verified.some((snapshot) => samePolicyIdentity(snapshot, installed))) {
+    throw new TypeError(
+      "The OpenCookie policy history must include the installed policy.",
+    );
+  }
+  if (hasDuplicateHistory(verified)) {
+    throw new TypeError("The OpenCookie policy history lists a policy twice.");
+  }
+  return Object.freeze(verified);
+}
+
+function samePolicyIdentity(
+  left: {
+    readonly catalogueDigest: string;
+    readonly decisionSurfaceDigest: string;
+    readonly policyVersion: string;
+  },
+  right: {
+    readonly catalogueDigest: string;
+    readonly decisionSurfaceDigest: string;
+    readonly policyVersion: string;
+  },
+): boolean {
+  return (
+    left.policyVersion === right.policyVersion &&
+    left.catalogueDigest === right.catalogueDigest &&
+    left.decisionSurfaceDigest === right.decisionSurfaceDigest
+  );
 }
 
 /** The cookie store's own name rule; absent means the drop-in's default. */
@@ -409,6 +483,14 @@ export function createConsentCookieReader(
   const resourcePolicy: DefinedResourcePolicy = defined.ok
     ? defined.resourcePolicy
     : invalidInstalledPolicy();
+  const historySnapshots = verifiedPolicyHistory(
+    ownValue(options, "policyHistory", () => {
+      throw new TypeError(
+        "The OpenCookie policy history must be an array of installed policies.",
+      );
+    }),
+    policySnapshot,
+  );
 
   function read(
     cookieHeader: string | null | undefined,
@@ -536,10 +618,12 @@ export function createConsentCookieReader(
     // choice, so the record is read as it is.
     const { pendingGrant, record } = stored.state;
     if (record === undefined) return permitsNothing("pending");
+    const matchesInstalled = samePolicyIdentity(record, policySnapshot);
     if (
-      record.policyVersion !== policySnapshot.policyVersion ||
-      record.catalogueDigest !== policySnapshot.catalogueDigest ||
-      record.decisionSurfaceDigest !== policySnapshot.decisionSurfaceDigest
+      !matchesInstalled &&
+      !historySnapshots?.some((snapshot) =>
+        samePolicyIdentity(snapshot, record),
+      )
     ) {
       return invalid("policy-identity-mismatch");
     }
@@ -563,6 +647,102 @@ export function createConsentCookieReader(
           )
         : 0,
     );
+    // A record from an earlier entry is judged with that history. Its
+    // evaluation against the installed policy is invalid, so the status comes
+    // from the reconciliation. A choice still being stored is the overlap the
+    // browser keeps, and that record carries the installed policy, so it is
+    // read as a current decision.
+    if (!matchesInstalled && historySnapshots !== undefined) {
+      const projectEarlier = (subject: PersistedDecisionRecord) => {
+        try {
+          return projectConsentRuntimeState({
+            consentRecord: toConsentRecord(subject),
+            now: at,
+            policyHistory: historySnapshots,
+            policySnapshot,
+            ...privacy,
+            resourcePolicy,
+          });
+        } catch {
+          return undefined;
+        }
+      };
+      const storedDecision = (
+        permittedPurposeIds: readonly string[],
+        prompt: boolean,
+        status: "active" | "expired" | "withdrawn",
+      ): ConsentCookieReadResult =>
+        Object.freeze({
+          decidedAt: record.decidedAt,
+          expiresAt: record.expiresAt,
+          method: record.method,
+          permittedPurposeIds,
+          policyVersion: record.policyVersion,
+          prompt,
+          status,
+        });
+      if (pendingGrant?.kind === "decision") {
+        // The stored grants are the earlier policy's. The browser intersects
+        // the purposes that record still permits, then the choice.
+        const carried = projectEarlier(record);
+        const carriedStatus = carried?.policyReconciliation?.status;
+        if (
+          carried === undefined ||
+          carriedStatus === undefined ||
+          carriedStatus === "invalid"
+        ) {
+          return invalid("invalid-record");
+        }
+        const reconciled = {
+          ...record,
+          decisions: Object.freeze(
+            Object.fromEntries(
+              carried.accessConsent.decisions.map(({ decision, purposeId }) => [
+                purposeId,
+                decision === "granted" ? "granted" : "denied",
+              ]),
+            ),
+          ),
+        } as PersistedDecisionRecord;
+        const runtime = projectEarlier(
+          projectConservativePersistenceFailure(
+            reconciled,
+            pendingGrant.candidate,
+          ).effectiveRecord,
+        );
+        const status = runtime?.consentEvaluation.status;
+        if (
+          runtime === undefined ||
+          (status !== "active" &&
+            status !== "expired" &&
+            status !== "withdrawn") ||
+          runtime.policyReconciliation?.status === "invalid"
+        ) {
+          return invalid("invalid-record");
+        }
+        return storedDecision(
+          runtime.permittedPurposeIds,
+          runtime.policyReconciliation?.prompt ??
+            runtime.consentEvaluation.prompt,
+          status,
+        );
+      }
+      const runtime = projectEarlier(record);
+      const reconciliation = runtime?.policyReconciliation?.status;
+      if (runtime === undefined || reconciliation === undefined) {
+        return invalid("invalid-record");
+      }
+      if (reconciliation === "requires-reconsent") {
+        return storedDecision(runtime.permittedPurposeIds, true, "active");
+      }
+      if (reconciliation === "withdrawn") {
+        return storedDecision(runtime.permittedPurposeIds, false, "withdrawn");
+      }
+      if (reconciliation === "expired") {
+        return storedDecision(runtime.permittedPurposeIds, true, "expired");
+      }
+      return invalid("invalid-record");
+    }
     // Projects the record at that time, as the browser does. Given a new
     // choice the browser is still storing, it projects what the browser keeps
     // when saving that choice fails, since the tab can close before it is

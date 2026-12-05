@@ -16,6 +16,7 @@ export interface ConsentCookieReaderOptions {
     };
     readonly installedPolicy: InstalledOpenCookiePolicy;
     readonly key?: string;
+    readonly policyHistory?: readonly InstalledOpenCookiePolicy[];
     readonly regionProfile?: {
         readonly optOutPurposeIds: readonly string[];
         readonly optOutRegions: readonly string[];
