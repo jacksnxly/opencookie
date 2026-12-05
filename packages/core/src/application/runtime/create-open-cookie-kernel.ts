@@ -697,7 +697,14 @@ function storedRecord(
   if (observed.status !== "stored") return undefined;
   const captured = snapshotPersistedConsentState(observed.state);
   if (!captured.ok) return undefined;
-  return captured.state.record ?? null;
+  const record = captured.state.record;
+  if (record === undefined) return null;
+  const pending = captured.state.pendingGrant;
+  if (pending?.kind === "decision") {
+    return projectConservativePersistenceFailure(record, pending.candidate)
+      .effectiveRecord;
+  }
+  return record;
 }
 
 async function restage(
