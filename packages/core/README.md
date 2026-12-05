@@ -53,15 +53,15 @@ The release verifier measures both individual entries and representative complet
 
 | Entry          | Measured gzip |   Hard limit |
 | -------------- | ------------: | -----------: |
-| root           |  28,646 bytes | 28,654 bytes |
+| root           |  28,791 bytes | 28,799 bytes |
 | domain         |  10,589 bytes | 10,597 bytes |
 | application    |  14,287 bytes | 14,295 bytes |
 | reconciliation |   7,922 bytes |  7,941 bytes |
 | infrastructure |   5,848 bytes |  5,851 bytes |
-| auto           |  27,099 bytes | 27,107 bytes |
+| auto           |  27,246 bytes | 27,254 bytes |
 | server         |  14,873 bytes | 14,881 bytes |
 
-The current graphs are 33,463 bytes for root plus infrastructure, 43,707 bytes for root plus domain plus infrastructure, and 33,087 bytes for domain plus application plus infrastructure. Their hard caps are 33,471, 43,715, and 33,095 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption. All three, and the infrastructure and auto entries, moved again by the measured cost of Consent Mode's `adsDataRedaction` option. All three moved by 11 to 23 bytes more with tsdown 0.23, whose bundler adds a small namespace-object helper where a graph imports core with `import * as`; the published entries did not grow. The root, domain, application, auto and server entries and all three graphs then moved by the measured cost of region profiles. The root and auto entries and the first two graphs moved again by the measured cost of broadcasting an expiry whose cleanup fails. The server entry moved again by the measured cost of reading the browser's `privacyRestrictions` with each server read. The root and auto entries and the first two graphs moved again by the measured cost of adopting a stored grant as pending until its broadcast settles. The root and auto entries and the first two graphs moved again by the measured cost of removing a decision the browser reads as expired.
+The current graphs are 33,608 bytes for root plus infrastructure, 43,854 bytes for root plus domain plus infrastructure, and 33,087 bytes for domain plus application plus infrastructure. Their hard caps are 33,616, 43,862, and 33,095 bytes respectively. The first two moved in 0.2.4 by the measured cost of cross-tab adoption. All three, and the infrastructure and auto entries, moved again by the measured cost of Consent Mode's `adsDataRedaction` option. All three moved by 11 to 23 bytes more with tsdown 0.23, whose bundler adds a small namespace-object helper where a graph imports core with `import * as`; the published entries did not grow. The root, domain, application, auto and server entries and all three graphs then moved by the measured cost of region profiles. The root and auto entries and the first two graphs moved again by the measured cost of broadcasting an expiry whose cleanup fails. The server entry moved again by the measured cost of reading the browser's `privacyRestrictions` with each server read. The root and auto entries and the first two graphs moved again by the measured cost of adopting a stored grant as pending until its broadcast settles. The root and auto entries and the first two graphs moved again by the measured cost of removing a decision the browser reads as expired. The root and auto entries and the first two graphs moved again by the measured cost of reading the store after another tab's write wins.
 
 ## Policy history and selective re-consent
 
