@@ -472,4 +472,66 @@ describe("a choice whose write another tab's write beat", () => {
 
     expect(permitted(a)).toEqual(["analytics"]);
   });
+
+  it("still counts an emptied store as unchanged when its own failed save emptied it", async () => {
+    const memory = sharedStore();
+    let failWrites = false;
+    const a = tab("a", {
+      ...memory.store,
+      compareAndSet: (expected, candidate) =>
+        failWrites
+          ? Promise.reject(new Error("The storage quota is exceeded."))
+          : memory.store.compareAndSet(expected, candidate),
+    });
+    await a.initialize();
+    expect(
+      outcomeOf(await a.savePreferences(["analytics", "personalization"])),
+    ).toEqual(COMMITTED);
+    await settle();
+    failWrites = true;
+
+    const narrowing = await a.savePreferences(["analytics"]);
+    await settle();
+    expect(narrowing.outcome).toBe("pending");
+    expect(permitted(a)).toEqual(["analytics"]);
+    expect(memory.stored()).toBeNull();
+
+    // No other tab is involved: the tab emptied the store itself.
+    expect(await a.adoptStoredDecision()).toBe("unchanged");
+  });
+
+  it("counts an emptied store as a change after its retry's failed read kept the purpose", async () => {
+    const memory = sharedStore();
+    let failing = false;
+    const a = tab("a", {
+      ...memory.store,
+      read: () =>
+        failing
+          ? Promise.reject(new Error("The store cannot be read."))
+          : memory.store.read(),
+    });
+    await a.initialize();
+    expect(outcomeOf(await a.savePreferences(["analytics"]))).toEqual(
+      COMMITTED,
+    );
+    await settle();
+    const b = tab("b", memory.store);
+    await b.initialize();
+    expect(outcomeOf(await b.acceptAll())).toEqual(COMMITTED);
+    await settle();
+    expect(outcomeOf(await a.acceptAll())).toEqual(NOT_WRITTEN);
+    await settle();
+    failing = true;
+    expect(outcomeOf(await a.retryPendingGrant())).toEqual({
+      codes: ["grant-readback-invalid"],
+      outcome: "pending",
+    });
+    await settle();
+    expect(permitted(a)).toEqual(["analytics"]);
+    failing = false;
+
+    memory.empty();
+
+    expect(await a.adoptStoredDecision()).toBe("unavailable");
+  });
 });
