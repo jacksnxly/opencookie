@@ -534,4 +534,50 @@ describe("a choice whose write another tab's write beat", () => {
 
     expect(await a.adoptStoredDecision()).toBe("unavailable");
   });
+
+  it("keeps nothing when its retry's write loses and it then finds no stored decision", async () => {
+    const memory = sharedStore();
+    let emptyAfterConflict = false;
+    const a = tab("a", {
+      ...memory.store,
+      compareAndSet: async (expected, candidate) => {
+        const result = await memory.store.compareAndSet(expected, candidate);
+        if (emptyAfterConflict && result.status !== "written") {
+          emptyAfterConflict = false;
+          memory.empty();
+        }
+        return result;
+      },
+    });
+    await a.initialize();
+    expect(outcomeOf(await a.savePreferences(["analytics"]))).toEqual(
+      COMMITTED,
+    );
+    await settle();
+    const b = tab("b", memory.store);
+    await b.initialize();
+    expect(outcomeOf(await b.acceptAll())).toEqual(COMMITTED);
+    await settle();
+    expect(outcomeOf(await a.acceptAll())).toEqual(NOT_WRITTEN);
+    await settle();
+    expect(permitted(a)).toEqual(["analytics"]);
+    // Another page empties the store; another tab's Accept all lands just
+    // before tab A's retry writes, and is gone again when tab A reads.
+    const elsewhere = sharedStore();
+    const c = tab("c", elsewhere.store);
+    await c.initialize();
+    expect(outcomeOf(await c.acceptAll())).toEqual(COMMITTED);
+    const accepted = elsewhere.stored();
+    if (accepted === null) throw new Error("The Accept all must be stored.");
+    memory.empty();
+    memory.landBeforeNextWrite(accepted);
+    emptyAfterConflict = true;
+
+    const result = await a.retryPendingGrant();
+    await settle();
+
+    expect(outcomeOf(result).codes).toContain("grant-write-conflict");
+    expect(permitted(a)).toEqual([]);
+    expect(memory.stored()).toBeNull();
+  });
 });
