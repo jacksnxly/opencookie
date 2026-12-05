@@ -446,4 +446,30 @@ describe("a choice whose write another tab's write beat", () => {
     });
     expect(permitted(a)).toEqual(["analytics"]);
   });
+
+  it("keeps what the stored decision grants while another tab restores it", async () => {
+    const memory = sharedStore();
+    const a = await tabPermittingAnalytics(memory);
+    const b = tab("b", memory.store);
+    await b.initialize();
+    expect(outcomeOf(await b.acceptAll())).toEqual(COMMITTED);
+    await settle();
+    const accepted = memory.stored()?.record;
+    if (accepted === undefined) {
+      throw new Error("The Accept all must be stored.");
+    }
+    // Another tab announces the stored decision again, so the store marks it
+    // as being restored.
+    memory.landBeforeNextWrite({
+      pendingGrant: { kind: "restore", transitionId: "restore-1" },
+      record: accepted,
+    });
+
+    expect(
+      outcomeOf(await a.savePreferences(["advertising", "analytics"])),
+    ).toEqual(NOT_WRITTEN);
+    await settle();
+
+    expect(permitted(a)).toEqual(["analytics"]);
+  });
 });
