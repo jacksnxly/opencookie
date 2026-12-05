@@ -1348,27 +1348,41 @@ export function mountOpenCookieHost(
   // After another tab's write won, the runtime's list is what this tab's last
   // decision, the stored decision and the choice all grant, narrowed by any
   // choice another tab is still saving. It is empty when this tab cannot read
-  // what is stored, or finds nothing stored.
+  // what is stored, or finds nothing stored. One case differs. After a grant
+  // the page loaded with fails to activate, the runtime's list holds nothing
+  // of that decision, which may still be stored. A choice made next that
+  // fails to save keeps, of what the cleanup last kept (`lastKept`), each
+  // purpose it grants too: it deletes at once only what it leaves out, as a
+  // narrowing does on any page, and keeps what it still grants until the next
+  // load applies whatever is stored. A choice stored and read back ends this.
   // None of this needs a reconcile feed, so a site's own client keeps the
   // same storage.
+  // What the cleanup last kept while a grant was in its persistence phase.
+  let lastKept: readonly string[] = [];
   const keptByStoredGrant = (): readonly string[] => {
     const snapshot = client.getSnapshot();
     const { pendingGrant, policySnapshot, runtime } = snapshot;
-    if (
-      pendingGrant === undefined ||
-      (pendingGrant.phase !== "broadcast" &&
-        !loadedTransitions.has(pendingGrant.transitionId))
-    ) {
-      return [];
-    }
+    if (pendingGrant === undefined) return [];
     const restricted = new Set(runtime.restrictedPurposeIds);
-    return grantedWithRequirements(snapshot).filter(
+    const kept = grantedWithRequirements(snapshot).filter(
       (purposeId) =>
         !restricted.has(purposeId) &&
         resolveDependencies(policySnapshot.policy, purposeId).every(
           (requiredId) => !restricted.has(requiredId),
         ),
     );
+    if (
+      pendingGrant.phase !== "broadcast" &&
+      !loadedTransitions.has(pendingGrant.transitionId)
+    ) {
+      return kept.filter((purposeId) => lastKept.includes(purposeId));
+    }
+    return kept;
+  };
+  // Records that list, and clears it once a choice is stored and read back.
+  const rememberKept = (kept: readonly string[]): void => {
+    lastKept =
+      client.getSnapshot().pendingGrant?.phase === "broadcast" ? [] : kept;
   };
   // What a declared purpose wrote is deleted whenever the runtime does not
   // permit it and the pending grant does not keep it. A failure is reported
@@ -1376,6 +1390,7 @@ export function mountOpenCookieHost(
   const deleteUnpermittedStores = (): void => {
     const { runtime } = client.getSnapshot();
     const kept = keptByStoredGrant();
+    rememberKept(kept);
     for (const [purposeId, stores] of purposeStores ?? []) {
       if (
         runtime.permittedPurposeIds.includes(purposeId) ||
@@ -1405,6 +1420,22 @@ export function mountOpenCookieHost(
         }
       }
     }
+  };
+  // Deletes storage the last cleanup kept once nothing keeps or permits it.
+  const reviewKept = (): void => {
+    if (destroyed) return;
+    const kept = keptByStoredGrant();
+    const { permittedPurposeIds } = client.getSnapshot().runtime;
+    if (
+      lastKept.some(
+        (purposeId) =>
+          !kept.includes(purposeId) && !permittedPurposeIds.includes(purposeId),
+      )
+    ) {
+      deleteUnpermittedStores();
+      return;
+    }
+    rememberKept(kept);
   };
   // What the visitor permits is announced as soon as this tab enforces it: a
   // narrowing before it is stored, a grant once it is. While a changed choice
@@ -1772,7 +1803,10 @@ export function mountOpenCookieHost(
     // Until the page has loaded, a pending grant is one it loaded with.
     if (!restored) noteLoadedGrant();
     render();
-    if (restored) announcePermitted();
+    if (restored) {
+      announcePermitted();
+      reviewKept();
+    }
     // A decision shown as read back from the store has no persistence status:
     // an adopted grant that could not activate settles to what the store
     // holds, as a fresh read shows it. A pending or failed write waits.
