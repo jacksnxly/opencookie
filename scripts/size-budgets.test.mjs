@@ -101,7 +101,13 @@ test("each budget axis reports its size against the budget and the last release"
     Object.keys(RELEASED_SIZES).sort(),
     [...SIZE_BUDGET_AXES].sort(),
   );
-  assert.equal(RELEASED_SIZES["vanilla auto IIFE"], 43_162);
+  // The published 0.6.0 measurements, from CI's pinned container.
+  assert.deepEqual(RELEASED_SIZES, {
+    "vanilla auto IIFE": 43_162,
+    "vanilla auto IIFE raw": 141_450,
+    "vanilla programmatic route": 48_441,
+    "vanilla programmatic route raw": 164_727,
+  });
   assert.equal(
     describeBudgetGrowth({
       limitBytes: 45_000,
