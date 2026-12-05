@@ -3796,11 +3796,17 @@ export function createOpenCookieKernel(
       const base = await persistedBase(true, intent);
       const record = base.record;
       const state = base.state;
-      // An empty store is unchanged for a tab that holds nothing of it, or
-      // only what it read as expired, which any page may have removed.
+      // An empty store is unchanged for a tab that holds nothing of it and
+      // runs nothing a decision granted, or holds only what it read as
+      // expired, which any page may have removed. A tab that kept a purpose
+      // after another tab's write beat its own holds no stored state, yet
+      // must not keep that purpose with nothing stored.
       if (
         base.missing &&
-        (currentState === null || currentState === lastExpired) &&
+        ((currentState === null &&
+          (snapshot.record === undefined ||
+            !snapshot.runtime.permittedPurposeIds.length)) ||
+          currentState === lastExpired) &&
         seenState === currentState &&
         commandGeneration === seenCommand &&
         highWater === seenWater
