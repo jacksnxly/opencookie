@@ -181,6 +181,33 @@ async function tabPermittingAnalytics(memory: ReturnType<typeof sharedStore>) {
   return a;
 }
 
+/**
+ * Tab A keeps analytics after its Accept all lost to tab B's Accept all, and
+ * its store's reads answer `unreadable` once that is set.
+ */
+async function beatenTabWithFailingReads(
+  unreadable: () => Promise<DecisionStoreReadResult>,
+) {
+  const memory = sharedStore();
+  let failing = false;
+  const a = tab("a", {
+    ...memory.store,
+    read: () => (failing ? unreadable() : memory.store.read()),
+  });
+  await a.initialize();
+  expect(outcomeOf(await a.savePreferences(["analytics"]))).toEqual(COMMITTED);
+  await settle();
+  const b = tab("b", memory.store);
+  await b.initialize();
+  expect(outcomeOf(await b.acceptAll())).toEqual(COMMITTED);
+  await settle();
+  expect(outcomeOf(await a.acceptAll())).toEqual(NOT_WRITTEN);
+  await settle();
+  expect(permitted(a)).toEqual(["analytics"]);
+  failing = true;
+  return a;
+}
+
 describe("a choice whose write another tab's write beat", () => {
   it("keeps nothing when the stored decision refuses, though another tab's Accept all waits in the store", async () => {
     const memory = sharedStore();
@@ -392,5 +419,31 @@ describe("a choice whose write another tab's write beat", () => {
     expect(a.getSnapshot().record).toBeUndefined();
 
     expect(await a.adoptStoredDecision()).toBe("unchanged");
+  });
+  it("keeps nothing when its retry finds the stored decision unreadable", async () => {
+    const a = await beatenTabWithFailingReads(() =>
+      Promise.resolve({ reason: "invalid-record", status: "invalid" }),
+    );
+
+    const result = await a.retryPendingGrant();
+    await settle();
+
+    expect(outcomeOf(result)).toEqual(NOT_WRITTEN);
+    expect(permitted(a)).toEqual([]);
+  });
+
+  it("keeps what it permits when its retry's read of the store fails", async () => {
+    const a = await beatenTabWithFailingReads(() =>
+      Promise.reject(new Error("The store cannot be read.")),
+    );
+
+    const result = await a.retryPendingGrant();
+    await settle();
+
+    expect(outcomeOf(result)).toEqual({
+      codes: ["grant-readback-invalid"],
+      outcome: "pending",
+    });
+    expect(permitted(a)).toEqual(["analytics"]);
   });
 });
