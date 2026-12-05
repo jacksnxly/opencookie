@@ -6,6 +6,7 @@ import {
   type DecisionStore,
   type DecisionStoreReadResult,
   type OpenCookieOptions,
+  type OpenCookiePendingGrantRetryResult,
   type PersistedConsentState,
 } from "../../index.js";
 import {
@@ -73,9 +74,14 @@ function runtimePolicy() {
   };
 }
 
-/** One decision store that every tab shares, with the built-in stores' preconditions. */
+/**
+ * One decision store that every tab shares, with the built-in stores'
+ * preconditions. Another page can empty it, and another tab's write can land
+ * just before the next compare-and-set.
+ */
 function sharedStore() {
   let durable: PersistedConsentState | null = null;
+  let landing: PersistedConsentState | undefined;
   const current = (): DecisionStoreReadResult =>
     durable === null
       ? { status: "missing" }
@@ -92,6 +98,10 @@ function sharedStore() {
       return Promise.resolve("cleared" as const);
     },
     compareAndSet: (expected, candidate) => {
+      if (landing !== undefined) {
+        durable = landing;
+        landing = undefined;
+      }
       const failure = decisionStorePreconditionFailure(current(), expected);
       if (failure !== undefined) return Promise.resolve({ status: failure });
       durable = candidate;
@@ -99,7 +109,16 @@ function sharedStore() {
     },
     read: () => Promise.resolve(current()),
   };
-  return { store, stored: () => durable };
+  return {
+    empty: () => {
+      durable = null;
+    },
+    landBeforeNextWrite: (state: PersistedConsentState) => {
+      landing = state;
+    },
+    store,
+    stored: () => durable,
+  };
 }
 
 function tab(
@@ -124,7 +143,9 @@ type Tab = ReturnType<typeof tab>;
 const permitted = (client: Tab) =>
   client.getSnapshot().runtime.permittedPurposeIds;
 
-const outcomeOf = (result: ConsentRuntimeDecisionResult) => ({
+const outcomeOf = (
+  result: ConsentRuntimeDecisionResult | OpenCookiePendingGrantRetryResult,
+) => ({
   codes:
     "diagnostics" in result
       ? (result.diagnostics ?? []).map(({ code }) => code)
@@ -291,5 +312,68 @@ describe("a choice whose write another tab's write beat", () => {
       false,
     );
     expect(memory.stored()).toEqual(stored);
+  });
+  it("counts an emptied store as a change once it kept a purpose from the stored decision", async () => {
+    const memory = sharedStore();
+    const a = await tabPermittingAnalytics(memory);
+    const b = tab("b", memory.store);
+    await b.initialize();
+    expect(outcomeOf(await b.acceptAll())).toEqual(COMMITTED);
+    await settle();
+    expect(outcomeOf(await a.acceptAll())).toEqual(NOT_WRITTEN);
+    await settle();
+    expect(permitted(a)).toEqual(["analytics"]);
+
+    // Another page, the site or the visitor removes the stored decision.
+    memory.empty();
+
+    // As for any tab that holds a decision, so the page reloads and nothing
+    // keeps running with nothing stored.
+    expect(await a.adoptStoredDecision()).toBe("unavailable");
+  });
+
+  it("still counts an emptied store as unchanged when it kept nothing", async () => {
+    const memory = sharedStore();
+    const a = await tabPermittingAnalytics(memory);
+    const b = tab("b", memory.store);
+    await b.initialize();
+    expect(outcomeOf(await b.rejectAll())).toEqual(COMMITTED);
+    await settle();
+    expect(outcomeOf(await a.acceptAll())).toEqual(NOT_WRITTEN);
+    await settle();
+    expect(permitted(a)).toEqual([]);
+
+    memory.empty();
+
+    expect(await a.adoptStoredDecision()).toBe("unchanged");
+  });
+
+  it("keeps nothing when its retry's write loses to another tab's refusal", async () => {
+    const memory = sharedStore();
+    const a = await tabPermittingAnalytics(memory);
+    const b = tab("b", memory.store);
+    await b.initialize();
+    expect(outcomeOf(await b.acceptAll())).toEqual(COMMITTED);
+    await settle();
+    expect(outcomeOf(await a.acceptAll())).toEqual(NOT_WRITTEN);
+    await settle();
+    expect(permitted(a)).toEqual(["analytics"]);
+    // Another tab's Reject all, which lands just before tab A's retry writes
+    // over the store another page emptied.
+    const elsewhere = sharedStore();
+    const c = tab("c", elsewhere.store);
+    await c.initialize();
+    expect(outcomeOf(await c.rejectAll())).toEqual(COMMITTED);
+    const refusal = elsewhere.stored();
+    if (refusal === null) throw new Error("The refusal must be stored.");
+    memory.empty();
+    memory.landBeforeNextWrite(refusal);
+
+    const result = await a.retryPendingGrant();
+    await settle();
+
+    expect(outcomeOf(result).codes).toContain("grant-write-conflict");
+    expect(permitted(a)).toEqual([]);
+    expect(memory.stored()).toEqual(refusal);
   });
 });
