@@ -104,6 +104,16 @@ const V2 = catalogue("policy-2", [
 const V2R = catalogue("policy-2r", [ANALYTICS, SHARING]);
 // Changes only advertising's disclosure.
 const V2D = catalogue("policy-2d", [ANALYTICS, SHARING, ADVERTISING_REVISED]);
+// v2 plus a new purpose.
+const V3 = catalogue("policy-3", [
+  ANALYTICS,
+  SHARING,
+  ADVERTISING_REVISED,
+  purpose("functional"),
+  purpose("personalization"),
+]);
+const V3_HISTORY = [installed(V3), installed(V2), installed(V1)];
+const V3_SNAPSHOTS = [V3.snapshot, V2.snapshot, V1.snapshot];
 
 function installed(version: Catalogue): InstalledOpenCookiePolicy {
   return {
@@ -673,5 +683,163 @@ describe("choices and records the history does not carry forward", () => {
     expect(readCookie(cookie(staged), V2, { history: historyOf(V2) })).toEqual(
       NOTHING,
     );
+  });
+});
+
+describe("a history with more than one earlier policy", () => {
+  it("reads a v1 accept-all as the browser does", async () => {
+    const state = await decideOn(V1, (client) => client.acceptAll());
+    const tab = await load(state, V3, NOW, { history: V3_SNAPSHOTS });
+    const record = recordOf(state);
+    const browser = shown(tab.client);
+
+    expect(record).toMatchObject({
+      method: "accept-all",
+      policyVersion: "policy-1",
+    });
+    expect(browser).toEqual({
+      permittedPurposeIds: ["analytics", "sharing"],
+      prompt: true,
+    });
+    expectActiveDecision(
+      readCookie(cookie(state), V3, { history: V3_HISTORY }),
+      browser,
+      record,
+    );
+  });
+
+  it("reads a v2 decision as the browser does", async () => {
+    const state = await decideOn(V2, (client) => client.acceptAll());
+    const tab = await load(state, V3, NOW, { history: V3_SNAPSHOTS });
+    const record = recordOf(state);
+    const browser = shown(tab.client);
+
+    expect(record.policyVersion).toBe("policy-2");
+    expectActiveDecision(
+      readCookie(cookie(state), V3, { history: V3_HISTORY }),
+      browser,
+      record,
+    );
+  });
+
+  it("permits what a v3 tab keeps of a choice still being stored over a v1 accept-all", async () => {
+    const state = await decideOn(V1, (client) => client.acceptAll());
+    const { browser, result, staged } = await stageChoice(
+      state,
+      V3,
+      (client) =>
+        client.savePreferences([
+          "analytics",
+          "sharing",
+          "advertising",
+          "functional",
+          "personalization",
+        ]),
+      NOW,
+      { history: V3_SNAPSHOTS },
+    );
+
+    expect(result.outcome).toBe("pending");
+    expect(browser).toEqual({
+      permittedPurposeIds: ["analytics", "sharing"],
+      prompt: false,
+    });
+    const server = readCookie(cookie(staged), V3, { history: V3_HISTORY });
+    expect(server.permittedPurposeIds).toEqual(browser.permittedPurposeIds);
+    expect(server.prompt).toBe(browser.prompt);
+  });
+});
+
+describe("the status of a choice still being stored over a live earlier decision", () => {
+  async function pendingOver(version: Catalogue) {
+    const state = await decideOn(V1, (client) => client.acceptAll());
+    const staged = await stageChoice(
+      state,
+      version,
+      (client) => client.savePreferences(["analytics", "sharing"]),
+      NOW,
+      { history: [version.snapshot, V1.snapshot] },
+    );
+    expect(staged.result.outcome).toBe("pending");
+    return { record: recordOf(state), staged: staged.staged };
+  }
+
+  it("stays active under a change that asks again", async () => {
+    const { record, staged } = await pendingOver(V2);
+
+    expect(
+      readCookie(cookie(staged), V2, { history: historyOf(V2) }),
+    ).toMatchObject({
+      decidedAt: record.decidedAt,
+      expiresAt: record.expiresAt,
+      method: record.method,
+      policyVersion: record.policyVersion,
+      status: "active",
+    });
+  });
+
+  it("stays active under a change that leaves the decision current", async () => {
+    const { record, staged } = await pendingOver(V2R);
+
+    expect(
+      readCookie(cookie(staged), V2R, { history: historyOf(V2R) }),
+    ).toMatchObject({
+      decidedAt: record.decidedAt,
+      expiresAt: record.expiresAt,
+      method: record.method,
+      policyVersion: record.policyVersion,
+      status: "active",
+    });
+  });
+});
+
+describe("a pending candidate that carries another history entry", () => {
+  it("permits nothing the stored decision and the candidate do not both allow", async () => {
+    const state = await decideOn(V1, (client) => client.acceptAll());
+    const { result, staged } = await stageChoice(
+      state,
+      V3,
+      (client) => client.acceptAll(),
+      NOW,
+      { history: V3_SNAPSHOTS },
+    );
+    const pending = staged.pendingGrant;
+    if (pending?.kind !== "decision") {
+      throw new Error("The staged cookie has no pending choice.");
+    }
+    expect(result.outcome).toBe("pending");
+    const v2 = installed(V2);
+    const reidentified: PersistedConsentState = {
+      ...staged,
+      pendingGrant: {
+        ...pending,
+        candidate: {
+          ...pending.candidate,
+          catalogueDigest: v2.catalogueDigest,
+          decisionSurfaceDigest: v2.decisionSurfaceDigest,
+          policyVersion: v2.policyVersion,
+        },
+      },
+    };
+    const alone = readCookie(cookie(state), V3, { history: V3_HISTORY });
+    const server = readCookie(cookie(reidentified), V3, {
+      history: V3_HISTORY,
+    });
+    const granted = Object.keys(pending.candidate.decisions).filter(
+      (purposeId) => pending.candidate.decisions[purposeId] === "granted",
+    );
+
+    expect(alone.permittedPurposeIds).toEqual(
+      expect.arrayContaining([...server.permittedPurposeIds]),
+    );
+    expect(granted).toEqual(
+      expect.arrayContaining([...server.permittedPurposeIds]),
+    );
+    expect(server).toEqual({
+      permittedPurposeIds: [],
+      prompt: true,
+      reason: "invalid-record",
+      status: "invalid",
+    });
   });
 });
