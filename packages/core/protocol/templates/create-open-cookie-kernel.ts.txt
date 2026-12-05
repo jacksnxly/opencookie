@@ -83,6 +83,9 @@ interface Attempt {
   // Adopted from another tab's stored decision: nothing here writes the store.
   I?: true;
   S?: true;
+  // Kept purposes of a stored decision after another tab's write beat this
+  // attempt's; a retry spreads it, and a new choice starts without it.
+  K?: boolean;
   a: PersistedConsentState;
   b: RecordedEffect;
   c: PersistedDecisionRecord;
@@ -1369,6 +1372,7 @@ export function createOpenCookieKernel(
           ? projectConservativePersistenceFailure(stored, previous)
               .effectiveRecord
           : null;
+      attempt.K = conservativePrevious !== null;
     }
     const projection = projectConservativePersistenceFailure(
       conservativePrevious,
@@ -3796,16 +3800,15 @@ export function createOpenCookieKernel(
       const base = await persistedBase(true, intent);
       const record = base.record;
       const state = base.state;
-      // An empty store is unchanged for a tab that holds nothing of it and
-      // runs nothing a decision granted, or holds only what it read as
-      // expired, which any page may have removed. A tab that kept a purpose
-      // after another tab's write beat its own holds no stored state, yet
-      // must not keep that purpose with nothing stored.
+      // An empty store is unchanged for a tab that holds nothing of it, or
+      // only what it read as expired, which any page may have removed. A tab
+      // whose choice kept a purpose of the stored decision after another
+      // tab's write beat its own holds no stored state, yet must not keep
+      // that purpose with nothing stored.
       if (
         base.missing &&
         ((currentState === null &&
-          (snapshot.record === undefined ||
-            !snapshot.runtime.permittedPurposeIds.length)) ||
+          (!pending?.K || !snapshot.runtime.permittedPurposeIds.length)) ||
           currentState === lastExpired) &&
         seenState === currentState &&
         commandGeneration === seenCommand &&
