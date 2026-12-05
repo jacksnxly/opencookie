@@ -10,7 +10,7 @@ A decision records both the human policy version and deterministic catalogue ide
 
 <RunnableSample id="policy-version" title="policy-version.ts" />
 
-Configure the generic client with a current-inclusive `policyHistory`: the current verified snapshot plus each prior verified snapshot whose stored records remain supported. The runtime captures that bounded list once, verifies every identity, finds the snapshot that matches the stored record, and derives its own reason-coded change set. Do not supply a caller-authored affected-purpose list.
+Configure the generic client with a current-inclusive `policyHistory`: the current verified snapshot plus each prior verified snapshot whose stored records remain supported. The runtime captures that bounded list once, verifies every identity, finds the snapshot that matches the stored record, and derives its own reason-coded change set. Do not supply a caller-authored affected-purpose list. Pass that same list to the server reader so a decision the browser still honors permits the same unaffected purposes on the server; see [Read the decision on the server](/recipes/server-side-consent/#give-both-sides-the-same-policy).
 
 With valid history, unaffected decisions carry forward. Affected grants and new purposes become unresolved and stay blocked, while existing denials remain denied. Missing, duplicate, malformed, or digest-mismatched history fails closed. The current-only classic-script auto product has no trusted historical catalogue. On an identity mismatch, prior grants become unresolved and prompt again, denials remain denied, and a valid withdrawal remains withdrawn.
 
