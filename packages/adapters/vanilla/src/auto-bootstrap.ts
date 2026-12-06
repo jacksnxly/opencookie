@@ -220,15 +220,6 @@ function configuredGoogleInput(
       'data-oc-google-consent-mode must be either "basic" or "advanced".',
     );
   }
-  if (
-    adsDataRedaction !== undefined &&
-    adsDataRedaction !== "true" &&
-    adsDataRedaction !== "false"
-  ) {
-    throw new TypeError(
-      'data-oc-google-ads-data-redaction must be either "true" or "false".',
-    );
-  }
   const command = (
     document.defaultView as unknown as
       { readonly gtag?: AutoOpenCookieGoogleInput["command"] } | undefined
@@ -248,6 +239,16 @@ function configuredGoogleInput(
     ),
     mode,
   };
+}
+
+// Runs after the denied default, so Google keeps that default.
+function requireAdsDataRedactionValue(script: HTMLScriptElement): void {
+  const value = optionalAttribute(script.dataset["ocGoogleAdsDataRedaction"]);
+  if (value !== undefined && value !== "true" && value !== "false") {
+    throw new TypeError(
+      'data-oc-google-ads-data-redaction must be either "true" or "false".',
+    );
+  }
 }
 
 function serverGpcValue(
@@ -408,6 +409,7 @@ export function startAutoBootstrapInTurns(
     if (google !== undefined) {
       google = establishAutoGoogleConsentDefaults(google);
     }
+    requireAdsDataRedactionValue(script);
   } catch (error) {
     release();
     throw error;
@@ -483,7 +485,11 @@ function launchAutoBootstrap(
     storageKey,
     runtime,
   );
-  const google = runtime.google ?? configuredGoogleInput(document, script);
+  let google = runtime.google;
+  if (google === undefined) {
+    google = configuredGoogleInput(document, script);
+    requireAdsDataRedactionValue(script);
+  }
   const gpc = configuredGpcInput(document, script, factory.purposeId, now);
   const regionProfile = configuredRegionProfile(script, factory.purposeId);
 
