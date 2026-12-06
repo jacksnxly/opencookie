@@ -52,7 +52,7 @@ To ask for it, pass `adsDataRedaction: true` on `googleConsentMode` to `bootstra
 
 <RunnableSample id="ads-data-redaction" title="ads-data-redaction.ts" />
 
-`createGoogleConsentModeBroadcaster` from `@opencookie-dev/core/infrastructure` takes the same option: `establishDeniedDefaults()` reports `command-failed` when either call throws, and `update()` stays refused until a later attempt has sent both. The drop-in does not offer this setting yet.
+`createGoogleConsentModeBroadcaster` from `@opencookie-dev/core/infrastructure` takes the same option: `establishDeniedDefaults()` reports `command-failed` when either call throws, and `update()` stays refused until a later attempt has sent both. The drop-in asks for the same call with `data-oc-google-ads-data-redaction="true"`.
 
 ### With the drop-in
 
@@ -60,8 +60,9 @@ The one-line drop-in reads Consent Mode from attributes on its own `<script>` ta
 
 - `data-oc-google-consent-mode="basic"` or `"advanced"` turns it on.
 - `data-oc-google-analytics-resource`, `data-oc-google-ad-storage-resource`, `data-oc-google-ad-user-data-resource` and `data-oc-google-ad-personalization-resource` each name one declared resource (its `data-oc-resource` id). The matching signal is granted only while that resource is allowed.
+- `data-oc-google-ads-data-redaction="true"` sends `gtag("set", "ads_data_redaction", true)` right after the denied default. `"false"`, a blank value and omitting the attribute leave it off.
 
-The page must define `gtag` before the drop-in runs, usually with the standard inline `window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);}`. The drop-in sends the denied default in its own script task, before it builds anything else, so it precedes any later script, even from `<head>`, where it mounts once the body exists. Place the drop-in's tag before the Google tag and before any script that sends measurement commands; deferred scripts run in document order. The drop-in refuses to start, and logs why, when a mode is set but `gtag` is missing, when a mode is neither `basic` nor `advanced`, or when a resource mapping is given without a mode.
+The page must define `gtag` before the drop-in runs, usually with the standard inline `window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);}`. The drop-in sends the denied default in its own script task, before it builds anything else, so it precedes any later script, even from `<head>`, where it mounts once the body exists. Place the drop-in's tag before the Google tag and before any script that sends measurement commands; deferred scripts run in document order. The drop-in refuses to start, and logs why, when a mode is set but `gtag` is missing, when a mode is neither `basic` nor `advanced`, when a resource mapping is given without a mode, when ads data redaction is given without a mode, or when `data-oc-google-ads-data-redaction` is neither `"true"` nor `"false"`.
 
 <Aside type="caution" title="Advanced mode changes network behavior">
 [Google documents](https://developers.google.com/tag-platform/security/concepts/consent-mode) that Advanced Consent Mode loads Google tags before a choice and can send cookieless pings while consent is denied. Enable `mode: "advanced"` only as a deliberate operator decision after reviewing that pre-consent behavior. The verified sample above stays in Basic mode.
