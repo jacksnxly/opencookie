@@ -158,7 +158,7 @@ export function createAccessEnforcementReconciler(options: AccessEnforcementReco
 // @public (undocumented)
 export function createCookieDecisionStore(options: CookieDecisionStoreOptions): CookieDecisionStore;
 
-// @public (undocumented)
+// @public
 export function createGoogleConsentModeBroadcaster(options: GoogleConsentModeBroadcasterOptions): GoogleConsentModeBroadcaster;
 
 // @public (undocumented)
