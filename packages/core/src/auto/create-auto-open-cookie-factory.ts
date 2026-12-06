@@ -17,6 +17,7 @@ import {
 } from "../domain/policy-catalogue/define-auto-policy.js";
 import { resolveGpcRestrictions } from "../domain/privacy-preference-resolution/resolve-gpc-restrictions.js";
 import { resolveGpcSignal } from "../domain/privacy-preference-resolution/resolve-gpc-signal.js";
+import { captureDataProperty } from "../domain/shared/capture-data-property.js";
 import type { ProcessingRestrictionSet } from "../domain/shared/processing-restriction.js";
 import { resolveRegionOptOut } from "../domain/terminal-enforcement/region-profile.js";
 import { resolveAllOfEffectiveAccess } from "../domain/terminal-enforcement/resolve-effective-access.js";
@@ -112,7 +113,15 @@ export interface AutoOpenCookieGoogleResourceMapping {
   readonly analyticsStorageResourceIds?: readonly string[];
 }
 
-/** Raw Google Consent Mode configuration for the auto product. @public */
+/**
+ * Raw Google Consent Mode configuration for the auto product. When
+ * `establishAutoGoogleConsentDefaults` or `create` refuses its input, the
+ * all-denied default still goes out through `command` first, because Google
+ * treats a consent type that was never set as granted. A `command` defined
+ * by a getter is never called.
+ *
+ * @public
+ */
 export interface AutoOpenCookieGoogleInput {
   /**
    * Sends `gtag("set", "ads_data_redaction", true)` right after the denied
@@ -321,6 +330,30 @@ function autoReconcile(
   };
 }
 
+// Google treats an unset consent type as granted, so a refused setup still
+// sends the all-denied default when `command` is an own data property whose
+// value is a function. A getter is never called. The call uses the input as
+// its receiver. Nothing here throws, so the refusal's own error still leaves.
+function sendDeniedDefaultForRefusedGoogle(input: unknown): void {
+  try {
+    const command = captureDataProperty(input, "command")?.value;
+    if (
+      typeof command !== "function" ||
+      input === null ||
+      typeof input !== "object"
+    ) {
+      return;
+    }
+    createGoogleConsentModeBroadcaster({
+      command: (...call) => {
+        Reflect.apply(command, input, call);
+      },
+    }).establishDeniedDefaults();
+  } catch {
+    // A command that cannot be called leaves the refusal untouched.
+  }
+}
+
 /**
  * Sends the denied Google Consent Mode defaults now, before a factory exists.
  *
@@ -331,36 +364,48 @@ function autoReconcile(
  * default a later `create` repeats; updates pass through. It carries no
  * `adsDataRedaction`, because that call has already gone out and a client
  * created from the result must not send it again. It fails as `create`
- * would: an invalid input throws a TypeError, and a failing command throws.
+ * would: a refused input first sends the all-denied default through its
+ * `command`, when that is a function held as a plain property, then throws a
+ * TypeError; a failing command throws.
  *
  * @public
  */
 export function establishAutoGoogleConsentDefaults(
   input: AutoOpenCookieGoogleInput,
 ): AutoOpenCookieGoogleInput {
-  const [command, mapping, mode, adsDataRedaction] =
-    captureAutoGoogleValues(input);
-  const defaults = createGoogleConsentModeBroadcaster({
-    // A missing value leaves it off; the broadcaster refuses anything but a
-    // boolean before any call.
-    adsDataRedaction: adsDataRedaction as boolean,
-    command,
-    mode,
-  }).establishDeniedDefaults();
-  if (defaults.status !== "sent") {
-    throw new Error(
-      `Google Consent Mode defaults failed with status ${defaults.status}.`,
-    );
-  }
-  let repeated = false;
-  const forward: GoogleConsentModeCommand = (...call) => {
-    if (!repeated && call[1] === "default") {
-      repeated = true;
-      return;
+  let defaultsAttempted = false;
+  try {
+    const [command, mapping, mode, adsDataRedaction] =
+      captureAutoGoogleValues(input);
+    const broadcaster = createGoogleConsentModeBroadcaster({
+      // A missing value leaves it off; the broadcaster refuses anything but a
+      // boolean before any call.
+      adsDataRedaction: adsDataRedaction as boolean,
+      command,
+      mode,
+    });
+    // The constructor's refusal is still before any Consent Mode call. Once
+    // the defaults are attempted, a failure sends nothing more.
+    defaultsAttempted = true;
+    const defaults = broadcaster.establishDeniedDefaults();
+    if (defaults.status !== "sent") {
+      throw new Error(
+        `Google Consent Mode defaults failed with status ${defaults.status}.`,
+      );
     }
-    command(...call);
-  };
-  return Object.freeze({ command: forward, mapping, mode });
+    let repeated = false;
+    const forward: GoogleConsentModeCommand = (...call) => {
+      if (!repeated && call[1] === "default") {
+        repeated = true;
+        return;
+      }
+      command(...call);
+    };
+    return Object.freeze({ command: forward, mapping, mode });
+  } catch (error) {
+    if (!defaultsAttempted) sendDeniedDefaultForRefusedGoogle(input);
+    throw error;
+  }
 }
 
 /**
@@ -400,83 +445,99 @@ export function createAutoOpenCookieFactory(
   });
 
   const create = (options: AutoOpenCookieRuntimeOptions): OpenCookie => {
-    const [
-      runtimeBroadcast,
-      controllers,
-      google,
-      gpc,
-      idGenerator,
-      initialTime,
-      now,
-      onEnforcementReady,
-      onListenerError,
-      persistence,
-      runtimeReconcile,
-      resources,
-      regionProfile,
-    ] = captureAutoOpenCookieRuntimeValues(options);
-    const optOut = resolveRegionOptOut(
-      regionProfile,
-      policy.snapshot.policy.purposes,
-    );
-    const resourcePolicy = defineAutoResourcePolicy(policy, resources);
-    const store = autoDecisionStore(persistence, consentDurationMs);
-    const privacyRestrictions = autoPrivacyRestrictions(gpc, policy.purposeId);
-    const projectionContext: ConsentRuntimeProjectionContext = Object.freeze({
-      ...(optOut === undefined ? {} : { optOut }),
-      policyHistory: Object.freeze([policy.snapshot]),
-      policySnapshot: policy.snapshot,
-      ...(privacyRestrictions === undefined ? {} : { privacyRestrictions }),
-      projectPolicy: projectCurrentConsentPolicy,
-      // Each resource serves the one purpose, so the any-of rule stays out.
-      resolveAccess: resolveAllOfEffectiveAccess,
-      resourcePolicy,
-    });
-    let broadcaster: GoogleConsentModeBroadcaster | undefined;
-    if (google !== undefined) {
-      broadcaster = createGoogleConsentModeBroadcaster({
-        // A missing value leaves it off; the broadcaster refuses anything but a
-        // boolean before any call.
-        adsDataRedaction: google[3] as boolean,
-        command: google[0],
-        mode: google[2],
+    let defaultsAttempted = false;
+    try {
+      const [
+        runtimeBroadcast,
+        controllers,
+        google,
+        gpc,
+        idGenerator,
+        initialTime,
+        now,
+        onEnforcementReady,
+        onListenerError,
+        persistence,
+        runtimeReconcile,
+        resources,
+        regionProfile,
+      ] = captureAutoOpenCookieRuntimeValues(options);
+      const optOut = resolveRegionOptOut(
+        regionProfile,
+        policy.snapshot.policy.purposes,
+      );
+      const resourcePolicy = defineAutoResourcePolicy(policy, resources);
+      const store = autoDecisionStore(persistence, consentDurationMs);
+      const privacyRestrictions = autoPrivacyRestrictions(
+        gpc,
+        policy.purposeId,
+      );
+      const projectionContext: ConsentRuntimeProjectionContext = Object.freeze({
+        ...(optOut === undefined ? {} : { optOut }),
+        policyHistory: Object.freeze([policy.snapshot]),
+        policySnapshot: policy.snapshot,
+        ...(privacyRestrictions === undefined ? {} : { privacyRestrictions }),
+        projectPolicy: projectCurrentConsentPolicy,
+        // Each resource serves the one purpose, so the any-of rule stays out.
+        resolveAccess: resolveAllOfEffectiveAccess,
+        resourcePolicy,
       });
-      const defaults = broadcaster.establishDeniedDefaults();
-      if (defaults.status !== "sent") {
-        throw new Error(
-          `Google Consent Mode defaults failed with status ${defaults.status}.`,
+      let broadcaster: GoogleConsentModeBroadcaster | undefined;
+      if (google !== undefined) {
+        broadcaster = createGoogleConsentModeBroadcaster({
+          // A missing value leaves it off; the broadcaster refuses anything but a
+          // boolean before any call.
+          adsDataRedaction: google[3] as boolean,
+          command: google[0],
+          mode: google[2],
+        });
+        // The constructor's refusal is still before any Consent Mode call.
+        // Once the defaults are attempted, a failure sends nothing more.
+        defaultsAttempted = true;
+        const defaults = broadcaster.establishDeniedDefaults();
+        if (defaults.status !== "sent") {
+          throw new Error(
+            `Google Consent Mode defaults failed with status ${defaults.status}.`,
+          );
+        }
+      }
+      const broadcast = autoBroadcast(runtimeBroadcast, google, broadcaster);
+      const enforcement = autoAccessEnforcement(controllers);
+      const reconcile = autoReconcile(runtimeReconcile, enforcement);
+
+      const client = createOpenCookieKernel(
+        Object.freeze({
+          ...(broadcast === undefined ? {} : { broadcast }),
+          consentDurationMs,
+          ...(consentId === undefined ? {} : { consentId }),
+          idGenerator,
+          ...(initialTime === undefined ? {} : { initialTime }),
+          ...(locale === undefined ? {} : { locale }),
+          now,
+          ...(onListenerError === undefined ? {} : { onListenerError }),
+          ...(reconcile === undefined ? {} : { reconcile }),
+          store,
+        }),
+        captureNoopAftercare,
+        projectionContext,
+      );
+      if (onEnforcementReady !== undefined) {
+        const enforceCurrentAccess =
+          enforcement === undefined
+            ? () => Promise.resolve()
+            : () => enforcement(client.getSnapshot().runtime.effectiveAccess);
+        Object.freeze(enforceCurrentAccess);
+        onEnforcementReady(enforceCurrentAccess);
+      }
+      return client;
+    } catch (error) {
+      if (!defaultsAttempted) {
+        sendDeniedDefaultForRefusedGoogle(
+          captureDataProperty(options, "google")?.value,
         );
       }
+      throw error;
     }
-    const broadcast = autoBroadcast(runtimeBroadcast, google, broadcaster);
-    const enforcement = autoAccessEnforcement(controllers);
-    const reconcile = autoReconcile(runtimeReconcile, enforcement);
-
-    const client = createOpenCookieKernel(
-      Object.freeze({
-        ...(broadcast === undefined ? {} : { broadcast }),
-        consentDurationMs,
-        ...(consentId === undefined ? {} : { consentId }),
-        idGenerator,
-        ...(initialTime === undefined ? {} : { initialTime }),
-        ...(locale === undefined ? {} : { locale }),
-        now,
-        ...(onListenerError === undefined ? {} : { onListenerError }),
-        ...(reconcile === undefined ? {} : { reconcile }),
-        store,
-      }),
-      captureNoopAftercare,
-      projectionContext,
-    );
-    if (onEnforcementReady !== undefined) {
-      const enforceCurrentAccess =
-        enforcement === undefined
-          ? () => Promise.resolve()
-          : () => enforcement(client.getSnapshot().runtime.effectiveAccess);
-      Object.freeze(enforceCurrentAccess);
-      onEnforcementReady(enforceCurrentAccess);
-    }
-    return client;
   };
 
   return Object.freeze({
