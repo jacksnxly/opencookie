@@ -9,8 +9,11 @@ import {
 // The drop-in reads data-oc-google-ads-data-redaction. "true" sends
 // gtag("set", "ads_data_redaction", true) right after the denied default.
 // "false", a blank value and no attribute leave it off. Any other value is
-// refused before Google is called, and so is "true" without consent mode. A
-// set call that throws stops the drop-in before anything optional runs.
+// refused once the denied default is sent, so Google keeps that default; the
+// direct start refuses it before Google is called. The attribute without
+// consent mode, an invalid mode and a missing gtag are refused before Google
+// is called. A set call that throws stops the drop-in before anything
+// optional runs.
 
 function idGenerator(): (kind: "record" | "transition") => string {
   let sequence = 0;
