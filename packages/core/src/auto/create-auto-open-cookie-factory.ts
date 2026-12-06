@@ -330,15 +330,23 @@ function autoReconcile(
   };
 }
 
+// The commands establishAutoGoogleConsentDefaults returned. Each has already
+// sent its default and drops the one default a later create repeats.
+const establishedGoogleCommands = new WeakSet();
+
 // Google treats an unset consent type as granted, so a refused setup still
 // sends the all-denied default when `command` is an own data property whose
 // value is a function. A getter is never called, and the input is the call's
-// receiver, as in capture. Nothing here throws: the capture gives undefined
-// for anything it cannot read, and the broadcaster catches a failing command,
-// so the refusal's own error still leaves.
+// receiver, as in capture. An established command gets nothing, so its drop
+// stays for the create that follows. Nothing here throws: the capture gives
+// undefined for anything it cannot read, and the broadcaster catches a
+// failing command, so the refusal's own error still leaves.
 function sendDeniedDefaultForRefusedGoogle(input: unknown): void {
   const command = captureDataProperty(input, "command")?.value;
-  if (typeof command === "function") {
+  if (
+    typeof command === "function" &&
+    !establishedGoogleCommands.has(command)
+  ) {
     createGoogleConsentModeBroadcaster({
       command: (...call) => {
         Reflect.apply(command, input, call);
@@ -394,6 +402,7 @@ export function establishAutoGoogleConsentDefaults(
       }
       command(...call);
     };
+    establishedGoogleCommands.add(forward);
     return Object.freeze({ command: forward, mapping, mode });
   } catch (error) {
     if (!defaultsAttempted) sendDeniedDefaultForRefusedGoogle(input);
