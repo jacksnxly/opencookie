@@ -392,51 +392,17 @@ function derivedChangeSet(
 }
 
 /**
- * Derives selective reconsent only from captured, identity-matched policy
- * history. The returned plan never replaces the visitor's persisted record.
- *
- * @public
+ * The steps that follow a successful identity check. The public reconciler
+ * captures and verifies first, then calls this with what that check produced.
  */
-function reconcileConsentPolicy(
-  input: ConsentPolicyReconciliationInput,
+function reconcileVerifiedConsentPolicy(
+  policy: ConsentPolicyInput,
+  current: PolicySnapshot,
+  historySnapshots: readonly PolicySnapshot[],
+  historyValid: boolean,
+  capturedRecord: ReturnType<typeof snapshotStoredConsentRecord>,
+  now: unknown,
 ): ConsentPolicyReconciliation {
-  const source = objectValue(input);
-  const current = capturePolicySnapshot(
-    source === undefined ? undefined : ownValue(source, "currentPolicy"),
-  );
-  if (source === undefined || current === undefined) {
-    return conservativeResult(INVALID_CURRENT_POLICY, undefined, "invalid", [
-      { code: "invalid-policy-snapshot", path: "currentPolicy" },
-    ]);
-  }
-  const capturedRecord = snapshotStoredConsentRecord(
-    ownValue(source, "record"),
-  );
-  const now = ownValue(source, "now");
-  const history = capturePolicyHistory(ownValue(source, "policyHistory"));
-  const snapshots = Object.freeze([current, ...history.snapshots]);
-  const verifications = snapshots.map((snapshot) =>
-    verifySnapshotIdentity(snapshot),
-  );
-  const verifiedCurrent = verifications[0];
-  const verifiedHistory = verifications.slice(1);
-  const policy = verifiedCurrent?.policy ?? unverifiedPolicy(current);
-  if (verifiedCurrent?.matches !== true) {
-    return conservativeResult(
-      policy,
-      capturedRecord.ok ? capturedRecord.record : undefined,
-      "invalid",
-      [{ code: "invalid-policy-snapshot", path: "currentPolicy" }],
-    );
-  }
-  if (verifiedHistory.some((verification) => verification?.matches !== true)) {
-    return conservativeResult(
-      policy,
-      capturedRecord.ok ? capturedRecord.record : undefined,
-      "invalid",
-      [{ code: "invalid-policy-snapshot", path: "policyHistory" }],
-    );
-  }
   if (!capturedRecord.ok) {
     return conservativeResult(policy, undefined, "invalid", [
       { code: "invalid-consent-record", path: capturedRecord.path },
@@ -448,12 +414,12 @@ function reconcileConsentPolicy(
       { code: "invalid-current-time", path: "now" },
     ]);
   }
-  if (!history.valid) {
+  if (!historyValid) {
     return conservativeResult(policy, record, "invalid", [
       { code: "invalid-policy-history", path: "policyHistory" },
     ]);
   }
-  if (hasDuplicateHistory(history.snapshots)) {
+  if (hasDuplicateHistory(historySnapshots)) {
     return conservativeResult(policy, record, "invalid", [
       { code: "policy-history-duplicate", path: "policyHistory" },
     ]);
@@ -462,7 +428,7 @@ function reconcileConsentPolicy(
     record,
     now as number,
     current,
-    history.snapshots,
+    historySnapshots,
   );
 
   const currentEvaluation = evaluateConsent(record, policy, now as number);
@@ -484,7 +450,7 @@ function reconcileConsentPolicy(
     ]);
   }
 
-  const matchingHistory = history.snapshots.filter((snapshot) =>
+  const matchingHistory = historySnapshots.filter((snapshot) =>
     sameRecordIdentity(snapshot, record),
   );
   if (matchingHistory.length === 0) {
@@ -543,5 +509,61 @@ function reconcileConsentPolicy(
     policy,
     planReconsent(record, policy, changeSet.value),
     record,
+  );
+}
+
+/**
+ * Derives selective reconsent only from captured, identity-matched policy
+ * history. The returned plan never replaces the visitor's persisted record.
+ *
+ * @public
+ */
+function reconcileConsentPolicy(
+  input: ConsentPolicyReconciliationInput,
+): ConsentPolicyReconciliation {
+  const source = objectValue(input);
+  const current = capturePolicySnapshot(
+    source === undefined ? undefined : ownValue(source, "currentPolicy"),
+  );
+  if (source === undefined || current === undefined) {
+    return conservativeResult(INVALID_CURRENT_POLICY, undefined, "invalid", [
+      { code: "invalid-policy-snapshot", path: "currentPolicy" },
+    ]);
+  }
+  const capturedRecord = snapshotStoredConsentRecord(
+    ownValue(source, "record"),
+  );
+  const now = ownValue(source, "now");
+  const history = capturePolicyHistory(ownValue(source, "policyHistory"));
+  const snapshots = Object.freeze([current, ...history.snapshots]);
+  const verifications = snapshots.map((snapshot) =>
+    verifySnapshotIdentity(snapshot),
+  );
+  const verifiedCurrent = verifications[0];
+  const verifiedHistory = verifications.slice(1);
+  const policy = verifiedCurrent?.policy ?? unverifiedPolicy(current);
+  if (verifiedCurrent?.matches !== true) {
+    return conservativeResult(
+      policy,
+      capturedRecord.ok ? capturedRecord.record : undefined,
+      "invalid",
+      [{ code: "invalid-policy-snapshot", path: "currentPolicy" }],
+    );
+  }
+  if (verifiedHistory.some((verification) => verification?.matches !== true)) {
+    return conservativeResult(
+      policy,
+      capturedRecord.ok ? capturedRecord.record : undefined,
+      "invalid",
+      [{ code: "invalid-policy-snapshot", path: "policyHistory" }],
+    );
+  }
+  return reconcileVerifiedConsentPolicy(
+    policy,
+    current,
+    history.snapshots,
+    history.valid,
+    capturedRecord,
+    now,
   );
 }
