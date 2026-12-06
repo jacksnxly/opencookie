@@ -182,6 +182,9 @@ function configuredGoogleInput(
   script: HTMLScriptElement,
 ): AutoOpenCookieGoogleInput | undefined {
   const mode = optionalAttribute(script.dataset["ocGoogleConsentMode"]);
+  const adsDataRedaction = optionalAttribute(
+    script.dataset["ocGoogleAdsDataRedaction"],
+  );
   const resourceAttributes = {
     adPersonalizationResourceIds: optionalAttribute(
       script.dataset["ocGoogleAdPersonalizationResource"],
@@ -205,11 +208,25 @@ function configuredGoogleInput(
         "Google resource mappings require data-oc-google-consent-mode.",
       );
     }
+    if (adsDataRedaction !== undefined) {
+      throw new TypeError(
+        "Google ads data redaction requires data-oc-google-consent-mode.",
+      );
+    }
     return undefined;
   }
   if (mode !== "basic" && mode !== "advanced") {
     throw new TypeError(
       'data-oc-google-consent-mode must be either "basic" or "advanced".',
+    );
+  }
+  if (
+    adsDataRedaction !== undefined &&
+    adsDataRedaction !== "true" &&
+    adsDataRedaction !== "false"
+  ) {
+    throw new TypeError(
+      'data-oc-google-ads-data-redaction must be either "true" or "false".',
     );
   }
   const command = (
@@ -222,6 +239,7 @@ function configuredGoogleInput(
     );
   }
   return {
+    ...(adsDataRedaction === "true" ? { adsDataRedaction: true } : {}),
     command,
     mapping: Object.fromEntries(
       Object.entries(resourceAttributes).flatMap(([key, value]) =>
