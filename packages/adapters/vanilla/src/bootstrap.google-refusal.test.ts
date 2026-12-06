@@ -110,3 +110,48 @@ describe("a Consent Mode wait time the bootstrap refuses", () => {
     },
   );
 });
+
+/** A page whose parser is still in <head>: no body, readyState "loading". */
+function parsingHead() {
+  const { document, window } = parsedPage();
+  document.body.remove();
+  let readyState: DocumentReadyState = "loading";
+  Object.defineProperty(document, "readyState", {
+    configurable: true,
+    get: () => readyState,
+  });
+  const finishParsing = () => {
+    document.documentElement.append(document.createElement("body"));
+    readyState = "interactive";
+    document.dispatchEvent(
+      new window.Event("DOMContentLoaded") as unknown as Event,
+    );
+  };
+  return { document, finishParsing, window };
+}
+
+// From <head>, the default goes out in the calling task, before any later
+// script, also when the wait time is then refused.
+describe("a wait time refused from <head> while the page is parsing", () => {
+  it("sends the all-denied default in the calling task, then rejects", async () => {
+    const { calls, gtag } = recorder();
+    const { document, finishParsing, window } = parsingHead();
+
+    const started = bootstrapOpenCookieFromHead({
+      document,
+      googleConsentMode: {
+        command: gtag,
+        purposeMapping: { analyticsStoragePurposeIds: ["analytics"] },
+        waitForUpdateMs: 500,
+      },
+      policyDefinition: POLICY,
+    });
+    expect(calls).toEqual([DEFAULT]);
+    finishParsing();
+
+    await expect(started).rejects.toThrow(ADVANCED_ONLY);
+    expect(calls).toEqual([DEFAULT]);
+    expect(document.querySelector("[data-oc-root]")).toBeNull();
+    window.close();
+  });
+});
