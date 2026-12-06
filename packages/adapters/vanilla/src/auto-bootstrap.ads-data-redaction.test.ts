@@ -54,11 +54,14 @@ function openPage(
   options: {
     readonly failSet?: boolean;
     readonly includeConsentMode?: boolean;
+    readonly includeGtag?: boolean;
     readonly mapAdStorage?: boolean;
+    readonly mode?: string;
     readonly redaction?: string;
   } = {},
 ) {
   const includeConsentMode = options.includeConsentMode !== false;
+  const includeGtag = options.includeGtag !== false;
   const mapAdStorage = options.mapAdStorage !== false;
   const window = new Window({ url: "https://shop.example.test/" });
   const document = window.document as unknown as Document;
@@ -73,7 +76,10 @@ function openPage(
   script.dataset["ocPurposeDescription"] =
     "Understand which advertisements were useful.";
   if (includeConsentMode) {
-    script.setAttribute("data-oc-google-consent-mode", "advanced");
+    script.setAttribute(
+      "data-oc-google-consent-mode",
+      options.mode ?? "advanced",
+    );
   }
   if (mapAdStorage) {
     script.setAttribute("data-oc-google-ad-storage-resource", "ads");
@@ -89,7 +95,9 @@ function openPage(
       throw new Error("The tag refused the call.");
     }
   };
-  Object.assign(window, { gtag });
+  if (includeGtag) {
+    Object.assign(window, { gtag });
+  }
   const runtime = {
     idGenerator: idGenerator(),
     now: () => 1_700_000_000_000,
@@ -181,7 +189,7 @@ describe("ads data redaction on the drop-in", () => {
   );
 
   it.each(["yes", "TRUE", "1", "on"])(
-    "refuses %j before Google is called",
+    "sends the denied default, then refuses %j",
     async (redaction) => {
       const { document, googleCalls, runtime, script, window } = openPage({
         redaction,
@@ -193,6 +201,39 @@ describe("ads data redaction on the drop-in", () => {
           starting = launched;
           return launched;
         }).toThrow(VALUE_ERROR);
+        expect(googleCalls).toEqual([DEFAULT]);
+        expect(
+          document.querySelectorAll("[data-oc-active-resource]"),
+        ).toHaveLength(0);
+      } finally {
+        if (starting !== undefined) {
+          await starting.then(
+            (started) => {
+              started.destroy();
+            },
+            () => undefined,
+          );
+        }
+        window.close();
+      }
+    },
+  );
+
+  it.each(["true", "false", "yes"])(
+    "refuses %j without consent mode before Google is called",
+    async (redaction) => {
+      const { document, googleCalls, runtime, script, window } = openPage({
+        includeConsentMode: false,
+        mapAdStorage: false,
+        redaction,
+      });
+      let starting: ReturnType<typeof startAutoBootstrapInTurns> | undefined;
+      try {
+        expect(() => {
+          const launched = startAutoBootstrapInTurns(document, script, runtime);
+          starting = launched;
+          return launched;
+        }).toThrow(REQUIRES_MODE);
         expect(googleCalls).toEqual([]);
       } finally {
         if (starting !== undefined) {
@@ -208,11 +249,10 @@ describe("ads data redaction on the drop-in", () => {
     },
   );
 
-  it('refuses "true" without consent mode before Google is called', async () => {
+  it('refuses mode "advance" before it reads ads data redaction "yes"', async () => {
     const { document, googleCalls, runtime, script, window } = openPage({
-      includeConsentMode: false,
-      mapAdStorage: false,
-      redaction: "true",
+      mode: "advance",
+      redaction: "yes",
     });
     let starting: ReturnType<typeof startAutoBootstrapInTurns> | undefined;
     try {
@@ -220,7 +260,11 @@ describe("ads data redaction on the drop-in", () => {
         const launched = startAutoBootstrapInTurns(document, script, runtime);
         starting = launched;
         return launched;
-      }).toThrow(REQUIRES_MODE);
+      }).toThrow(
+        new TypeError(
+          'data-oc-google-consent-mode must be either "basic" or "advanced".',
+        ),
+      );
       expect(googleCalls).toEqual([]);
     } finally {
       if (starting !== undefined) {
@@ -231,6 +275,52 @@ describe("ads data redaction on the drop-in", () => {
           () => undefined,
         );
       }
+      window.close();
+    }
+  });
+
+  it('refuses a missing gtag before it reads ads data redaction "yes"', async () => {
+    const { document, googleCalls, runtime, script, window } = openPage({
+      includeGtag: false,
+      redaction: "yes",
+    });
+    let starting: ReturnType<typeof startAutoBootstrapInTurns> | undefined;
+    try {
+      expect(() => {
+        const launched = startAutoBootstrapInTurns(document, script, runtime);
+        starting = launched;
+        return launched;
+      }).toThrow(
+        new TypeError(
+          "Google Consent Mode requires a gtag command function before OpenCookie starts.",
+        ),
+      );
+      expect(googleCalls).toEqual([]);
+    } finally {
+      if (starting !== undefined) {
+        await starting.then(
+          (started) => {
+            started.destroy();
+          },
+          () => undefined,
+        );
+      }
+      window.close();
+    }
+  });
+
+  it('refuses "yes" from the direct start and sends nothing', () => {
+    const { document, googleCalls, runtime, script, window } = openPage({
+      redaction: "yes",
+    });
+    let started: ReturnType<typeof startAutoBootstrap> | undefined;
+    try {
+      expect(() => {
+        started = startAutoBootstrap(document, script, runtime);
+      }).toThrow(VALUE_ERROR);
+      expect(googleCalls).toEqual([]);
+    } finally {
+      started?.destroy();
       window.close();
     }
   });
