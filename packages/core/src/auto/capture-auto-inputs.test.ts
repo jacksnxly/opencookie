@@ -357,6 +357,23 @@ describe("captureAutoOpenCookieRuntimeOptions", () => {
     ).toThrow(new TypeError("Invalid auto consent runtime options."));
   });
 
+  it("keeps ads data redaction on the captured Google object", () => {
+    const command = (): void => undefined;
+    const captured = captureAutoOpenCookieRuntimeOptions({
+      ...validRuntimeOptions(),
+      google: { adsDataRedaction: true, command, mode: "advanced" },
+    });
+
+    expect(captured.google).toHaveProperty("adsDataRedaction", true);
+
+    const without = captureAutoOpenCookieRuntimeOptions({
+      ...validRuntimeOptions(),
+      google: { command, mode: "advanced" },
+    });
+
+    expect(without.google).not.toHaveProperty("adsDataRedaction");
+  });
+
   it("canonicalizes every Google resource mapping identifier", () => {
     const captured = captureAutoOpenCookieRuntimeOptions({
       ...validRuntimeOptions(),
