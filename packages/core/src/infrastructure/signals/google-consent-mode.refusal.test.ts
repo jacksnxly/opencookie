@@ -154,3 +154,20 @@ describe("a broadcaster that refuses its options", () => {
     },
   );
 });
+
+// The refusal reads only a command the options hold themselves. One they
+// inherit, as from a class, gets nothing, like a getter.
+describe("a refused broadcaster whose command is inherited", () => {
+  it("sends nothing through it and keeps its own error", () => {
+    const calls: unknown[][] = [];
+    class Options {
+      readonly adsDataRedaction = "true";
+      command(...call: unknown[]): void {
+        calls.push(call);
+      }
+    }
+
+    expect(() => create(new Options())).toThrow(BOOLEAN);
+    expect(calls).toEqual([]);
+  });
+});
