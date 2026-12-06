@@ -357,6 +357,18 @@ function sendDeniedDefaultForRefusedGoogle(input: unknown): void {
   }
 }
 
+// The broadcaster refuses a non-boolean adsDataRedaction too, but only after
+// it sends the all-denied default through any command, one
+// establishAutoGoogleConsentDefaults returned included. Refused here first, at
+// the point where the broadcaster would refuse it, the value takes the path of
+// any other refused option: sendDeniedDefaultForRefusedGoogle, which sends
+// nothing through an established command.
+function refuseNonBooleanAdsDataRedaction(value: unknown): void {
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new TypeError("Consent Mode adsDataRedaction must be a boolean.");
+  }
+}
+
 /**
  * Sends the denied Google Consent Mode defaults now, before a factory exists.
  *
@@ -381,17 +393,16 @@ export function establishAutoGoogleConsentDefaults(
   try {
     const [command, mapping, mode, adsDataRedaction] =
       captureAutoGoogleValues(input);
-    // The broadcaster sends the all-denied default before it refuses an
-    // option, so from there on a failure sends nothing more.
-    defaultsAttempted = true;
+    refuseNonBooleanAdsDataRedaction(adsDataRedaction);
     const broadcaster = createGoogleConsentModeBroadcaster({
-      // A missing value leaves it off. The broadcaster sends the all-denied
-      // default before it refuses an option, so from there on a failure
-      // sends nothing more.
+      // A missing value leaves it off; anything but a boolean was refused
+      // above, so the broadcaster refuses nothing here.
       adsDataRedaction: adsDataRedaction as boolean,
       command,
       mode,
     });
+    // Once the defaults are attempted, a failure sends nothing more.
+    defaultsAttempted = true;
     const defaults = broadcaster.establishDeniedDefaults();
     if (defaults.status !== "sent") {
       throw new Error(
@@ -490,17 +501,16 @@ export function createAutoOpenCookieFactory(
       });
       let broadcaster: GoogleConsentModeBroadcaster | undefined;
       if (google !== undefined) {
-        // The broadcaster sends the all-denied default before it refuses an
-        // option, so from there on a failure sends nothing more.
-        defaultsAttempted = true;
+        refuseNonBooleanAdsDataRedaction(google[3]);
         broadcaster = createGoogleConsentModeBroadcaster({
-          // A missing value leaves it off. The broadcaster sends the all-denied
-          // default before it refuses an option, so from there on a failure
-          // sends nothing more.
+          // A missing value leaves it off; anything but a boolean was refused
+          // above, so the broadcaster refuses nothing here.
           adsDataRedaction: google[3] as boolean,
           command: google[0],
           mode: google[2],
         });
+        // Once the defaults are attempted, a failure sends nothing more.
+        defaultsAttempted = true;
         const defaults = broadcaster.establishDeniedDefaults();
         if (defaults.status !== "sent") {
           throw new Error(
