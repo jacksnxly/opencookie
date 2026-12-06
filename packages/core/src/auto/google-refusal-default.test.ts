@@ -6,7 +6,10 @@ import {
   type AutoOpenCookieGoogleInput,
   type AutoOpenCookieRuntimeOptions,
 } from "../auto.js";
-import { createSequentialIdGenerator } from "./auto-product-test-fixtures.test-helper.js";
+import {
+  createMemoryStorage,
+  createSequentialIdGenerator,
+} from "./auto-product-test-fixtures.test-helper.js";
 
 // Google counts a consent type that was never set as granted. So when core
 // auto refuses a Google setup, it first sends the all-denied default through
@@ -248,5 +251,67 @@ describe("what a refusal sends around the defaults", () => {
     await client.initialize();
 
     expect(calls).toEqual([DEFAULT]);
+  });
+});
+
+// An input built from one establishAutoGoogleConsentDefaults returned holds
+// that function's command, whose default has already gone out. A refused
+// adsDataRedaction on such an input sends nothing through it, as a refusal of
+// any other option does: the command keeps its drop for the create that
+// follows, and no default reaches the site's command after a client's update.
+describe("what a refused adsDataRedaction sends through an established command", () => {
+  it.each([[1], ["true"]])(
+    "keeps the dropped default when create refuses adsDataRedaction %j",
+    async (adsDataRedaction) => {
+      const { calls, command } = recorder();
+      const google = establish({ command, mode: "advanced" });
+
+      expect(() => create({ ...google, adsDataRedaction })).toThrow(
+        BOOLEAN_ERROR,
+      );
+      const client = create(google);
+      await client.initialize();
+
+      expect(calls).toEqual([DEFAULT]);
+    },
+  );
+
+  it("keeps the dropped default when establish refuses adsDataRedaction on an input built from it", async () => {
+    const { calls, command } = recorder();
+    const google = establish({ command, mode: "advanced" });
+
+    expect(() => establish({ ...google, adsDataRedaction: "true" })).toThrow(
+      BOOLEAN_ERROR,
+    );
+    const client = create(google);
+    await client.initialize();
+
+    expect(calls).toEqual([DEFAULT]);
+  });
+
+  it("sends no default after a client's update when a later create refuses adsDataRedaction", async () => {
+    const { calls, command } = recorder();
+    const google = establish({
+      command,
+      mapping: { adStorageResourceIds: ["ads"] },
+      mode: "advanced",
+    });
+    const client = create(google, {
+      persistence: {
+        kind: "local-storage",
+        storage: createMemoryStorage().storage,
+      },
+      resources: [{ id: "ads", serviceId: "ads-service" }],
+    });
+    await client.initialize();
+    await client.acceptAll();
+    expect(calls.at(-1)?.[1]).toBe("update");
+    const sent = [...calls];
+
+    expect(() => create({ ...google, adsDataRedaction: "true" })).toThrow(
+      BOOLEAN_ERROR,
+    );
+
+    expect(calls).toEqual(sent);
   });
 });
