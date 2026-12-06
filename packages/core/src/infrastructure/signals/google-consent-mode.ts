@@ -198,15 +198,19 @@ export function createGoogleConsentModeBroadcaster(
   // The all-denied default goes out before the TypeError, with no wait time
   // and no ads data redaction setting. `command` is read once as a data
   // property so a getter never runs, then called with `options` as its
-  // receiver. A throw from that call is swallowed.
+  // receiver. `Reflect.apply` refuses anything that is not a function, so
+  // that and a command that throws end in the same catch, and the refusal's
+  // own error leaves.
   const refuse = (message: string): never => {
-    const command = captureDataProperty(options, "command")?.value;
-    if (typeof command === "function") {
-      try {
-        Reflect.apply(command, options, ["consent", "default", denied]);
-      } catch {
-        // The refusal's own error leaves.
-      }
+    try {
+      Reflect.apply(
+        captureDataProperty(options, "command")
+          ?.value as GoogleConsentModeCommand,
+        options,
+        ["consent", "default", denied],
+      );
+    } catch {
+      // Not a function, or the command threw.
     }
     throw new TypeError(message);
   };
