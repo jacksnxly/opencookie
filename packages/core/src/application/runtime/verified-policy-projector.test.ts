@@ -55,8 +55,8 @@ function createVerifiedPolicyProjector(
   currentPolicy: PolicySnapshot,
   policyHistory?: readonly PolicySnapshot[],
 ): VerifiedPolicyProjector | undefined {
-  const createVerifiedPolicyProjector =
-    createVerifiedPolicyProjectorExport as CreateVerifiedPolicyProjector;
+  const createVerifiedPolicyProjector: CreateVerifiedPolicyProjector =
+    createVerifiedPolicyProjectorExport;
   return createVerifiedPolicyProjector(currentPolicy, policyHistory);
 }
 
