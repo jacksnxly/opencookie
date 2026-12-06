@@ -181,7 +181,7 @@ describe("ads_data_redaction through the bootstrap", () => {
   });
 
   it.each([["true"], [1]])(
-    "refuses adsDataRedaction %j before anything is sent",
+    "sends the all-denied default, then refuses adsDataRedaction %j",
     (value) => {
       const { calls, gtag } = recorder();
       const { document, window } = parsedPage();
@@ -199,9 +199,31 @@ describe("ads_data_redaction through the bootstrap", () => {
       ).toThrow(
         new TypeError("Consent Mode adsDataRedaction must be a boolean."),
       );
-      expect(calls).toEqual([]);
+      expect(calls).toEqual([DEFAULT]);
       expect(document.querySelector("[data-oc-root]")).toBeNull();
       window.close();
     },
   );
+
+  it('sends the all-denied default from <head>, then rejects adsDataRedaction "true"', async () => {
+    const { calls, gtag } = recorder();
+    const { document, window } = parsedPage();
+
+    await expect(
+      bootstrapOpenCookieFromHead({
+        document,
+        googleConsentMode: {
+          adsDataRedaction: "true",
+          command: gtag,
+          purposeMapping: PURPOSES,
+        } as never,
+        policyDefinition: POLICY,
+      }),
+    ).rejects.toThrow(
+      new TypeError("Consent Mode adsDataRedaction must be a boolean."),
+    );
+    expect(calls).toEqual([DEFAULT]);
+    expect(document.querySelector("[data-oc-root]")).toBeNull();
+    window.close();
+  });
 });
