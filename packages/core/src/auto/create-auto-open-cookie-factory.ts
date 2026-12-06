@@ -321,26 +321,6 @@ function autoReconcile(
   };
 }
 
-function googleConsentModeOptions(
-  command: GoogleConsentModeCommand,
-  mode: "advanced" | "basic",
-  adsDataRedaction: unknown,
-): {
-  readonly adsDataRedaction?: boolean;
-  readonly command: GoogleConsentModeCommand;
-  readonly mode: "advanced" | "basic";
-} {
-  // The broadcaster refuses a non-boolean before any call. The cast forwards
-  // that value; this function does not check it again.
-  return adsDataRedaction === undefined
-    ? { command, mode }
-    : {
-        adsDataRedaction: adsDataRedaction as boolean,
-        command,
-        mode,
-      };
-}
-
 /**
  * Sends the denied Google Consent Mode defaults now, before a factory exists.
  *
@@ -360,9 +340,13 @@ export function establishAutoGoogleConsentDefaults(
 ): AutoOpenCookieGoogleInput {
   const [command, mapping, mode, adsDataRedaction] =
     captureAutoGoogleValues(input);
-  const defaults = createGoogleConsentModeBroadcaster(
-    googleConsentModeOptions(command, mode, adsDataRedaction),
-  ).establishDeniedDefaults();
+  const defaults = createGoogleConsentModeBroadcaster({
+    // A missing value leaves it off; the broadcaster refuses anything but a
+    // boolean before any call.
+    adsDataRedaction: adsDataRedaction as boolean,
+    command,
+    mode,
+  }).establishDeniedDefaults();
   if (defaults.status !== "sent") {
     throw new Error(
       `Google Consent Mode defaults failed with status ${defaults.status}.`,
@@ -450,9 +434,13 @@ export function createAutoOpenCookieFactory(
     });
     let broadcaster: GoogleConsentModeBroadcaster | undefined;
     if (google !== undefined) {
-      broadcaster = createGoogleConsentModeBroadcaster(
-        googleConsentModeOptions(google[0], google[2], google[3]),
-      );
+      broadcaster = createGoogleConsentModeBroadcaster({
+        // A missing value leaves it off; the broadcaster refuses anything but a
+        // boolean before any call.
+        adsDataRedaction: google[3] as boolean,
+        command: google[0],
+        mode: google[2],
+      });
       const defaults = broadcaster.establishDeniedDefaults();
       if (defaults.status !== "sent") {
         throw new Error(
