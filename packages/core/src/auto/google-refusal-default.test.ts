@@ -1,0 +1,203 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  createAutoOpenCookieFactory,
+  establishAutoGoogleConsentDefaults,
+  type AutoOpenCookieGoogleInput,
+  type AutoOpenCookieRuntimeOptions,
+} from "../auto.js";
+import { createSequentialIdGenerator } from "./auto-product-test-fixtures.test-helper.js";
+
+// Google counts a consent type that was never set as granted. So when core
+// auto refuses a Google setup, it first sends the all-denied default through
+// the setup's command, then throws the same error as before. Only the default
+// goes out, never the ads data redaction set. A getter is never run to find
+// the command, a command that throws there leaves the refusal's own error,
+// and defaults that already went out are not sent again.
+
+const DEFAULT = [
+  "consent",
+  "default",
+  {
+    ad_personalization: "denied",
+    ad_storage: "denied",
+    ad_user_data: "denied",
+    analytics_storage: "denied",
+  },
+];
+const SET = ["set", "ads_data_redaction", true];
+const INVALID = new TypeError("Invalid auto consent runtime options.");
+const BOOLEAN_ERROR = new TypeError(
+  "Consent Mode adsDataRedaction must be a boolean.",
+);
+const COMMAND_FAILED =
+  "Google Consent Mode defaults failed with status command-failed.";
+
+function recorder(failsOnSet = false) {
+  const calls: unknown[][] = [];
+  const command = (...call: unknown[]): void => {
+    calls.push(call);
+    if (failsOnSet && call[0] === "set") {
+      throw new Error("The tag refused the call.");
+    }
+  };
+  return { calls, command };
+}
+
+// Refused inputs carry values the types do not allow, so each one is passed
+// through unknown, as in capture-auto-inputs.test.ts.
+function establish(input: unknown): AutoOpenCookieGoogleInput {
+  return establishAutoGoogleConsentDefaults(input as AutoOpenCookieGoogleInput);
+}
+
+function create(google: unknown, extra: Record<string, unknown> = {}) {
+  return createAutoOpenCookieFactory({ consentDurationMs: 60_000 }).create({
+    google,
+    idGenerator: createSequentialIdGenerator(),
+    now: () => 1_000,
+    persistence: { kind: "unavailable" },
+    ...extra,
+  } as unknown as AutoOpenCookieRuntimeOptions);
+}
+
+const REFUSED = [
+  [
+    "an invalid mode",
+    (command: unknown) => ({ command, mode: "advance" }),
+    INVALID,
+  ],
+  ["no mode", (command: unknown) => ({ command }), INVALID],
+  [
+    "a mapping that capture refuses",
+    (command: unknown) => ({
+      command,
+      mapping: { adStorageResourceIds: ["ads​"] },
+      mode: "advanced",
+    }),
+    INVALID,
+  ],
+  [
+    "an unknown key",
+    (command: unknown) => ({ command, mode: "advanced", waitForUpdateMs: 500 }),
+    INVALID,
+  ],
+  [
+    'adsDataRedaction "yes"',
+    (command: unknown) => ({
+      adsDataRedaction: "yes",
+      command,
+      mode: "advanced",
+    }),
+    BOOLEAN_ERROR,
+  ],
+  [
+    "adsDataRedaction 1",
+    (command: unknown) => ({ adsDataRedaction: 1, command, mode: "basic" }),
+    BOOLEAN_ERROR,
+  ],
+] as const;
+
+describe("a refused Google setup on core auto", () => {
+  it.each(REFUSED)(
+    "establish sends the denied default, then refuses %s",
+    (_label, build, error) => {
+      const { calls, command } = recorder();
+      expect(() => establish(build(command))).toThrow(error);
+      expect(calls).toEqual([DEFAULT]);
+    },
+  );
+
+  it.each(REFUSED)(
+    "create sends the denied default, then refuses %s",
+    (_label, build, error) => {
+      const { calls, command } = recorder();
+      expect(() => create(build(command))).toThrow(error);
+      expect(calls).toEqual([DEFAULT]);
+    },
+  );
+
+  it("create sends the denied default when another option is refused", () => {
+    const { calls, command } = recorder();
+    expect(() =>
+      create({ command, mode: "advanced" }, { surprise: true }),
+    ).toThrow(INVALID);
+    expect(calls).toEqual([DEFAULT]);
+  });
+
+  it("sends no ads data redaction set with the default on a refusal", () => {
+    const established = recorder();
+    expect(() =>
+      establish({
+        adsDataRedaction: true,
+        command: established.command,
+        mode: "advance",
+      }),
+    ).toThrow(INVALID);
+    expect(established.calls).toEqual([DEFAULT]);
+
+    const created = recorder();
+    expect(() =>
+      create({
+        adsDataRedaction: true,
+        command: created.command,
+        mode: "advance",
+      }),
+    ).toThrow(INVALID);
+    expect(created.calls).toEqual([DEFAULT]);
+  });
+
+  it("never runs a getter to find the command, and then sends nothing", () => {
+    const { calls, command } = recorder();
+    let reads = 0;
+    const google = {
+      mode: "advance",
+      get command() {
+        reads += 1;
+        return command;
+      },
+    };
+    expect(() => establish(google)).toThrow(INVALID);
+    expect(() => create(google)).toThrow(INVALID);
+    expect(reads).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  it("throws the refusal's own error when the command throws on the default", () => {
+    const command = (): void => {
+      throw new Error("gtag is broken");
+    };
+    expect(() => establish({ command, mode: "advance" })).toThrow(INVALID);
+    expect(() => create({ command, mode: "advance" })).toThrow(INVALID);
+  });
+
+  it("refuses a command that is not a function with the same error", () => {
+    expect(() => establish({ command: "gtag", mode: "advanced" })).toThrow(
+      INVALID,
+    );
+    expect(() => create({ command: "gtag", mode: "advanced" })).toThrow(
+      INVALID,
+    );
+  });
+
+  it("sends no second default when the defaults themselves fail", () => {
+    const established = recorder(true);
+    expect(() =>
+      establish({
+        adsDataRedaction: true,
+        command: established.command,
+        mode: "advanced",
+      }),
+    ).toThrow(COMMAND_FAILED);
+    expect(established.calls).toEqual([DEFAULT, SET]);
+
+    const created = recorder(true);
+    expect(() =>
+      create({
+        adsDataRedaction: true,
+        command: created.command,
+        mode: "advanced",
+      }),
+    ).toThrow(COMMAND_FAILED);
+    expect(created.calls).toEqual([DEFAULT, SET]);
+  });
+});
