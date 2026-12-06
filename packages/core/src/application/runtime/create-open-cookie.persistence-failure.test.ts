@@ -3047,11 +3047,7 @@ describe("createOpenCookie persistence failure correction", () => {
     releaseCleanup.resolve();
     await expect(first).resolves.toMatchObject({ outcome: "invalidated" });
     await expect(second).resolves.toMatchObject({ outcome: "committed" });
-    expect(memory.stored()?.record?.decisions).toEqual({
-      analytics: "granted",
-      personalization: "denied",
-    });
-    expect(memory.stored()?.pendingGrant).toBeUndefined();
+    expect(memory.stored()).toEqual({ record: original });
     expect(client.getSnapshot()).not.toHaveProperty("pendingGrant");
   });
 
