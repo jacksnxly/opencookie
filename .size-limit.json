@@ -32,7 +32,7 @@
   {
     "name": "core auto ESM",
     "path": "packages/core/dist/auto.js",
-    "limit": "27419 B",
+    "limit": "27533 B",
     "gzip": true
   },
   {
