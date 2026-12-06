@@ -136,6 +136,7 @@ export interface AutoOpenCookieFactory {
 
 // @public
 export interface AutoOpenCookieGoogleInput {
+    readonly adsDataRedaction?: boolean;
     // (undocumented)
     readonly command: GoogleConsentModeCommand;
     // (undocumented)
