@@ -332,25 +332,18 @@ function autoReconcile(
 
 // Google treats an unset consent type as granted, so a refused setup still
 // sends the all-denied default when `command` is an own data property whose
-// value is a function. A getter is never called. The call uses the input as
-// its receiver. Nothing here throws, so the refusal's own error still leaves.
+// value is a function. A getter is never called, and the input is the call's
+// receiver, as in capture. Nothing here throws: the capture gives undefined
+// for anything it cannot read, and the broadcaster catches a failing command,
+// so the refusal's own error still leaves.
 function sendDeniedDefaultForRefusedGoogle(input: unknown): void {
-  try {
-    const command = captureDataProperty(input, "command")?.value;
-    if (
-      typeof command !== "function" ||
-      input === null ||
-      typeof input !== "object"
-    ) {
-      return;
-    }
+  const command = captureDataProperty(input, "command")?.value;
+  if (typeof command === "function") {
     createGoogleConsentModeBroadcaster({
       command: (...call) => {
         Reflect.apply(command, input, call);
       },
     }).establishDeniedDefaults();
-  } catch {
-    // A command that cannot be called leaves the refusal untouched.
   }
 }
 
