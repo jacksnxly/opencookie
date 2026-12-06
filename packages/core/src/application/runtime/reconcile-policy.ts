@@ -29,6 +29,7 @@ import type {
   ConsentPolicyReconciliationIssue,
   PolicyReconciler,
 } from "../../reconciliation/contract.js";
+import type { ConsentRuntimePolicyProjector } from "./consent-policy-reconciliation-contract.js";
 import { MAX_POLICY_HISTORY_LENGTH } from "./policy-history-constraints.js";
 
 const INVALID_POLICY_SNAPSHOT = Symbol("invalid-policy-snapshot");
@@ -566,4 +567,80 @@ function reconcileConsentPolicy(
     capturedRecord,
     now,
   );
+}
+
+/**
+ * A policy projector that has already captured and verified its snapshots.
+ * `project` skips that work only for those exact objects.
+ */
+export interface VerifiedPolicyProjector {
+  readonly currentPolicy: PolicySnapshot;
+  readonly policyHistory: readonly PolicySnapshot[];
+  readonly project: ConsentRuntimePolicyProjector;
+}
+
+/**
+ * Captures and verifies `currentPolicy` and `policyHistory` once. Returns
+ * `undefined` when a snapshot cannot be captured or does not match its
+ * policy, or when the history is not a valid array. An omitted history is
+ * empty.
+ */
+export function createVerifiedPolicyProjector(
+  currentPolicy: PolicySnapshot,
+  policyHistory?: readonly PolicySnapshot[],
+): VerifiedPolicyProjector | undefined {
+  const current = capturePolicySnapshot(currentPolicy);
+  if (current === undefined) return undefined;
+
+  let historySnapshots: readonly PolicySnapshot[];
+  if (policyHistory === undefined) {
+    historySnapshots = Object.freeze([]);
+  } else {
+    const history = capturePolicyHistory(policyHistory);
+    if (!history.valid) return undefined;
+    historySnapshots = history.snapshots;
+  }
+
+  const verifiedCurrent = verifySnapshotIdentity(current);
+  if (verifiedCurrent?.matches !== true) return undefined;
+  for (const snapshot of historySnapshots) {
+    if (verifySnapshotIdentity(snapshot)?.matches !== true) return undefined;
+  }
+
+  const policy = verifiedCurrent.policy;
+  const trusted = new Set<unknown>([current, ...historySnapshots]);
+  const project: ConsentRuntimePolicyProjector = (input) => {
+    const source = objectValue(input);
+    if (source === undefined || ownValue(source, "currentPolicy") !== current) {
+      return reconcileConsentPolicy(input);
+    }
+    const historyEntries = captureDataArray(
+      ownValue(source, "policyHistory"),
+      MAX_POLICY_HISTORY_LENGTH,
+      (entry) => entry,
+      () => undefined,
+    );
+    if (
+      historyEntries === undefined ||
+      !historyEntries.every((entry): entry is PolicySnapshot =>
+        trusted.has(entry),
+      )
+    ) {
+      return reconcileConsentPolicy(input);
+    }
+    return reconcileVerifiedConsentPolicy(
+      policy,
+      current,
+      historyEntries,
+      true,
+      snapshotStoredConsentRecord(ownValue(source, "record")),
+      ownValue(source, "now"),
+    );
+  };
+
+  return Object.freeze({
+    currentPolicy: current,
+    policyHistory: historySnapshots,
+    project,
+  });
 }
