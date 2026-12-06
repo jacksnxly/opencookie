@@ -117,8 +117,10 @@ export interface AutoOpenCookieGoogleResourceMapping {
  * Raw Google Consent Mode configuration for the auto product. When
  * `establishAutoGoogleConsentDefaults` or `create` refuses its input, the
  * all-denied default still goes out through `command` first, because Google
- * treats a consent type that was never set as granted. A `command` defined
- * by a getter is never called.
+ * treats a consent type that was never set as granted. Nothing goes out when
+ * `command`, or `create`'s `google` option, is defined by a getter, which is
+ * never run, or when `command` is one `establishAutoGoogleConsentDefaults`
+ * returned, whose default has already gone out.
  *
  * @public
  */
@@ -366,7 +368,8 @@ function sendDeniedDefaultForRefusedGoogle(input: unknown): void {
  * `adsDataRedaction`, because that call has already gone out and a client
  * created from the result must not send it again. It fails as `create`
  * would: a refused input first sends the all-denied default through its
- * `command`, when that is a function held as a plain property, then throws a
+ * `command`, when that is a function held as a plain property and not one
+ * this function returned, whose default has already gone out, then throws a
  * TypeError; a failing command throws.
  *
  * @public
