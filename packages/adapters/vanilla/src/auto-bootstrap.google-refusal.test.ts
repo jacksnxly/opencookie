@@ -8,8 +8,9 @@ import { startAutoBootstrapInTurns } from "./auto-bootstrap.js";
 // through the page's gtag, then refuses to start with the same error as
 // before. Here gtag pushes each call onto window.dataLayer, as Google's
 // snippet does. When core refuses the setup, core sends the default and the
-// drop-in sends no second one. Without gtag there is nothing to call, so
-// nothing is sent.
+// drop-in sends no second one. A page without gtag is in
+// auto-bootstrap.gtag-stub.test.ts: with a mode, the drop-in defines Google's
+// stub and queues the default through it; without one, nothing is sent.
 
 function idGenerator(): (kind: "record" | "transition") => string {
   let sequence = 0;
@@ -159,24 +160,6 @@ describe("a refused Google setup on the drop-in", () => {
       }
     },
   );
-
-  it("sends nothing when a mode is set but gtag is missing", async () => {
-    const page = snippetPage(
-      { "data-oc-google-consent-mode": "advanced" },
-      "missing",
-    );
-    try {
-      await refuse(
-        page,
-        new TypeError(
-          "Google Consent Mode requires a gtag command function before OpenCookie starts.",
-        ),
-      );
-      expect(page.dataLayer).toEqual([]);
-    } finally {
-      page.window.close();
-    }
-  });
 
   it("throws the refusal's own error when gtag throws on the default", async () => {
     const page = snippetPage(
