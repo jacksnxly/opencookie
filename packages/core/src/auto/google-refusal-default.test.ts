@@ -6,6 +6,7 @@ import {
   type AutoOpenCookieGoogleInput,
   type AutoOpenCookieRuntimeOptions,
 } from "../auto.js";
+import { createGoogleConsentModeBroadcaster } from "../infrastructure.js";
 import {
   createMemoryStorage,
   createSequentialIdGenerator,
@@ -313,5 +314,48 @@ describe("what a refused adsDataRedaction sends through an established command",
     );
 
     expect(calls).toEqual(sent);
+  });
+});
+
+// Core auto refuses a non-boolean adsDataRedaction itself, where the
+// broadcaster would, so both refuse the same values with the same error, and
+// core auto sends one all-denied default either way: a value only the
+// broadcaster refused would reach its refusal, and a second default would go
+// out.
+describe("core auto's adsDataRedaction check and the broadcaster's", () => {
+  const refusal = (run: () => unknown): string | null => {
+    try {
+      run();
+      return null;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+
+  it.each([
+    [undefined],
+    [true],
+    [false],
+    ["true"],
+    ["false"],
+    [1],
+    [0],
+    [null],
+    [{}],
+  ])("agree on %j, and core auto sends one default", (adsDataRedaction) => {
+    const { calls, command } = recorder();
+    const auto = refusal(() =>
+      establish({ adsDataRedaction, command, mode: "advanced" }),
+    );
+    const broadcaster = refusal(() =>
+      createGoogleConsentModeBroadcaster({
+        adsDataRedaction,
+        command: () => undefined,
+        mode: "advanced",
+      } as never),
+    );
+
+    expect(auto).toBe(broadcaster);
+    expect(calls.filter((call) => call[1] === "default")).toEqual([DEFAULT]);
   });
 });
