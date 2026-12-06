@@ -381,16 +381,17 @@ export function establishAutoGoogleConsentDefaults(
   try {
     const [command, mapping, mode, adsDataRedaction] =
       captureAutoGoogleValues(input);
+    // The broadcaster sends the all-denied default before it refuses an
+    // option, so from there on a failure sends nothing more.
+    defaultsAttempted = true;
     const broadcaster = createGoogleConsentModeBroadcaster({
-      // A missing value leaves it off; the broadcaster refuses anything but a
-      // boolean before any call.
+      // A missing value leaves it off. The broadcaster sends the all-denied
+      // default before it refuses an option, so from there on a failure
+      // sends nothing more.
       adsDataRedaction: adsDataRedaction as boolean,
       command,
       mode,
     });
-    // The constructor's refusal is still before any Consent Mode call. Once
-    // the defaults are attempted, a failure sends nothing more.
-    defaultsAttempted = true;
     const defaults = broadcaster.establishDeniedDefaults();
     if (defaults.status !== "sent") {
       throw new Error(
@@ -489,16 +490,17 @@ export function createAutoOpenCookieFactory(
       });
       let broadcaster: GoogleConsentModeBroadcaster | undefined;
       if (google !== undefined) {
+        // The broadcaster sends the all-denied default before it refuses an
+        // option, so from there on a failure sends nothing more.
+        defaultsAttempted = true;
         broadcaster = createGoogleConsentModeBroadcaster({
-          // A missing value leaves it off; the broadcaster refuses anything but a
-          // boolean before any call.
+          // A missing value leaves it off. The broadcaster sends the all-denied
+          // default before it refuses an option, so from there on a failure
+          // sends nothing more.
           adsDataRedaction: google[3] as boolean,
           command: google[0],
           mode: google[2],
         });
-        // The constructor's refusal is still before any Consent Mode call.
-        // Once the defaults are attempted, a failure sends nothing more.
-        defaultsAttempted = true;
         const defaults = broadcaster.establishDeniedDefaults();
         if (defaults.status !== "sent") {
           throw new Error(
