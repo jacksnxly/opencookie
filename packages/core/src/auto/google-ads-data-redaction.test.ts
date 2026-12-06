@@ -10,8 +10,9 @@ import { createSequentialIdGenerator } from "./auto-product-test-fixtures.test-h
 
 // The auto product's Google input carries adsDataRedaction. True sends
 // gtag("set", "ads_data_redaction", true) with the denied default. False and
-// a missing key send no set. A value that is not a boolean is refused before
-// any call, and a set call that throws means the defaults were not established.
+// a missing key send no set. A value that is not a boolean is refused after
+// the denied default, with no set, and a set call that throws means the
+// defaults were not established.
 
 const DENIED = {
   ad_personalization: "denied",
@@ -137,7 +138,7 @@ describe("ads data redaction on the auto Google input", () => {
   });
 
   it.each(["true", 1, null])(
-    "refuses adsDataRedaction %j from establish and create before any call",
+    "refuses adsDataRedaction %j from establish and create after the denied default",
     (value) => {
       const { calls, input } = recorder();
       const google = input(value, true);
@@ -145,8 +146,9 @@ describe("ads data redaction on the auto Google input", () => {
       expect(() => establishAutoGoogleConsentDefaults(google)).toThrow(
         BOOLEAN_ERROR,
       );
+      expect(calls).toEqual([DEFAULT]);
       expect(() => createClient(google)).toThrow(BOOLEAN_ERROR);
-      expect(calls).toEqual([]);
+      expect(calls).toEqual([DEFAULT, DEFAULT]);
     },
   );
 
