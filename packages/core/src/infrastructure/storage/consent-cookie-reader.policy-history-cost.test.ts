@@ -14,19 +14,21 @@ import {
   type OpenCookie,
   type PersistedConsentState,
 } from "../../index.js";
-import { projectConsentRuntimeState } from "../../application/runtime/project-consent-runtime.js";
+import { projectConsentRuntimeStateWith } from "../../application/runtime/project-consent-runtime-kernel.js";
 import {
   createConsentCookieReader,
   type InstalledOpenCookiePolicy,
 } from "../../server.js";
 
 vi.mock(
-  import("../../application/runtime/project-consent-runtime.js"),
+  import("../../application/runtime/project-consent-runtime-kernel.js"),
   async (importOriginal) => {
     const actual = await importOriginal();
     return {
       ...actual,
-      projectConsentRuntimeState: vi.fn(actual.projectConsentRuntimeState),
+      projectConsentRuntimeStateWith: vi.fn(
+        actual.projectConsentRuntimeStateWith,
+      ),
     };
   },
 );
@@ -37,7 +39,7 @@ vi.mock(
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
 const DURATION = 180 * DAY;
-const project = vi.mocked(projectConsentRuntimeState);
+const project = vi.mocked(projectConsentRuntimeStateWith);
 
 const purpose = (id: string): PolicyPurposeDefinition => ({
   dataCategoryIds: ["usage-event"],
