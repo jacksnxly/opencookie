@@ -349,6 +349,7 @@ export interface CapturedAutoGoogleMapping {
 }
 
 export interface CapturedAutoGoogleInput {
+  readonly adsDataRedaction?: unknown;
   readonly command: GoogleConsentModeCommand;
   readonly mapping: CapturedAutoGoogleMapping;
   readonly mode: "advanced" | "basic";
@@ -638,7 +639,12 @@ function capturedGoogleObject(
 ): CapturedAutoGoogleInput | undefined {
   return value === undefined
     ? undefined
-    : Object.freeze({ command: value[0], mapping: value[1], mode: value[2] });
+    : Object.freeze({
+        ...(value[3] === undefined ? {} : { adsDataRedaction: value[3] }),
+        command: value[0],
+        mapping: value[1],
+        mode: value[2],
+      });
 }
 
 function capturedControllers(
