@@ -3288,10 +3288,10 @@ export function createOpenCookieKernel(
             base &&
             (failed || widens(base))
           ) {
-            // A newer choice replaces the attempts still running. A grant
-            // stops before it can write or activate. A failed write keeps its
+            // A newer choice replaces attempts that have not activated. An
+            // activated grant finishes its own steps. A failed write keeps its
             // result; its cleanup must not match this staging or disturb it.
-            const tracked = liveAttempts();
+            const tracked = liveAttempts().filter((attempt) => attempt.y === 0);
             let replacedTransition = false;
             for (const prior of tracked) {
               if (prior.z === undefined) {
