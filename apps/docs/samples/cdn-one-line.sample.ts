@@ -2,7 +2,7 @@ import { Window } from "happy-dom";
 
 // docs:consumer-path: index.html
 // docs:display:start
-export const openCookieCdn = String.raw`<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.6.0/dist/auto.iife.js" integrity="sha384-ZZJfGnxjSUwvIEH7dLoQQ8MfqEW4a/A4A31WN6murD/GQHwX2c6KhiPtaWykBlGz" crossorigin="anonymous" data-oc-policy-version="2026-08-22" data-oc-storage-key="oc_consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Measure site usage without identifying visitors."></script>`;
+export const openCookieCdn = String.raw`<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.6.0/dist/auto.iife.js" integrity="sha384-DKjFHGIeSZ3j3Rnv52fSZjyHhX7DDPvEgFPORfTPsX4ziPGe89vccLpAd2CwhTWP" crossorigin="anonymous" data-oc-policy-version="2026-08-22" data-oc-storage-key="oc_consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Measure site usage without identifying visitors."></script>`;
 // docs:display:end
 
 export function run(): void {
@@ -17,7 +17,7 @@ export function run(): void {
   const expected = {
     src: "https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.6.0/dist/auto.iife.js",
     integrity:
-      "sha384-ZZJfGnxjSUwvIEH7dLoQQ8MfqEW4a/A4A31WN6murD/GQHwX2c6KhiPtaWykBlGz",
+      "sha384-DKjFHGIeSZ3j3Rnv52fSZjyHhX7DDPvEgFPORfTPsX4ziPGe89vccLpAd2CwhTWP",
     crossorigin: "anonymous",
     "data-oc-policy-version": "2026-08-22",
     "data-oc-storage-key": "oc_consent",
