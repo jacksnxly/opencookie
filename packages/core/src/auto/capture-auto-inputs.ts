@@ -64,7 +64,7 @@ const GPC_KEYS = ["navigationId", "observations"] as const;
 
 const GPC_OBSERVATION_KEYS = ["observedAtMs", "source", "value"] as const;
 
-const GOOGLE_KEYS = ["command", "mapping", "mode"] as const;
+const GOOGLE_KEYS = ["adsDataRedaction", "command", "mapping", "mode"] as const;
 
 const GOOGLE_MAPPING_KEYS = [
   "adPersonalizationResourceIds",
@@ -358,6 +358,7 @@ export type CapturedAutoGoogleValues = readonly [
   command: GoogleConsentModeCommand,
   mapping: CapturedAutoGoogleMapping,
   mode: "advanced" | "basic",
+  adsDataRedaction: unknown,
 ];
 
 export interface CapturedAutoController {
@@ -628,6 +629,7 @@ function capturedGoogleValues(
     ) as GoogleConsentModeCommand,
     mapping,
     mode,
+    ownDataValue(source, "adsDataRedaction", fail),
   ]);
 }
 

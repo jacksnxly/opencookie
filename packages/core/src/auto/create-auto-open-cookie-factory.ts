@@ -114,6 +114,16 @@ export interface AutoOpenCookieGoogleResourceMapping {
 
 /** Raw Google Consent Mode configuration for the auto product. @public */
 export interface AutoOpenCookieGoogleInput {
+  /**
+   * Sends `gtag("set", "ads_data_redaction", true)` right after the denied
+   * default. While `ad_storage` is denied, Google then redacts ad click
+   * identifiers in Google Ads and Floodlight requests; it has no effect once
+   * `ad_storage` is granted. `command` receives this call too, so pass `gtag`
+   * or a function that forwards every call to it: one that keeps only Consent
+   * Mode calls drops it, and nothing is redacted. Off by default.
+   * `establishAutoGoogleConsentDefaults` sends the call with the defaults.
+   */
+  readonly adsDataRedaction?: boolean;
   readonly command: GoogleConsentModeCommand;
   readonly mapping?: AutoOpenCookieGoogleResourceMapping;
   readonly mode: "advanced" | "basic";
@@ -311,26 +321,48 @@ function autoReconcile(
   };
 }
 
+function googleConsentModeOptions(
+  command: GoogleConsentModeCommand,
+  mode: "advanced" | "basic",
+  adsDataRedaction: unknown,
+): {
+  readonly adsDataRedaction?: boolean;
+  readonly command: GoogleConsentModeCommand;
+  readonly mode: "advanced" | "basic";
+} {
+  // The broadcaster refuses a non-boolean before any call. The cast forwards
+  // that value; this function does not check it again.
+  return adsDataRedaction === undefined
+    ? { command, mode }
+    : {
+        adsDataRedaction: adsDataRedaction as boolean,
+        command,
+        mode,
+      };
+}
+
 /**
  * Sends the denied Google Consent Mode defaults now, before a factory exists.
  *
  * The defaults must precede any measurement command, but building the factory
- * and its client in that same task is what makes a cold first load long. The
+ * and its client in that same task is what makes a cold first load long. When
+ * `adsDataRedaction` is true, that call goes out with the defaults. The
  * returned input is the captured one with a command that drops the one
- * default a later `create` repeats; updates pass through. It fails as
- * `create` would: an invalid input throws a TypeError, and a failing command
- * throws.
+ * default a later `create` repeats; updates pass through. It carries no
+ * `adsDataRedaction`, because that call has already gone out and a client
+ * created from the result must not send it again. It fails as `create`
+ * would: an invalid input throws a TypeError, and a failing command throws.
  *
  * @public
  */
 export function establishAutoGoogleConsentDefaults(
   input: AutoOpenCookieGoogleInput,
 ): AutoOpenCookieGoogleInput {
-  const [command, mapping, mode] = captureAutoGoogleValues(input);
-  const defaults = createGoogleConsentModeBroadcaster({
-    command,
-    mode,
-  }).establishDeniedDefaults();
+  const [command, mapping, mode, adsDataRedaction] =
+    captureAutoGoogleValues(input);
+  const defaults = createGoogleConsentModeBroadcaster(
+    googleConsentModeOptions(command, mode, adsDataRedaction),
+  ).establishDeniedDefaults();
   if (defaults.status !== "sent") {
     throw new Error(
       `Google Consent Mode defaults failed with status ${defaults.status}.`,
@@ -418,10 +450,9 @@ export function createAutoOpenCookieFactory(
     });
     let broadcaster: GoogleConsentModeBroadcaster | undefined;
     if (google !== undefined) {
-      broadcaster = createGoogleConsentModeBroadcaster({
-        command: google[0],
-        mode: google[2],
-      });
+      broadcaster = createGoogleConsentModeBroadcaster(
+        googleConsentModeOptions(google[0], google[2], google[3]),
+      );
       const defaults = broadcaster.establishDeniedDefaults();
       if (defaults.status !== "sent") {
         throw new Error(
