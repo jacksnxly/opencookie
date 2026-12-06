@@ -2389,18 +2389,23 @@ export function createOpenCookieKernel(
     const adoptedMissing = currentState === null;
     const runtimeBefore = snapshot.runtime;
     const permittedBefore = runtimeBefore.permittedPurposeIds;
+    const statusBefore = snapshot.lastPersistenceStatus;
     attempt.x = true;
     blockAttempt(attempt);
     publish();
     return correction(attempt).then(() =>
       queue(0, () => {
-        if (pending === attempt) pending = undefined;
+        const showedPending = pending === attempt;
+        // A missing read keeps the pending grant the page already showed.
+        // Clearing it first would publish that record with nothing in flight.
+        if (showedPending && !adoptedMissing) pending = undefined;
         const adoptedState = currentState;
         const terminalAuthority =
           authorityIntent?.d === true && ownsCommand(authorityIntent)
             ? authorityIntent
             : undefined;
         if (terminalAuthority) {
+          if (showedPending) pending = undefined;
           const conservativeRecord = currentRecord
             ? toConsentRecord(
                 projectConservativePersistenceFailure(
@@ -2428,24 +2433,25 @@ export function createOpenCookieKernel(
           return;
         }
         const candidate = runtimeFor(currentRecord, highWater);
-        // An empty store is not the page's record. Confirming that record
-        // would permit a purpose the page did not permit, including an
-        // opt-out purpose it had already stopped.
-        const runtime =
+        // An empty store is not the page's record. Confirming it would show
+        // that record as saved and could permit a purpose the page did not,
+        // including an opt-out purpose it had already stopped. Keep the
+        // status and pending grant the page showed before the read.
+        const widened =
           adoptedMissing &&
           candidate.permittedPurposeIds.some(
             (purposeId) => !permittedBefore.includes(purposeId),
-          )
-            ? runtimeBefore
-            : candidate;
+          );
+        const runtime = widened ? runtimeBefore : candidate;
         snapshot = makeSnapshot(
           "ready",
           runtime,
-          "confirmed",
+          adoptedMissing ? statusBefore : "confirmed",
           EMPTY,
           prompt(runtime),
         );
         publish();
+        if (adoptedMissing && showedPending) pending = undefined;
       }),
     );
   };
