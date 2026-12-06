@@ -2419,6 +2419,9 @@ export function createOpenCookieKernel(
     if (!attempt || known.some((state) => same(state, currentState))) {
       return undefined;
     }
+    const adoptedMissing = currentState === null;
+    const runtimeBefore = snapshot.runtime;
+    const permittedBefore = runtimeBefore.permittedPurposeIds;
     attempt.x = true;
     blockAttempt(attempt);
     publish();
@@ -2457,7 +2460,17 @@ export function createOpenCookieKernel(
           install(adopted, adoptedState);
           return;
         }
-        const runtime = runtimeFor(currentRecord, highWater);
+        const candidate = runtimeFor(currentRecord, highWater);
+        // An empty store is not the page's record. Confirming that record
+        // would permit a purpose the page did not permit, including an
+        // opt-out purpose it had already stopped.
+        const runtime =
+          adoptedMissing &&
+          candidate.permittedPurposeIds.some(
+            (purposeId) => !permittedBefore.includes(purposeId),
+          )
+            ? runtimeBefore
+            : candidate;
         snapshot = makeSnapshot(
           "ready",
           runtime,
