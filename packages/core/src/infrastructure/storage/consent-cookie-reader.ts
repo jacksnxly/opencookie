@@ -3,15 +3,17 @@ import {
   toConsentRecord,
   type PersistedDecisionRecord,
 } from "../../application/runtime/persisted-consent-record.js";
-import { projectConsentRuntimeState } from "../../application/runtime/project-consent-runtime.js";
 import {
   capturePolicyHistory,
+  createVerifiedPolicyProjector,
   hasDuplicateHistory,
 } from "../../application/runtime/reconcile-policy.js";
 import { captureProcessingRestrictionSet } from "../../application/runtime/snapshot-consent-runtime-projection-context.js";
 import { projectConsentRuntimeStateWith } from "../../application/runtime/project-consent-runtime-kernel.js";
-import { projectVerifiedConsentPolicy } from "../../application/runtime/verified-consent-runtime-projector.js";
-import { CONSENT_RECORD_SCHEMA_VERSION } from "../../domain/consent-decisioning/index.js";
+import {
+  CONSENT_RECORD_SCHEMA_VERSION,
+  snapshotStoredConsentRecord,
+} from "../../domain/consent-decisioning/index.js";
 import {
   createPolicySnapshot,
   definePolicy,
@@ -30,6 +32,7 @@ import {
   captureDataProperty,
 } from "../../domain/shared/capture-data-property.js";
 import {
+  resolveEffectiveAccess,
   resolveOptOutEffectiveAccess,
   resolveRegionOptOut,
 } from "../../domain/terminal-enforcement/index.js";
@@ -495,6 +498,9 @@ export function createConsentCookieReader(
     }),
     policySnapshot,
   );
+  const projector =
+    createVerifiedPolicyProjector(policySnapshot, historySnapshots) ??
+    invalidInstalledPolicy();
 
   function read(
     cookieHeader: string | null | undefined,
@@ -588,7 +594,7 @@ export function createConsentCookieReader(
       if (optOut === undefined) return permitsNothing("first-visit");
       const runtime = projectConsentRuntimeStateWith(
         { now, policySnapshot, ...privacy, resourcePolicy },
-        projectVerifiedConsentPolicy,
+        projector.project,
         resolveOptOutEffectiveAccess,
         optOut,
       );
@@ -658,28 +664,44 @@ export function createConsentCookieReader(
     // A choice still being stored keeps the overlap when the stored decision
     // is still current, and keeps the stored decision's status when it is
     // expired or withdrawn.
-    if (!matchesInstalled && historySnapshots !== undefined) {
-      const projectEarlier = (subject: PersistedDecisionRecord) => {
-        const earlier = historySnapshots.find(
-          (snapshot) =>
-            samePolicyIdentity(snapshot, subject) &&
-            !samePolicyIdentity(snapshot, policySnapshot),
+    const projectRecord = (
+      subject: PersistedDecisionRecord,
+      policyHistory: readonly PolicySnapshot[],
+    ) => {
+      try {
+        const capturedRecord = snapshotStoredConsentRecord(
+          toConsentRecord(subject),
         );
-        try {
-          return projectConsentRuntimeState({
-            consentRecord: toConsentRecord(subject),
+        if (!capturedRecord.ok) return undefined;
+        return projectConsentRuntimeStateWith(
+          {
+            consentRecord: capturedRecord.record,
             now: at,
-            policyHistory:
-              earlier === undefined
-                ? [policySnapshot]
-                : [policySnapshot, earlier],
-            policySnapshot,
+            policyHistory,
+            policySnapshot: projector.currentPolicy,
             ...privacy,
             resourcePolicy,
-          });
-        } catch {
-          return undefined;
-        }
+          },
+          projector.project,
+          resolveEffectiveAccess,
+        );
+      } catch {
+        return undefined;
+      }
+    };
+    if (!matchesInstalled && historySnapshots !== undefined) {
+      const projectEarlier = (subject: PersistedDecisionRecord) => {
+        const earlier = projector.policyHistory.find(
+          (snapshot) =>
+            samePolicyIdentity(snapshot, subject) &&
+            !samePolicyIdentity(snapshot, projector.currentPolicy),
+        );
+        return projectRecord(
+          subject,
+          earlier === undefined
+            ? [projector.currentPolicy]
+            : [projector.currentPolicy, earlier],
+        );
       };
       const storedDecision = (
         permittedPurposeIds: readonly string[],
@@ -781,18 +803,14 @@ export function createConsentCookieReader(
     // cannot use it.
     const project = (choice?: PersistedDecisionRecord) => {
       try {
-        const runtime = projectConsentRuntimeState({
-          consentRecord: toConsentRecord(
-            choice === undefined
-              ? record
-              : projectConservativePersistenceFailure(record, choice)
-                  .effectiveRecord,
-          ),
-          now: at,
-          policySnapshot,
-          ...privacy,
-          resourcePolicy,
-        });
+        const runtime = projectRecord(
+          choice === undefined
+            ? record
+            : projectConservativePersistenceFailure(record, choice)
+                .effectiveRecord,
+          [projector.currentPolicy],
+        );
+        if (runtime === undefined) return undefined;
         const { status } = runtime.consentEvaluation;
         return status === "invalid" ||
           status === "first-visit" ||
