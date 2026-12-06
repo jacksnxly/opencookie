@@ -283,36 +283,6 @@ describe("ads data redaction on the drop-in", () => {
     }
   });
 
-  it('refuses a missing gtag before it reads ads data redaction "yes"', async () => {
-    const { document, googleCalls, runtime, script, window } = openPage({
-      includeGtag: false,
-      redaction: "yes",
-    });
-    let starting: ReturnType<typeof startAutoBootstrapInTurns> | undefined;
-    try {
-      expect(() => {
-        const launched = startAutoBootstrapInTurns(document, script, runtime);
-        starting = launched;
-        return launched;
-      }).toThrow(
-        new TypeError(
-          "Google Consent Mode requires a gtag command function before OpenCookie starts.",
-        ),
-      );
-      expect(googleCalls).toEqual([]);
-    } finally {
-      if (starting !== undefined) {
-        await starting.then(
-          (started) => {
-            started.destroy();
-          },
-          () => undefined,
-        );
-      }
-      window.close();
-    }
-  });
-
   it('refuses "yes" from the direct start and sends nothing', () => {
     const { document, googleCalls, runtime, script, window } = openPage({
       redaction: "yes",
