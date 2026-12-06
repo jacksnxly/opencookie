@@ -55,6 +55,9 @@ const DELAYED_IMAGE_ROUTE = "/__delayed-image";
 // A page with one blocked analytics script and a button that reopens the
 // choices, for a test that makes the storage of a new choice fail.
 const FAILED_CORRECTION_ROUTE = "/__failed-correction";
+// A page whose drop-in asks Google to redact ads data, with one blocked
+// advertising script mapped to ad_storage.
+const ADS_DATA_REDACTION_ROUTE = "/__ads-data-redaction";
 const DELAYED_IMAGE_MS = 1_500;
 // A transparent 1x1 GIF.
 const PIXEL = Buffer.from(
@@ -386,6 +389,16 @@ export function createPlainFixtureServer() {
           response,
           200,
           await readFile(new URL("failed-correction.html", fixtureRoot)),
+          { "content-type": "text/html; charset=utf-8" },
+        );
+        return;
+      }
+
+      if (requestedUrl.pathname === ADS_DATA_REDACTION_ROUTE) {
+        send(
+          response,
+          200,
+          await readFile(new URL("ads-data-redaction.html", fixtureRoot)),
           { "content-type": "text/html; charset=utf-8" },
         );
         return;
