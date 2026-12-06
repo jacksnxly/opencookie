@@ -242,4 +242,37 @@ describe("Google Consent Mode v2 broadcaster", () => {
     });
     expect(broadcaster.establishDeniedDefaults()).toEqual({ status: "sent" });
   });
+
+  it("sends the all-denied default again after a command changed it and failed", () => {
+    const sent: GoogleConsentModeCall[] = [];
+    const broadcaster = createGoogleConsentModeBroadcaster({
+      command: (...call) => {
+        sent.push([call[0], call[1], { ...call[2] }]);
+        if (sent.length === 1) {
+          try {
+            Object.assign(call[2], { ad_storage: "granted" });
+          } catch {
+            // A frozen payload refuses the change.
+          }
+          throw new Error("data layer unavailable");
+        }
+      },
+    });
+
+    expect(broadcaster.establishDeniedDefaults()).toEqual({
+      status: "command-failed",
+    });
+    expect(broadcaster.establishDeniedDefaults()).toEqual({ status: "sent" });
+    const denied: GoogleConsentModeCall = [
+      "consent",
+      "default",
+      {
+        ad_personalization: "denied",
+        ad_storage: "denied",
+        ad_user_data: "denied",
+        analytics_storage: "denied",
+      },
+    ];
+    expect(sent).toEqual([denied, denied]);
+  });
 });
