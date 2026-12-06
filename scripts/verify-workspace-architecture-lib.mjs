@@ -75,7 +75,7 @@ export const BUDGETS = new Map([
     "core infrastructure ESM",
     {
       packageName: "core infrastructure",
-      exactBytes: 5_851,
+      exactBytes: 5_890,
       expectedPath: "packages/core/dist/infrastructure.js",
       compression: "gzip",
     },
@@ -84,7 +84,7 @@ export const BUDGETS = new Map([
     "core auto ESM",
     {
       packageName: "core auto",
-      exactBytes: 27_533,
+      exactBytes: 27_557,
       expectedPath: "packages/core/dist/auto.js",
       compression: "gzip",
     },

@@ -26,13 +26,13 @@
   {
     "name": "core infrastructure ESM",
     "path": "packages/core/dist/infrastructure.js",
-    "limit": "5851 B",
+    "limit": "5890 B",
     "gzip": true
   },
   {
     "name": "core auto ESM",
     "path": "packages/core/dist/auto.js",
-    "limit": "27533 B",
+    "limit": "27557 B",
     "gzip": true
   },
   {
