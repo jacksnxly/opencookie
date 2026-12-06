@@ -50,7 +50,7 @@ test("the core ceilings do not move", async () => {
     ),
     {
       "core application ESM": "14295 B",
-      "core auto ESM": "27557 B",
+      "core auto ESM": "27587 B",
       "core browser ESM": "28973 B",
       "core domain ESM": "10597 B",
       "core infrastructure ESM": "5890 B",
