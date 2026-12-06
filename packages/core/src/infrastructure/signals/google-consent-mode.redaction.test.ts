@@ -226,7 +226,7 @@ describe("ads_data_redaction on the Consent Mode broadcaster", () => {
   });
 
   it.each([["true"], [1], [null], [{}]])(
-    "refuses adsDataRedaction %j before sending anything",
+    "sends the all-denied default, then refuses adsDataRedaction %j",
     (value) => {
       const { calls, command } = recorder();
       expect(() =>
@@ -237,7 +237,7 @@ describe("ads_data_redaction on the Consent Mode broadcaster", () => {
       ).toThrow(
         new TypeError("Consent Mode adsDataRedaction must be a boolean."),
       );
-      expect(calls).toEqual([]);
+      expect(calls).toEqual([DEFAULT]);
     },
   );
 
