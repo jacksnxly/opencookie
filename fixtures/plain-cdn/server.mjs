@@ -58,6 +58,9 @@ const FAILED_CORRECTION_ROUTE = "/__failed-correction";
 // A page whose drop-in asks Google to redact ads data, with one blocked
 // advertising script mapped to ad_storage.
 const ADS_DATA_REDACTION_ROUTE = "/__ads-data-redaction";
+// A page without gtag whose drop-in has a Google mode, and a stand-in for
+// Google's gtag.js that loads after it.
+const GTAG_STUB_ROUTE = "/__gtag-stub";
 const DELAYED_IMAGE_MS = 1_500;
 // A transparent 1x1 GIF.
 const PIXEL = Buffer.from(
@@ -184,6 +187,7 @@ async function fixtureAsset(pathname) {
       "essential.js",
       "fixture.js",
       "host-prefix.js",
+      "mock-gtag.js",
       "purpose-stores.js",
       "site.css",
     ].includes(filename)
@@ -399,6 +403,16 @@ export function createPlainFixtureServer() {
           response,
           200,
           await readFile(new URL("ads-data-redaction.html", fixtureRoot)),
+          { "content-type": "text/html; charset=utf-8" },
+        );
+        return;
+      }
+
+      if (requestedUrl.pathname === GTAG_STUB_ROUTE) {
+        send(
+          response,
+          200,
+          await readFile(new URL("gtag-stub.html", fixtureRoot)),
           { "content-type": "text/html; charset=utf-8" },
         );
         return;

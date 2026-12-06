@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenCookie gtag stub fixture</title>
+    <link rel="stylesheet" href="/site.css" />
+    <script
+      type="text/plain"
+      data-oc-resource="ads"
+      data-oc-category="advertising"
+      data-src="http://tracker.plain-cdn.opencookie.test:4400/analytics.js?resource=ads"
+    ></script>
+    <script
+      data-oc-purpose-id="advertising"
+      data-oc-purpose-label="Advertising"
+      data-oc-purpose-description="Understand which advertisements were useful."
+      data-oc-google-consent-mode="advanced"
+      data-oc-google-ad-storage-resource="ads"
+      src="/__opencookie/auto.iife.js"
+    ></script>
+    <script src="/mock-gtag.js"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        dataLayer.push(arguments);
+      }
+      gtag("config", "G-TEST");
+    </script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/">OpenCookie test shop</a>
+    </header>
+    <main id="content-sentinel" data-server-rendered="plain-cdn">
+      <p class="eyebrow">gtag stub fixture</p>
+      <h1>A Google tag that loads after the drop-in.</h1>
+      <p>
+        This page has no gtag when the drop-in runs. A Google tag loads right
+        after it, and the site's own Google snippet after that.
+      </p>
+    </main>
+  </body>
+</html>
