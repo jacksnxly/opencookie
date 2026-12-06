@@ -117,6 +117,7 @@ describe("Playwright project matrix", () => {
       "**/delayed-start.spec.ts",
       "**/failed-correction.spec.ts",
       "**/host-prefix.spec.ts",
+      "**/ads-data-redaction.spec.ts",
     ]);
     for (const tier of E2E_TIERS) {
       const projects = createPlaywrightProjects({ tier });
