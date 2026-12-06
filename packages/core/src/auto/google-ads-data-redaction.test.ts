@@ -13,10 +13,6 @@ import { createSequentialIdGenerator } from "./auto-product-test-fixtures.test-h
 // a missing key send no set. A value that is not a boolean is refused before
 // any call, and a set call that throws means the defaults were not established.
 
-type GoogleInput = AutoOpenCookieGoogleInput & {
-  readonly adsDataRedaction?: unknown;
-};
-
 const DENIED = {
   ad_personalization: "denied",
   ad_storage: "denied",
@@ -64,11 +60,13 @@ function recorder(failsOnSet = false) {
       throw new Error("The tag refused the call.");
     }
   };
+  // Some inputs carry values the type does not allow, so each one is built
+  // through unknown, as in capture-auto-inputs.test.ts.
   const input = (
     adsDataRedaction: unknown,
     includeAdsDataRedaction: boolean,
-  ): GoogleInput =>
-    includeAdsDataRedaction
+  ): AutoOpenCookieGoogleInput =>
+    (includeAdsDataRedaction
       ? {
           adsDataRedaction,
           command,
@@ -79,11 +77,11 @@ function recorder(failsOnSet = false) {
           command,
           mapping: { adStorageResourceIds: ["ads"] },
           mode: "advanced",
-        };
+        }) as unknown as AutoOpenCookieGoogleInput;
   return { calls, command, input };
 }
 
-function createClient(google: GoogleInput) {
+function createClient(google: AutoOpenCookieGoogleInput) {
   return createAutoOpenCookieFactory({ consentDurationMs: 60_000 }).create({
     google,
     idGenerator: createSequentialIdGenerator(),
