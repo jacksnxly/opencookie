@@ -201,3 +201,52 @@ describe("a refused Google setup on core auto", () => {
     expect(created.calls).toEqual([DEFAULT, SET]);
   });
 });
+
+// Around the defaults: a create refused after capture, before its defaults,
+// still sends the all-denied default, and never the ads data redaction set; a
+// create that throws once its defaults went out sends nothing more; and an
+// establish that refuses an input built from one it returned keeps that
+// input's dropped default for the create that follows.
+describe("what a refusal sends around the defaults", () => {
+  it("sends the denied default when create refuses after capture, before its defaults", () => {
+    const { calls, command } = recorder();
+    expect(() =>
+      create(
+        { adsDataRedaction: true, command, mode: "advanced" },
+        {
+          regionProfile: {
+            optOutPurposeIds: ["analytics"],
+            optOutRegions: ["EUROPE"],
+          },
+        },
+      ),
+    ).toThrow(new TypeError("Invalid region profile."));
+    expect(calls).toEqual([DEFAULT]);
+  });
+
+  it("sends nothing more when create throws after its defaults went out", () => {
+    const { calls, command } = recorder();
+    expect(() =>
+      create(
+        { adsDataRedaction: true, command, mode: "advanced" },
+        {
+          onEnforcementReady: () => {
+            throw new Error("The enforcement hook failed.");
+          },
+        },
+      ),
+    ).toThrow("The enforcement hook failed.");
+    expect(calls).toEqual([DEFAULT, SET]);
+  });
+
+  it("keeps an established input's dropped default when establish refuses an input built from it", async () => {
+    const { calls, command } = recorder();
+    const google = establish({ command, mode: "advanced" });
+
+    expect(() => establish({ ...google, mode: "advance" })).toThrow(INVALID);
+    const client = create(google);
+    await client.initialize();
+
+    expect(calls).toEqual([DEFAULT]);
+  });
+});
