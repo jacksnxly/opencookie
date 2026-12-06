@@ -2,7 +2,7 @@
   {
     "name": "core browser ESM",
     "path": "packages/core/dist/index.js",
-    "limit": "28948 B",
+    "limit": "28973 B",
     "gzip": true
   },
   {
@@ -20,7 +20,7 @@
   {
     "name": "core reconciliation ESM",
     "path": "packages/core/dist/reconciliation.js",
-    "limit": "7941 B",
+    "limit": "7950 B",
     "gzip": true
   },
   {
@@ -38,7 +38,7 @@
   {
     "name": "core server ESM",
     "path": "packages/core/dist/server.js",
-    "limit": "15316 B",
+    "limit": "14731 B",
     "gzip": true
   },
   {

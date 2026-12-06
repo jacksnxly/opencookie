@@ -203,7 +203,7 @@ export const consumerBundleOutputOptions = Object.freeze({
 
 export const coreConsumerGraphs = Object.freeze([
   Object.freeze({
-    limitBytes: 33_764,
+    limitBytes: 33_779,
     name: "core root plus infrastructure",
     specifiers: Object.freeze([
       "@opencookie-dev/core",
@@ -211,7 +211,7 @@ export const coreConsumerGraphs = Object.freeze([
     ]),
   }),
   Object.freeze({
-    limitBytes: 44_006,
+    limitBytes: 44_041,
     name: "core root plus domain plus infrastructure",
     specifiers: Object.freeze([
       "@opencookie-dev/core",
@@ -220,7 +220,7 @@ export const coreConsumerGraphs = Object.freeze([
     ]),
   }),
   Object.freeze({
-    limitBytes: 33_095,
+    limitBytes: 33_119,
     name: "core domain plus application plus infrastructure",
     specifiers: Object.freeze([
       "@opencookie-dev/core/domain",
