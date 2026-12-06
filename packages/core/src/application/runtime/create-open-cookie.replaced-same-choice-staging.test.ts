@@ -218,7 +218,7 @@ async function flush(): Promise<void> {
 }
 
 function grantsAdvertising(state: PersistedConsentState): boolean {
-  return state.record?.decisions.advertising === "granted";
+  return state.record?.decisions["advertising"] === "granted";
 }
 
 function permitted(client: OpenCookie): readonly string[] {
