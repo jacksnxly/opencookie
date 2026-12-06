@@ -405,7 +405,25 @@ export function startAutoBootstrapInTurns(
   const release = claimPage(document, claim);
   let google: AutoOpenCookieGoogleInput | undefined;
   try {
-    google = configuredGoogleInput(document, script);
+    try {
+      google = configuredGoogleInput(document, script);
+    } catch (error) {
+      // These refusals happen before core sees the setup. Google counts an
+      // unset consent type as granted, so send the denied default when the
+      // page's gtag can take it. A refusal from core already sent one.
+      try {
+        const command = (
+          document.defaultView as unknown as
+            { readonly gtag?: AutoOpenCookieGoogleInput["command"] } | undefined
+        )?.gtag;
+        if (typeof command === "function") {
+          establishAutoGoogleConsentDefaults({ command, mode: "basic" });
+        }
+      } catch {
+        // A gtag that throws still leaves this refusal's own error.
+      }
+      throw error;
+    }
     if (google !== undefined) {
       google = establishAutoGoogleConsentDefaults(google);
     }
