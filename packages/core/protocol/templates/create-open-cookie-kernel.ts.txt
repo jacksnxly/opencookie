@@ -2395,17 +2395,13 @@ export function createOpenCookieKernel(
     publish();
     return correction(attempt).then(() =>
       queue(0, () => {
-        const showedPending = pending === attempt;
-        // A missing read keeps the pending grant the page already showed.
-        // Clearing it first would publish that record with nothing in flight.
-        if (showedPending && !adoptedMissing) pending = undefined;
+        if (pending === attempt) pending = undefined;
         const adoptedState = currentState;
         const terminalAuthority =
           authorityIntent?.d === true && ownsCommand(authorityIntent)
             ? authorityIntent
             : undefined;
         if (terminalAuthority) {
-          if (showedPending) pending = undefined;
           const conservativeRecord = currentRecord
             ? toConsentRecord(
                 projectConservativePersistenceFailure(
@@ -2433,16 +2429,15 @@ export function createOpenCookieKernel(
           return;
         }
         const candidate = runtimeFor(currentRecord, highWater);
-        // An empty store is not the page's record. Confirming it would show
-        // that record as saved and could permit a purpose the page did not,
-        // including an opt-out purpose it had already stopped. Keep the
-        // status and pending grant the page showed before the read.
-        const widened =
+        // An empty store is not the page's record. The page keeps the
+        // status it showed and permits nothing it did not permit.
+        const runtime =
           adoptedMissing &&
           candidate.permittedPurposeIds.some(
             (purposeId) => !permittedBefore.includes(purposeId),
-          );
-        const runtime = widened ? runtimeBefore : candidate;
+          )
+            ? runtimeBefore
+            : candidate;
         snapshot = makeSnapshot(
           "ready",
           runtime,
@@ -2451,7 +2446,6 @@ export function createOpenCookieKernel(
           prompt(runtime),
         );
         publish();
-        if (adoptedMissing && showedPending) pending = undefined;
       }),
     );
   };
