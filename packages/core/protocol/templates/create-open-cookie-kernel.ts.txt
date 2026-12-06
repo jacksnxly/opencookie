@@ -3158,6 +3158,16 @@ export function createOpenCookieKernel(
               conservativeEffective,
             ).effectiveRecord;
           }
+          // A failed write keeps only what the page already permits. A
+          // denial's reservation clears the pending attempt and leaves the
+          // status pending, so the limit above does not see it.
+          const shown = snapshot.record ?? durable;
+          if (shown) {
+            previousEffective = projectConservativePersistenceFailure(
+              previousEffective,
+              effectivePersistedRecord(shown, snapshot.runtime),
+            ).effectiveRecord;
+          }
           const base = terminal
             ? currentRecord
             : pending?.z
