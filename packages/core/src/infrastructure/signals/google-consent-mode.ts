@@ -179,9 +179,9 @@ export function projectGoogleConsentModePurposeState(
  * Creates a broadcaster that sends Google Consent Mode calls through
  * `command`: the all-denied default, then updates. It refuses an
  * `adsDataRedaction` that is not a boolean and a `waitForUpdateMs` that is
- * not a positive integer or is set outside advanced mode. Before it throws,
- * it sends the all-denied default through `command`, when that is a
- * function the options hold as their own plain property, not inherited or
+ * not a positive integer or is set in basic mode, the default. Before it
+ * throws, it sends the all-denied default through `command`, when that is
+ * a function the options hold as their own plain property, not inherited or
  * defined by a getter.
  *
  * @public
