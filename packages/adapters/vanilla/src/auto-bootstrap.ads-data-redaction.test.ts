@@ -11,9 +11,10 @@ import {
 // "false", a blank value and no attribute leave it off. Any other value is
 // refused once the denied default is sent, so Google keeps that default; the
 // direct start refuses it before Google is called. The attribute without
-// consent mode, an invalid mode and a missing gtag are refused before Google
-// is called. A set call that throws stops the drop-in before anything
-// optional runs.
+// consent mode and an invalid mode are refused after the denied default too;
+// a missing gtag is refused with nothing sent, since there is nothing to
+// call. A set call that throws stops the drop-in before anything optional
+// runs.
 
 function idGenerator(): (kind: "record" | "transition") => string {
   let sequence = 0;
@@ -223,7 +224,7 @@ describe("ads data redaction on the drop-in", () => {
   );
 
   it.each(["true", "false", "yes"])(
-    "refuses %j without consent mode before Google is called",
+    "sends the denied default, then refuses %j without consent mode",
     async (redaction) => {
       const { document, googleCalls, runtime, script, window } = openPage({
         includeConsentMode: false,
@@ -237,7 +238,7 @@ describe("ads data redaction on the drop-in", () => {
           starting = launched;
           return launched;
         }).toThrow(REQUIRES_MODE);
-        expect(googleCalls).toEqual([]);
+        expect(googleCalls).toEqual([DEFAULT]);
       } finally {
         if (starting !== undefined) {
           await starting.then(
@@ -252,7 +253,7 @@ describe("ads data redaction on the drop-in", () => {
     },
   );
 
-  it('refuses mode "advance" before it reads ads data redaction "yes"', async () => {
+  it('sends the denied default, then refuses mode "advance" before it reads ads data redaction "yes"', async () => {
     const { document, googleCalls, runtime, script, window } = openPage({
       mode: "advance",
       redaction: "yes",
@@ -268,7 +269,7 @@ describe("ads data redaction on the drop-in", () => {
           'data-oc-google-consent-mode must be either "basic" or "advanced".',
         ),
       );
-      expect(googleCalls).toEqual([]);
+      expect(googleCalls).toEqual([DEFAULT]);
     } finally {
       if (starting !== undefined) {
         await starting.then(
