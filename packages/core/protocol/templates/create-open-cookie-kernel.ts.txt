@@ -3254,9 +3254,25 @@ export function createOpenCookieKernel(
             base &&
             (failed || widens(base))
           ) {
+            // A newer choice replaces the attempts still running. A grant
+            // stops before it can write or activate. A failed write keeps its
+            // result; its cleanup must not match this staging or disturb it.
+            const tracked = liveAttempts();
+            let replacedTransition = false;
+            for (const prior of tracked) {
+              if (prior.z === undefined) {
+                prior.x = true;
+                continue;
+              }
+              if (prior.t === transitionId) replacedTransition = true;
+              prior.l = EMPTY;
+            }
+            const stagedTransition = replacedTransition
+              ? nextTransition()
+              : transitionId;
             const captured = ports();
             const staged = frozenState({
-              pendingGrant: { kind: "restore", transitionId },
+              pendingGrant: { kind: "restore", transitionId: stagedTransition },
               record: toPersistedDecisionRecord(base),
             });
             const attempt = resumed(staged, context, at);
