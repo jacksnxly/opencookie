@@ -360,3 +360,30 @@ describe("ads data redaction on the drop-in", () => {
     }
   });
 });
+
+// The drop-in's later task builds the client with the input it established,
+// whose default already went out. A refusal there, such as an opt-out region
+// list that core refuses, sends Google nothing more.
+describe("a refusal in the drop-in's later task", () => {
+  it.each([
+    ["no ads data redaction", undefined, [DEFAULT]],
+    ['ads data redaction "true"', "true", [DEFAULT, SET]],
+  ] as const)(
+    "sends Google nothing after the defaults, with %s",
+    async (_label, redaction, expected) => {
+      const { document, googleCalls, runtime, script, window } = openPage(
+        redaction === undefined ? {} : { redaction },
+      );
+      script.dataset["ocGpcPurposeId"] = "advertising";
+      script.dataset["ocOptOutRegions"] = "\u0000";
+      try {
+        await expect(
+          startAutoBootstrapInTurns(document, script, runtime),
+        ).rejects.toThrow(new TypeError("Invalid region profile."));
+        expect(googleCalls).toEqual(expected);
+      } finally {
+        window.close();
+      }
+    },
+  );
+});
