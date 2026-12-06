@@ -131,7 +131,7 @@ describe("createVerifiedPolicyProjector", () => {
         now,
         record,
         ...(name === "the key left out" ? {} : { policyHistory }),
-      } as ConsentPolicyReconciliationInput;
+      } as unknown as ConsentPolicyReconciliationInput;
       const projected = projector.project(input);
       expect(projected).toEqual(createPolicyReconciler().reconcile(input));
       expect(projected).toMatchObject({
