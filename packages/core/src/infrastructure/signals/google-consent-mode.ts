@@ -1,5 +1,8 @@
 import type { EffectiveAccessPlan } from "../../domain/terminal-enforcement/index.js";
-import { captureDataArray } from "../../domain/shared/capture-data-property.js";
+import {
+  captureDataArray,
+  captureDataProperty,
+} from "../../domain/shared/capture-data-property.js";
 
 /** @public */
 export type GoogleConsentStatus = "denied" | "granted";
@@ -177,23 +180,42 @@ export function createGoogleConsentModeBroadcaster(
   options: GoogleConsentModeBroadcasterOptions,
 ): GoogleConsentModeBroadcaster {
   const mode = options.mode ?? "basic";
+  const denied: GoogleConsentModePayload = Object.freeze({
+    ad_storage: "denied",
+    ad_user_data: "denied",
+    ad_personalization: "denied",
+    analytics_storage: "denied",
+  });
+  // The all-denied default goes out before the TypeError, with no wait time
+  // and no ads data redaction setting. `command` is read once as a data
+  // property so a getter never runs, then called with `options` as its
+  // receiver. A throw from that call is swallowed.
+  const refuse = (message: string): never => {
+    const command = captureDataProperty(options, "command")?.value;
+    if (typeof command === "function") {
+      try {
+        Reflect.apply(command, options, ["consent", "default", denied]);
+      } catch {
+        // The refusal's own error leaves.
+      }
+    }
+    throw new TypeError(message);
+  };
   if (
     options.waitForUpdateMs !== undefined &&
     (!Number.isSafeInteger(options.waitForUpdateMs) ||
       options.waitForUpdateMs < 1)
   ) {
-    throw new TypeError("Consent Mode wait time must be a positive integer.");
+    refuse("Consent Mode wait time must be a positive integer.");
   }
   if (mode === "basic" && options.waitForUpdateMs !== undefined) {
-    throw new TypeError(
-      "Consent Mode wait time is only meaningful in advanced mode.",
-    );
+    refuse("Consent Mode wait time is only meaningful in advanced mode.");
   }
   if (
     options.adsDataRedaction !== undefined &&
     typeof options.adsDataRedaction !== "boolean"
   ) {
-    throw new TypeError("Consent Mode adsDataRedaction must be a boolean.");
+    refuse("Consent Mode adsDataRedaction must be a boolean.");
   }
 
   let defaultsEstablished = false;
@@ -202,19 +224,17 @@ export function createGoogleConsentModeBroadcaster(
     establishDeniedDefaults(): GoogleConsentModeBroadcastResult {
       if (defaultsEstablished) return { status: "already-sent" };
 
-      const denied: GoogleConsentModePayload = {
-        ad_storage: "denied",
-        ad_user_data: "denied",
-        ad_personalization: "denied",
-        analytics_storage: "denied",
-        ...(options.waitForUpdateMs === undefined
-          ? {}
-          : { wait_for_update: options.waitForUpdateMs }),
-      };
+      const payload: GoogleConsentModePayload =
+        options.waitForUpdateMs === undefined
+          ? denied
+          : Object.freeze({
+              ...denied,
+              wait_for_update: options.waitForUpdateMs,
+            });
       // The defaults count as established only once every call returned: a
       // requested redaction that failed keeps every update refused.
       try {
-        options.command("consent", "default", Object.freeze(denied));
+        options.command("consent", "default", payload);
         if (options.adsDataRedaction === true) {
           // `command` is typed for Consent Mode calls, and the option asks for
           // one that forwards every call to Google's tag, this one included.
