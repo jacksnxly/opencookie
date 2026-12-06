@@ -181,7 +181,8 @@ export function projectGoogleConsentModePurposeState(
  * `adsDataRedaction` that is not a boolean and a `waitForUpdateMs` that is
  * not a positive integer or is set outside advanced mode. Before it throws,
  * it sends the all-denied default through `command`, when that is a
- * function held as a plain property.
+ * function the options hold as their own plain property, not inherited or
+ * defined by a getter.
  *
  * @public
  */
