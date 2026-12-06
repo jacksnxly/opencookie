@@ -177,6 +177,34 @@ function configuredPersistence(
   };
 }
 
+// The page's gtag, or Google's standard stub when a mode is set and gtag is
+// not a function. The stub reads dataLayer on each call, so a later
+// `window.dataLayer = window.dataLayer || []` keeps this queue. Without a
+// mode, or without a window, nothing is defined.
+function googleCommand(
+  document: Document,
+  script: HTMLScriptElement,
+): AutoOpenCookieGoogleInput["command"] | undefined {
+  const view = document.defaultView as unknown as
+    | {
+        dataLayer?: unknown[];
+        gtag?: AutoOpenCookieGoogleInput["command"];
+      }
+    | null
+    | undefined;
+  if (view === null || view === undefined) return undefined;
+  if (typeof view.gtag === "function") return view.gtag;
+  if (optionalAttribute(script.dataset["ocGoogleConsentMode"]) === undefined) {
+    return undefined;
+  }
+  view.dataLayer = view.dataLayer || [];
+  view.gtag = function gtag() {
+    // eslint-disable-next-line prefer-rest-params
+    (view.dataLayer as unknown[]).push(arguments);
+  };
+  return view.gtag;
+}
+
 function configuredGoogleInput(
   document: Document,
   script: HTMLScriptElement,
@@ -220,10 +248,7 @@ function configuredGoogleInput(
       'data-oc-google-consent-mode must be either "basic" or "advanced".',
     );
   }
-  const command = (
-    document.defaultView as unknown as
-      { readonly gtag?: AutoOpenCookieGoogleInput["command"] } | undefined
-  )?.gtag;
+  const command = googleCommand(document, script);
   if (typeof command !== "function") {
     throw new TypeError(
       "Google Consent Mode requires a gtag command function before OpenCookie starts.",
@@ -409,13 +434,12 @@ export function startAutoBootstrapInTurns(
       google = configuredGoogleInput(document, script);
     } catch (error) {
       // These refusals happen before core sees the setup. Google counts an
-      // unset consent type as granted, so send the denied default when the
-      // page's gtag can take it. A refusal from core already sent one.
+      // unset consent type as granted, so send the denied default through the
+      // page's gtag or, when a mode is set and gtag is not a function, through
+      // Google's stub. Without a mode, nothing is defined. A refusal from core
+      // already sent one.
       try {
-        const command = (
-          document.defaultView as unknown as
-            { readonly gtag?: AutoOpenCookieGoogleInput["command"] } | undefined
-        )?.gtag;
+        const command = googleCommand(document, script);
         if (typeof command === "function") {
           establishAutoGoogleConsentDefaults({ command, mode: "basic" });
         }
