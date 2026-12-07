@@ -158,7 +158,9 @@ async function nextPageLoad(storage: Map<string, string>) {
   };
 }
 
-const outcomes = (results: readonly PromiseSettledResult<{ outcome: string }>[]) =>
+const outcomes = (
+  results: readonly PromiseSettledResult<{ outcome: string }>[],
+) =>
   results.map((result) =>
     result.status === "fulfilled"
       ? result.value.outcome
