@@ -15,6 +15,12 @@ export interface VanillaOpenCookieCopy {
   readonly description: string;
   readonly dismiss: string;
   readonly eyebrow: string;
+  /**
+   * Starts the alert a save shows when it keeps purposes off because the
+   * page's start could not read the stored choice; the names of those
+   * purposes follow it. A copy without it shows the English text.
+   */
+  readonly keptOff?: string;
   /** The BCP 47 language of this copy, which the interface declares. */
   readonly lang: string;
   readonly manage: string;
@@ -198,7 +204,7 @@ export type VanillaReconcileFeed = (
   listener: (effect: { readonly transitionId: string }) => void,
 ) => void;
 
-const DEFAULT_COPY: VanillaOpenCookieCopy = Object.freeze({
+const DEFAULT_COPY: Required<VanillaOpenCookieCopy> = Object.freeze({
   lang: "en",
   acceptAll: "Accept all",
   close: "Close preferences",
@@ -206,6 +212,7 @@ const DEFAULT_COPY: VanillaOpenCookieCopy = Object.freeze({
     "Choose which optional purposes you allow. You can change your decision at any time.",
   dismiss: "Close",
   eyebrow: "Privacy preferences",
+  keptOff: "Saved. This page could not check your earlier choice. Off for now:",
   manage: "Settings",
   notControlled: "Not controlled by these choices",
   open: "Privacy choices",
@@ -232,7 +239,7 @@ const DEFAULT_COPY: VanillaOpenCookieCopy = Object.freeze({
  *
  * @public
  */
-export const VANILLA_COPY_EN: VanillaOpenCookieCopy = DEFAULT_COPY;
+export const VANILLA_COPY_EN: Required<VanillaOpenCookieCopy> = DEFAULT_COPY;
 
 /**
  * The copy with the defaults filled in. A locale usually arrives as JSON,
@@ -313,6 +320,8 @@ function captureCopies(
       DEFAULT_COPY,
     ) as (keyof VanillaOpenCookieCopy)[]) {
       const value = ownDataField(entry, text);
+      // Added after the other texts: a copy may leave it out.
+      if (value === undefined && text === "keptOff") continue;
       if (typeof value !== "string" || value.trim() === "") {
         throw new TypeError(`${name}.${text} must be a non-blank string.`);
       }
@@ -573,12 +582,12 @@ export function mountOpenCookieHost(
   const previouslyFocused = resolvedDocument.activeElement;
 
   // Without the launcher, the page's own entry point takes its place.
+  const entryPoint = (): HTMLElement | null | undefined =>
+    surface.querySelector<HTMLElement>('[data-oc-action="open"]') ??
+    (renderedPrompt === false ? ownEntryPoint?.(resolvedDocument) : null);
   const focusLauncher = (): void => {
     if (destroyed || dialog.open) return;
-    (
-      surface.querySelector<HTMLElement>('[data-oc-action="open"]') ??
-      (renderedPrompt === false ? ownEntryPoint?.(resolvedDocument) : null)
-    )?.focus({ preventScroll: true });
+    entryPoint()?.focus({ preventScroll: true });
   };
   // Once, after the first paint: a first visit with nowhere else to keep
   // focus meets the choice. A stored record, an open dialog, or a page that
@@ -615,10 +624,14 @@ export function mountOpenCookieHost(
   // leaves it to run as if it had not been made. Trying again to save the
   // grant the first read loaded is no choice of the visitor's.
   let choicesRunning = 0;
+  // The purposes the last save kept off because the page's start could not
+  // read the stored choice; the alert names them until the next choice.
+  let keptOff: readonly string[] = [];
   const runDecision = (
     operation: () => Promise<unknown>,
     retryOfLoaded = false,
   ): void => {
+    keptOff = [];
     let pending: Promise<unknown>;
     const { pendingGrant } = client.getSnapshot();
     const counted = !(
@@ -948,9 +961,44 @@ export function mountOpenCookieHost(
       renderedPrompt = showBar;
     }
     surface.querySelector(".oc-notice")?.remove();
-    if (persistenceFailure) {
+    if (persistenceFailure || keptOff.length > 0) {
       const notice = element("div", { className: "oc-notice" });
-      appendPersistenceFailure(notice, settingsVisible ? undefined : notice);
+      if (persistenceFailure) {
+        appendPersistenceFailure(notice, settingsVisible ? undefined : notice);
+      } else {
+        // The settings turn on what the save kept off; Close leaves it off.
+        const alert = element("p", {
+          className: "oc-alert",
+          textContent: `${copy.keptOff ?? DEFAULT_COPY.keptOff} ${keptOff
+            .map((purposeId) => purposeById.get(purposeId)?.label ?? purposeId)
+            .join(", ")}.`,
+        });
+        alert.setAttribute("role", "alert");
+        const actions = element("div", { className: "oc-actions" });
+        const settings = button(
+          copy.manage,
+          "settings",
+          "oc-btn--choice",
+          () => {
+            keptOff = [];
+            openSettingsFrom(entryPoint() ?? settings);
+          },
+        );
+        actions.append(
+          settings,
+          button(
+            copy.dismiss,
+            "dismiss",
+            "oc-btn--choice oc-btn--quiet",
+            () => {
+              keptOff = [];
+              render();
+              focusLauncher();
+            },
+          ),
+        );
+        notice.append(alert, actions);
+      }
       surface.append(notice);
     }
 
@@ -1191,7 +1239,30 @@ export function mountOpenCookieHost(
             return;
           }
         }
-        runDecision(() => client.savePreferences([...selectedPurposes].sort()));
+        const chosen = [...selectedPurposes].sort();
+        runDecision(() =>
+          client.savePreferences(chosen).then((result) => {
+            // On a page whose start could not read the stored choice, a save
+            // keeps off what that choice does not grant. Unless a later
+            // choice is already running, the alert names what it kept off.
+            const record =
+              result.outcome === "committed" || result.outcome === "degraded"
+                ? result.effect.record
+                : undefined;
+            if (record !== undefined && choicesRunning === 1) {
+              keptOff = chosen.filter(
+                (purposeId) =>
+                  !record.decisions.some(
+                    (decision) =>
+                      decision.purposeId === purposeId &&
+                      decision.value === "granted",
+                  ),
+              );
+              if (keptOff.length > 0) render();
+            }
+            return result;
+          }),
+        );
       }),
     );
 
