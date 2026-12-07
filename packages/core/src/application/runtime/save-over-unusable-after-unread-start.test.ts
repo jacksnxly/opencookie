@@ -15,6 +15,9 @@ import {
 // not JSON or a decision of a newer schema, nothing it grants is written over
 // it: the store keeps the value, and neither this page nor the next permits
 // anything. A refusal stored by a newer version is never turned into a "yes".
+// A withdrawal, a Reject all and a save with everything off try to store a
+// refusal in its place, since they cannot tell what is stored: the built-in
+// store keeps the value, they end degraded, and nothing is permitted.
 
 const KEY = "opencookie.consent";
 
@@ -156,33 +159,34 @@ const settled = (result: Promise<{ outcome: string }>) =>
     delay(1_000).then(() => "still waiting"),
   ]);
 
-describe("a save with Marketing on after a start that could not read the store, over a stored value no page can use", () => {
-  const values: readonly [
-    string,
-    (storage: Map<string, string>) => Promise<void>,
-  ][] = [
-    [
-      "that is not JSON",
-      (storage) => {
-        storage.set(KEY, "{not json");
-        return Promise.resolve();
-      },
-    ],
-    [
-      "that a newer schema stored as a Reject all",
-      async (storage) => {
-        await stored(storage, (client) => client.rejectAll());
-        const value = storage.get(KEY) ?? "";
-        expect(value).toMatch(/"schemaVersion":\s*\d+/);
-        storage.set(
-          KEY,
-          value.replace(/"schemaVersion":\s*\d+/, '"schemaVersion":999'),
-        );
-      },
-    ],
-  ];
+/** Stored values no page can use. */
+const UNUSABLE: readonly [
+  string,
+  (storage: Map<string, string>) => Promise<void>,
+][] = [
+  [
+    "that is not JSON",
+    (storage) => {
+      storage.set(KEY, "{not json");
+      return Promise.resolve();
+    },
+  ],
+  [
+    "that a newer schema stored as a Reject all",
+    async (storage) => {
+      await stored(storage, (client) => client.rejectAll());
+      const value = storage.get(KEY) ?? "";
+      expect(value).toMatch(/"schemaVersion":\s*\d+/);
+      storage.set(
+        KEY,
+        value.replace(/"schemaVersion":\s*\d+/, '"schemaVersion":999'),
+      );
+    },
+  ],
+];
 
-  for (const [name, seed] of values) {
+describe("a save with Marketing on after a start that could not read the store, over a stored value no page can use", () => {
+  for (const [name, seed] of UNUSABLE) {
     it(`${name}, writes nothing over it and permits nothing`, async () => {
       const storage = new Map<string, string>();
       await seed(storage);
@@ -199,5 +203,39 @@ describe("a save with Marketing on after a start that could not read the store, 
         readiness: "invalid",
       });
     });
+  }
+});
+
+describe("a refusal after a start that could not read the store, over a stored value no page can use", () => {
+  const refusals: readonly [
+    string,
+    (client: Client) => Promise<{ outcome: string }>,
+  ][] = [
+    ["a withdrawal", (client) => client.withdrawConsent()],
+    ["a Reject all", (client) => client.rejectAll()],
+    ["a save with everything off", (client) => client.savePreferences([])],
+  ];
+
+  for (const [name, seed] of UNUSABLE) {
+    for (const [action, act] of refusals) {
+      it(`${action}, over a value ${name}, tries to store a refusal: the store keeps the value, it ends degraded and nothing is permitted`, async () => {
+        const storage = new Map<string, string>();
+        await seed(storage);
+        const before = storage.get(KEY);
+        const page = await unreadStart(storage);
+
+        await expect(settled(act(page.client))).resolves.toBe("degraded");
+        await flush();
+
+        expect(storage.get(KEY)).toBe(before);
+        expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+          [],
+        );
+        await expect(nextPageLoad(storage)).resolves.toEqual({
+          permitted: [],
+          readiness: "invalid",
+        });
+      });
+    }
   }
 });
