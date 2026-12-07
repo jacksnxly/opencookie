@@ -294,6 +294,12 @@ function stateTime(state: PersistedConsentState | null) {
   );
 }
 
+/** The decision a state holds staged, when it holds one. */
+function stagedCandidate(state: PersistedConsentState | null | undefined) {
+  const pending = state?.pendingGrant;
+  return pending?.kind === "decision" ? pending.candidate : undefined;
+}
+
 function grantedPurposeIds(record: PersistedDecisionRecord) {
   return Object.freeze(
     Object.keys(record.decisions)
@@ -3208,22 +3214,23 @@ export function createOpenCookieKernel(
         if (!commandEligible(intent) || (intent.a && !ownsCommand(intent))) {
           return supersession();
         }
+        // What a page load would apply: a decision staged there, else the
+        // stored one.
         const found =
-          persisted.state?.pendingGrant?.kind === "decision"
-            ? persisted.state.pendingGrant.candidate
-            : persisted.state?.record;
-        const permits =
-          unread && found
-            ? runtimeFor(toConsentRecord(found), now()).permittedPurposeIds
-            : EMPTY;
-        // A refusal uses what it read. A withdrawal uses it only when that
-        // grants something, and a save only when that grants each purpose the
-        // save keeps on. Otherwise a later grant on this page would overwrite
-        // a stored decision the page could not see.
+          stagedCandidate(persisted.state) ?? persisted.state?.record;
+        const foundRecord =
+          unread && found ? toConsentRecord(found) : undefined;
+        const permits = foundRecord
+          ? runtimeFor(foundRecord, now()).permittedPurposeIds
+          : EMPTY;
+        // A save uses what it read only when that grants each purpose the
+        // save keeps on, which a refusal keeps none of, and a withdrawal only
+        // when that grants something. Otherwise a later grant on this page
+        // would overwrite a stored decision the page could not see.
         const uses =
           !unread ||
           (decisionCommand
-            ? terminal || granted.every((id) => permits.includes(id))
+            ? granted.every((id) => permits.includes(id))
             : permits.length > 0);
         const durable = uses ? adoptPersistedBase(persisted) : currentRecord;
         // After an unread start the read is the first the page knows of the
@@ -3282,10 +3289,7 @@ export function createOpenCookieKernel(
                 : failed
                   ? durable
                   : undefined;
-          const stateCandidate =
-            currentState?.pendingGrant?.kind === "decision"
-              ? currentState.pendingGrant.candidate
-              : undefined;
+          const stateCandidate = stagedCandidate(currentState);
           const recordId =
             base?.recordId ??
             stateCandidate?.recordId ??
@@ -3456,18 +3460,16 @@ export function createOpenCookieKernel(
           }
           return terminalProgram(undefined, prepared, at, intent);
         }
-        const pendingCandidate =
-          currentState?.pendingGrant?.kind === "decision"
-            ? currentState.pendingGrant.candidate
-            : undefined;
+        const pendingCandidate = stagedCandidate(currentState);
         // After an unread start a withdrawal withdraws what a page load would
-        // apply. When its read finds no usable state it cannot see what to
-        // withdraw, so it saves a refusal in its place, as an objection does.
-        const withdrawn =
-          unread && uses && found ? toConsentRecord(found) : durable;
-        const blind = unread && !persisted.missing && !persisted.state;
+        // apply.
+        const withdrawn = (uses && foundRecord) || durable;
         // Under the opt-out default an objection is stored as a reject-all.
-        if (!withdrawn && !active && !intent.i && !blind) {
+        // So is a withdrawal whose read after an unread start failed: it
+        // cannot see what to withdraw.
+        const refuses =
+          intent.i || (unread && !persisted.missing && !persisted.state);
+        if (!withdrawn && !active && !refuses) {
           return completed(noPending());
         }
         if (!intent.a && !reserveTerminal(intent)) {
@@ -3479,25 +3481,22 @@ export function createOpenCookieKernel(
         const source = active
           ? (currentRecord ?? toConsentRecord(pendingCandidate ?? active.c))
           : withdrawn;
-        if (!source) {
-          if (!intent.i && !blind) {
-            throw new TypeError("Withdrawal has no active record.");
-          }
-          const objection = prepare(
+        // Stores a refusal under `recordId`.
+        const refuse = (recordId: string, attempt?: Attempt) => {
+          const prepared = prepare(
             undefined,
-            decision(
-              at,
-              "reject-all",
-              identifier(options.idGenerator("record"), "record"),
-              EMPTY,
-            ),
+            decision(at, "reject-all", recordId, EMPTY),
             at,
             transitionId,
           );
-          if (objection.k !== "terminal") {
-            throw new TypeError("Objection could not be prepared.");
+          if (prepared.k !== "terminal") {
+            throw new TypeError("A refusal could not be prepared.");
           }
-          return terminalProgram(undefined, objection, at, intent);
+          return terminalProgram(attempt, prepared, at, intent);
+        };
+        // With no source, the early return above leaves only a refusal.
+        if (!source) {
+          return refuse(identifier(options.idGenerator("record"), "record"));
         }
         const withdrawal =
           currentRecord || !active ? withdrawConsent(source, at) : undefined;
@@ -3532,18 +3531,7 @@ export function createOpenCookieKernel(
             }),
           );
         }
-        const prepared = prepare(
-          undefined,
-          decision(at, "reject-all", source.recordId, EMPTY),
-          at,
-          transitionId,
-        );
-        if (prepared.k !== "terminal") {
-          throw new TypeError(
-            "Pending grant cancellation could not be prepared.",
-          );
-        }
-        return terminalProgram(active, prepared, at, intent);
+        return refuse(source.recordId, active);
       };
       const scheduled = await (terminal && (decisionCommand || intent.a)
         ? operation()
