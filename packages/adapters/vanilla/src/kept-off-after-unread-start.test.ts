@@ -1,4 +1,5 @@
 import type {
+  OpenCookie,
   PolicyDefinition,
   PolicyPurposeDefinition,
 } from "@opencookie-dev/core";
@@ -55,11 +56,16 @@ async function settleDom(): Promise<void> {
 }
 
 /**
- * A page over a stored save with only Analytics on, whose first access to
- * `localStorage` throws when `readable` is false, as a browser whose storage
- * is briefly blocked does.
+ * A page over the choice `earlier` stores, a save with only Analytics on
+ * unless given, whose first access to `localStorage` throws when `readable` is
+ * false, as a browser whose storage is briefly blocked does.
  */
-async function page(readable: boolean, copy?: VanillaOpenCookieCopy) {
+async function page(
+  readable: boolean,
+  copy?: VanillaOpenCookieCopy,
+  earlierChoice: (client: OpenCookie) => Promise<unknown> = (client) =>
+    client.savePreferences(["analytics"]),
+) {
   const window = new Window({ url: "https://shop.example.test/" });
   const document = window.document as unknown as Document;
   const storage = window.localStorage;
@@ -72,7 +78,7 @@ async function page(readable: boolean, copy?: VanillaOpenCookieCopy) {
     storageKey: STORAGE_KEY,
   });
   await earlier.ready;
-  await earlier.client.savePreferences(["analytics"]);
+  await earlierChoice(earlier.client);
   earlier.destroy();
   let accesses = 0;
   Object.defineProperty(window, "localStorage", {
@@ -153,6 +159,19 @@ describe("a save in the settings after a start that could not read the stored ch
     await settleDom();
     expect(shop.permitted()).toEqual(["marketing"]);
     expect(shop.alert()).toBeNull();
+  });
+
+  it("that turns Marketing on over a stored Reject all keeps the Reject all and names Marketing", async () => {
+    const shop = await page(false, undefined, (client) => client.rejectAll());
+    const stored = shop.stored();
+
+    await shop.saveWithOnly(["marketing"]);
+
+    expect(shop.permitted()).toEqual([]);
+    expect(shop.stored()).toBe(stored);
+    expect(shop.alert()).toBe(
+      "Saved. This page could not check your earlier choice. Off for now: Marketing.",
+    );
   });
 
   it("closes the notice with Marketing still off", async () => {
