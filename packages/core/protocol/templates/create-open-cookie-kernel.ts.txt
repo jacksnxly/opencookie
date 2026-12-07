@@ -3457,10 +3457,12 @@ export function createOpenCookieKernel(
         // apply.
         const withdrawn = (uses && foundRecord) || durable;
         // Under the opt-out default an objection is stored as a reject-all.
-        // So is a withdrawal whose read after an unread start failed: it
-        // cannot see what to withdraw.
+        // So is a withdrawal whose read after an unread start failed, which
+        // cannot see what to withdraw, or found the store empty in a listed
+        // region, where the next page load would apply the default.
         const refuses =
-          intent.i || (unread && !persisted.missing && !persisted.state);
+          intent.i ||
+          (unread && !persisted.state && (!persisted.missing || context.optOut));
         if (!withdrawn && !active && !refuses) {
           return completed(noPending());
         }
