@@ -2840,14 +2840,16 @@ export function createOpenCookieKernel(
             undefined,
             result.diagnostics,
           );
-          publish();
           if (transition) {
+            // Recorded and claimed before the default is published, so a
+            // choice made from a listener of that publication ends it: once a
+            // choice ends the default, its ports no longer run.
             regionRuntime = runtime;
             const owner = claimSignal(transition);
             const captured = ports();
             void queue(1, async () => {
               for (const port of ["broadcast", "reconcile"] as const) {
-                if (signalOwner !== owner) return;
+                if (signalOwner !== owner || !optOut) return;
                 try {
                   await ownedPort(owner, captured, port, transition);
                 } catch {
@@ -2861,6 +2863,7 @@ export function createOpenCookieKernel(
               }
             });
           }
+          publish();
         }
         return Object.freeze({});
       });
