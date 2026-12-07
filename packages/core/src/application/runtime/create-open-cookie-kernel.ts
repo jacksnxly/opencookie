@@ -65,6 +65,8 @@ const STEPS = Object.freeze({
   grant: ["broadcast", "activate", "reconcile", "aftercare", "publish"],
 } as const);
 const EMPTY: readonly [] = Object.freeze([]);
+// Give objections in listed opt-out regions at least 366 days before asking again.
+const OPT_OUT_OBJECTION_MINIMUM_DURATION_MS = 31_622_400_000;
 
 /** An effect with its decision: every effect but the opt-out default's. */
 type RecordedEffect = ConsentRuntimeTransitionEffect & {
@@ -1159,18 +1161,29 @@ export function createOpenCookieKernel(
     method: "accept-all" | "granular" | "reject-all",
     recordId: string,
     granted: readonly string[],
-  ) =>
-    ({
+  ) => {
+    const isOptOutObjection =
+      context.optOut !== undefined &&
+      (method === "reject-all" ||
+        (method === "granular" && granted.length === 0));
+    const durationMs = isOptOutObjection
+      ? Math.max(
+          options.consentDurationMs,
+          OPT_OUT_OBJECTION_MINIMUM_DURATION_MS,
+        )
+      : options.consentDurationMs;
+    return {
       ...(options.consentId === undefined
         ? {}
         : { consentId: options.consentId }),
       decidedAt: at,
-      expiresAt: checked(at + options.consentDurationMs, "Consent expiry"),
+      expiresAt: checked(at + durationMs, "Consent expiry"),
       ...(method === "granular" ? { grantedPurposeIds: granted } : {}),
       ...(options.locale === undefined ? {} : { locale: options.locale }),
       method,
       recordId,
-    }) as RecordDecisionCommand;
+    } as RecordDecisionCommand;
+  };
   const prepare = (
     current: ConsentRecord | undefined,
     command: RecordDecisionCommand,
