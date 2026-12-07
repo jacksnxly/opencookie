@@ -961,6 +961,10 @@ export function mountOpenCookieHost(
       renderedPrompt = showBar;
     }
     surface.querySelector(".oc-notice")?.remove();
+    // A purpose a later choice turned on is no longer off.
+    keptOff = keptOff.filter(
+      (purposeId) => !runtime.permittedPurposeIds.includes(purposeId),
+    );
     if (persistenceFailure || keptOff.length > 0) {
       const notice = element("div", { className: "oc-notice" });
       if (persistenceFailure) {
