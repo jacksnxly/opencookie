@@ -423,7 +423,7 @@ function resumed(
   at: number,
 ): Attempt {
   const pending = state.pendingGrant;
-  if (!pending) throw new TypeError("Pending grant state is required.");
+  if (!pending) throw new TypeError("Invalid pending grant state.");
   if (pending.kind === "decision") {
     const candidate = pending.candidate;
     const record = toConsentRecord(candidate);
@@ -449,8 +449,7 @@ function resumed(
     attempt.m = candidate.method === "granular" ? "granular" : "accept-all";
     return attempt;
   }
-  if (!state.record)
-    throw new TypeError("Restore-pending grant state is required.");
+  if (!state.record) throw new TypeError("Invalid pending grant state.");
   const record = toConsentRecord(state.record);
   const runtime = projectRuntimeFor(context, record, at);
   return {
@@ -2031,7 +2030,7 @@ export function createOpenCookieKernel(
           active = { effect: result.effect, state: result.state };
         } else if (step === "reconcile") {
           if (!active) {
-            throw new TypeError("Grant reconciliation has no active effect.");
+            throw new TypeError("Grant transition has no active effect.");
           }
           try {
             await call(attempt, step, active.effect, attempt.k === "restore");
@@ -2503,9 +2502,7 @@ export function createOpenCookieKernel(
     intent: CommandIntent,
   ) => {
     if (!ownsCommand(intent)) {
-      throw new TypeError(
-        "Superseded terminal intent cannot start persistence.",
-      );
+      throw new TypeError("Superseded choice cannot complete.");
     }
     intent.l = true;
     const directAftercare =
@@ -2936,7 +2933,7 @@ export function createOpenCookieKernel(
   const supersededDecision = (): ConsentRuntimeDecisionResult => {
     const record = currentRecord ?? snapshot.record;
     if (!record) {
-      throw new TypeError("Superseded decision has no authoritative record.");
+      throw new TypeError("Superseded choice cannot complete.");
     }
     return unchanged(record, highWater);
   };
