@@ -661,7 +661,7 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     window.close();
   });
 
-  it("keeps declared storage when the stored decision cannot be applied and the remount is destroyed", async () => {
+  it("deletes what a stored grant from a policy version without history does not allow when the remount is destroyed, as a page load does", async () => {
     const { document, window } = page();
     await storeDecision(document, "acceptAll", "policy-0");
     const stored = window.localStorage.getItem(KEY);
@@ -671,11 +671,32 @@ describe("a binding destroyed before its first read and mounted again a turn lat
     const { again } = await earlyDestroyThenRemount(fixture, document);
     await again.ready;
     await settleDom();
+    expect(fixture.client.getSnapshot().record?.method).toBe("accept-all");
+    expect(fixture.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+      [],
+    );
     window.localStorage.setItem("an_1", "vendor-id");
     again.destroy();
     await aTurnLater();
 
     expect(window.localStorage.getItem(KEY)).toBe(stored);
+    expect(window.localStorage.getItem("an_1")).toBeNull();
+    window.close();
+  });
+
+  it("keeps declared storage when the stored decision cannot be read and the remount is destroyed", async () => {
+    const { document, window } = page();
+    window.localStorage.setItem(KEY, "{not a decision");
+
+    const fixture = createBinding();
+    const { again } = await earlyDestroyThenRemount(fixture, document);
+    await again.ready;
+    await settleDom();
+    window.localStorage.setItem("an_1", "vendor-id");
+    again.destroy();
+    await aTurnLater();
+
+    expect(window.localStorage.getItem(KEY)).toBe("{not a decision");
     expect(window.localStorage.getItem("an_1")).toBe("vendor-id");
     window.close();
   });
