@@ -20,6 +20,8 @@ const french: VanillaOpenCookieCopy = {
     "Choisissez les finalités facultatives que vous autorisez. Vous pouvez modifier votre décision à tout moment.",
   dismiss: "Fermer",
   eyebrow: "Préférences de confidentialité",
+  keptOff:
+    "Enregistré. Cette page n'a pas pu vérifier votre choix précédent. Désactivé pour l'instant\u00a0:",
   lang: "fr",
   manage: "Paramètres",
   notControlled: "Non contrôlé par ces choix",
