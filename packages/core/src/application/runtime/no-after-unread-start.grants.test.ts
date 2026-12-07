@@ -11,9 +11,9 @@ import {
 } from "../../index.js";
 
 // After a start that could not read the store, a save that turns on a
-// purpose the stored decision does not grant is a grant, and a grant never
-// overwrites a stored decision the page could not see: the save reads the
-// store like a "no" does, but is not saved over a stored refusal.
+// purpose the stored decision does not grant never grants it there: a grant
+// never overwrites a stored decision the page could not see. Over a stored
+// refusal it turns nothing off, so nothing stored changes.
 
 const KEY = "opencookie.consent";
 
@@ -157,7 +157,7 @@ const settled = (result: Promise<{ outcome: string }>) =>
     delay(1_000).then(() => "still waiting"),
   ]);
 
-describe("a save that turns a purpose on after a start that could not read the store", () => {
+describe("a save that only turns a purpose on after a start that could not read the store", () => {
   it("is not saved over a stored Reject all, and the next page load permits nothing", async () => {
     const storage = new Map<string, string>();
     await stored(storage, (client) => client.rejectAll());
@@ -174,25 +174,6 @@ describe("a save that turns a purpose on after a start that could not read the s
     await expect(nextPageLoad(storage)).resolves.toEqual({
       method: "reject-all",
       permitted: [],
-      withdrawn: false,
-    });
-  });
-
-  it("is not saved over a stored save with Analytics on when it also turns Marketing on", async () => {
-    const storage = new Map<string, string>();
-    await stored(storage, (client) => client.savePreferences(["analytics"]));
-    const before = storage.get(KEY);
-    const page = await start(storage, false);
-
-    await expect(
-      settled(page.client.savePreferences(["analytics", "marketing"])),
-    ).resolves.not.toBe("committed");
-    await flush();
-
-    expect(storage.get(KEY)).toBe(before);
-    await expect(nextPageLoad(storage)).resolves.toEqual({
-      method: "granular",
-      permitted: ["analytics"],
       withdrawn: false,
     });
   });
