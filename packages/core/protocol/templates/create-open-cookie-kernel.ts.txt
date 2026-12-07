@@ -3178,11 +3178,19 @@ export function createOpenCookieKernel(
           return supersession();
         }
         // What a page load would apply: a decision staged there, else the
-        // stored one.
-        const found =
-          stagedCandidate(persisted.state) ?? persisted.state?.record;
-        const foundRecord =
-          unread && found ? toConsentRecord(found) : undefined;
+        // stored one. A decision past its expiry is none: a page load clears
+        // it and asks again.
+        const live = (decision?: PersistedDecisionRecord) => {
+          const record = decision && toConsentRecord(decision);
+          return record &&
+            runtimeFor(record, now()).policyReconciliation?.status !== "expired"
+            ? record
+            : undefined;
+        };
+        const foundRecord = unread
+          ? (live(stagedCandidate(persisted.state)) ??
+            live(persisted.state?.record))
+          : undefined;
         const permits = foundRecord
           ? runtimeFor(foundRecord, now()).permittedPurposeIds
           : EMPTY;
@@ -3399,9 +3407,13 @@ export function createOpenCookieKernel(
           }
           if (prepared.k === "same") {
             if (!base) throw new TypeError("Unchanged decision has no record.");
+            // After an unread start a save that keeps nothing on is saved
+            // over a grant staged there, as a refusal is.
             if (
-              terminal &&
-              (failed || (unread && currentState?.pendingGrant !== undefined))
+              (terminal && failed) ||
+              (unread &&
+                !kept.length &&
+                currentState?.pendingGrant !== undefined)
             ) {
               return terminalProgram(
                 undefined,
