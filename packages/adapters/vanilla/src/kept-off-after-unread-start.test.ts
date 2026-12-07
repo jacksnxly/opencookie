@@ -130,6 +130,7 @@ async function page(
   };
   return {
     click,
+    client: started.client,
     document,
     permitted: () => started.client.getSnapshot().runtime.permittedPurposeIds,
     purposeInput,
@@ -201,6 +202,20 @@ describe("a save in the settings after a start that could not read the stored ch
     await settleDom();
 
     expect(shop.permitted()).toEqual([]);
+    expect(shop.document.querySelector(".oc-notice")).toBeNull();
+  });
+
+  it("stops naming a purpose once a later choice from the site's code turns it on", async () => {
+    const shop = await page(false);
+    await shop.saveWithOnly(["marketing"]);
+    expect(shop.alert()).toBe(
+      "Saved. This page could not check your earlier choice. Off for now: Marketing.",
+    );
+
+    await shop.client.acceptAll();
+    await settleDom();
+
+    expect(shop.permitted()).toEqual(["analytics", "marketing"]);
     expect(shop.document.querySelector(".oc-notice")).toBeNull();
   });
 
