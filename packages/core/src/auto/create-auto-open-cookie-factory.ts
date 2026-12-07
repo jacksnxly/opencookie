@@ -209,10 +209,13 @@ const noopAftercare: ConsentRuntimeAftercareHook = Object.freeze(() =>
 const captureNoopAftercare = Object.freeze(
   (): ConsentRuntimeAftercareHook => noopAftercare,
 );
+// Keep listed-region decision cookies for 400 days so expired objections remain readable.
+const LISTED_OPT_OUT_COOKIE_MINIMUM_AGE_SECONDS = 34_560_000;
 
 function autoDecisionStore(
   persistence: CapturedAutoPersistenceValues,
   consentDurationMs: number,
+  isListedOptOutRegion: boolean,
 ): DecisionStore {
   if (persistence[0] === "unavailable") {
     return createUnavailableDecisionStore();
@@ -236,7 +239,12 @@ function autoDecisionStore(
     hostname,
     jar: Object.freeze({ read, write }),
     key,
-    maxAgeSeconds: Math.ceil(consentDurationMs / 1_000),
+    maxAgeSeconds: isListedOptOutRegion
+      ? Math.max(
+          Math.ceil(consentDurationMs / 1_000),
+          LISTED_OPT_OUT_COOKIE_MINIMUM_AGE_SECONDS,
+        )
+      : Math.ceil(consentDurationMs / 1_000),
     schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
     secure,
   });
@@ -484,7 +492,11 @@ export function createAutoOpenCookieFactory(
         policy.snapshot.policy.purposes,
       );
       const resourcePolicy = defineAutoResourcePolicy(policy, resources);
-      const store = autoDecisionStore(persistence, consentDurationMs);
+      const store = autoDecisionStore(
+        persistence,
+        consentDurationMs,
+        optOut !== undefined,
+      );
       const privacyRestrictions = autoPrivacyRestrictions(
         gpc,
         policy.purposeId,
