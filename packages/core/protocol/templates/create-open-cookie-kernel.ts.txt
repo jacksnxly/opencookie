@@ -3140,7 +3140,14 @@ export function createOpenCookieKernel(
           : reentrant ?? intent.p ?? preactivation();
         const observedAttempt = intent.p ?? pending;
         const known = observedAttempt ? physical(observedAttempt) : EMPTY;
-        const persisted = await persistedBase(intent.r === true, intent);
+        // A start that could not read the store leaves the tab not knowing
+        // what is stored. A refusal only restricts, so it reads the store
+        // first and is saved over what it finds. A grant does not read here:
+        // it never overwrites a stored decision the page could not see.
+        const persisted = await persistedBase(
+          intent.r === true || (terminal && snapshot.readiness === "invalid"),
+          intent,
+        );
         if (!commandEligible(intent) || (intent.a && !ownsCommand(intent))) {
           return supersession();
         }
