@@ -58,8 +58,16 @@ One thing differs on a page whose start could not read the store: a withdrawal t
 - The settings show the profile's purposes switched on, which is what runs, and offer Reject all.
 - Save with no change stores nothing, and the default stays. "No change" means the switches, as a set of purposes, equal what the default permits when Save is pressed, so a switch turned off and on again is no change.
 - Save after a change stores the switches as shown. A purpose left on then counts as consent.
-- An objection is an ordinary stored decision: Reject all, a granular save or a withdrawal. It always wins, takes effect at once, and a later visit reads the stored decision, not the default. That includes one your code makes from a `subscribe` listener while the page publishes the default for the first time.
+- An objection is an ordinary stored decision: Reject all, a granular save or a withdrawal. It always wins, takes effect at once, and a later visit reads the stored decision, not the default, for as long as [the objection lasts](#how-long-an-objection-lasts). That includes one your code makes from a `subscribe` listener while the page publishes the default for the first time.
 - When the write of a denial fails, the page stays blocked for the rest of the page and shows the usual save-failure notice. The next load cannot know the objection, because nothing was stored, and reads the default again.
+
+## How long an objection lasts
+
+In a listed region, an objection that leaves every purpose off lasts 366 days, so at least 12 months, or the consent duration when that is longer. That covers Reject all, a save with every purpose switched off, and a withdrawal while the default applies. Then the visitor is asked again: the banner opens and `prompt` is `true`, and nothing the profile names runs until the visitor chooses. A choice that leaves a purpose on lasts the consent duration in every region, and so does an objection made outside a listed region.
+
+When the drop-in keeps the decision in a cookie (`data-oc-storage="cookie"`), the cookie lives 400 days in a listed region, or the consent duration when that is longer, so an objection that has ended is still read and the visitor is asked. Elsewhere the cookie lives for the consent duration. The drop-in always gives the cookie a lifetime, so it never ends with the browser session. A site that builds its own store with `createCookieDecisionStore` sets `maxAgeSeconds` itself: without it the cookie ends with the browser session, and a cookie that ends before the objection does makes the next visit a first visit.
+
+Browsers keep a cookie for at most 400 days, and some delete what a page's script stored much sooner. Once the stored decision is gone, or the visitor clears the site's data, nothing is left to read, and the next visit gets the default as any first visit does.
 
 ## Signals
 

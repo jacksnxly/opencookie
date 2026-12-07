@@ -6,7 +6,7 @@ description: Re-prompt when a decision expires or its policy identity changes, a
 import { Aside, Steps } from '@astrojs/starlight/components';
 import RunnableSample from '../../../components/RunnableSample.astro';
 
-Each accepted, rejected, or granular decision receives `expiresAt` from the client's injected clock plus `consentDurationMs`. Initialization evaluates a restored record against the current clock. Refreshing at or after the deadline reports `expired`, opens preferences, and withholds optional resource access.
+Each accepted, rejected, or granular decision receives `expiresAt` from the client's injected clock plus `consentDurationMs`. In a region that a [region profile](/recipes/region-profiles/#how-long-an-objection-lasts) lists as opt-out, a decision that grants no purpose lasts at least 366 days. Initialization evaluates a restored record against the current clock. Refreshing at or after the deadline reports `expired`, opens preferences, and withholds optional resource access.
 
 <RunnableSample id="decision-lifecycle" title="consent-lifecycle.ts" />
 
