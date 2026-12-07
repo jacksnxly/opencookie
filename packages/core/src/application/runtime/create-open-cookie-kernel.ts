@@ -851,6 +851,7 @@ export function createOpenCookieKernel(
   let authorityOrder = 0;
   let authorityIntent: CommandIntent | undefined;
   let initializingTerminal: CommandIntent | undefined;
+  let unreadTerminal: CommandIntent | undefined;
   let terminalPending: TerminalTask | undefined;
   let signalRetry: Promise<void> | undefined;
   let retryingSignals = false;
@@ -2343,6 +2344,7 @@ export function createOpenCookieKernel(
   const persistedBase = async (
     force: boolean,
     intent: CommandIntent,
+    hold?: boolean,
   ): Promise<PersistedBase> => {
     const fallbackRecord = currentRecord;
     const fallbackState = currentState;
@@ -2373,7 +2375,7 @@ export function createOpenCookieKernel(
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the read callback can settle during the yielded microtask
       if (!settled) {
         startTerminalReservationSignals(intent);
-        releaseInitializingTerminal(intent);
+        if (!hold) releaseInitializingTerminal(intent);
       }
       const result = await initializeConsent({ read: () => read });
       if (result.status !== "restored" && result.status !== "pending") {
@@ -3131,6 +3133,16 @@ export function createOpenCookieKernel(
         if (!commandEligible(intent) || (intent.a && !ownsCommand(intent))) {
           return supersession();
         }
+        // A refusal that reads the store after an unread start keeps its
+        // turn: a newer grant waits until it is saved, as on a page that
+        // could read.
+        if (!terminal && unreadTerminal) {
+          return {
+            completion: terminalCompletion(unreadTerminal).then(() =>
+              repeat(reentrant),
+            ),
+          };
+        }
         const activation = terminal ? activationHandoff(intent) : undefined;
         if (activation) {
           return { completion: activation.then(() => repeat(reentrant)) };
@@ -3178,11 +3190,17 @@ export function createOpenCookieKernel(
         const known = observedAttempt ? physical(observedAttempt) : EMPTY;
         // A start that could not read the store leaves the tab not knowing
         // what is stored. A refusal only restricts, so it reads the store
-        // first and is saved over what it finds. A grant does not read here:
-        // it never overwrites a stored decision the page could not see.
+        // first and is saved over what it finds, a grant staged there
+        // included. It keeps its turn while it reads, so newer choices wait
+        // for it. A grant or a withdrawal does not read here: a grant never
+        // overwrites a stored decision the page could not see.
+        const unread =
+          decisionCommand && terminal && snapshot.readiness === "invalid";
+        if (unread) unreadTerminal = intent;
         const persisted = await persistedBase(
-          intent.r === true || (terminal && snapshot.readiness === "invalid"),
+          intent.r === true || unread,
           intent,
+          unread,
         );
         if (!commandEligible(intent) || (intent.a && !ownsCommand(intent))) {
           return supersession();
@@ -3390,7 +3408,10 @@ export function createOpenCookieKernel(
           }
           if (prepared.k === "same") {
             if (!base) throw new TypeError("Unchanged decision has no record.");
-            if (terminal && failed) {
+            if (
+              terminal &&
+              (failed || (unread && currentState?.pendingGrant !== undefined))
+            ) {
               return terminalProgram(
                 undefined,
                 preparedTerminal(base, at, transitionId),
@@ -3501,6 +3522,7 @@ export function createOpenCookieKernel(
         await rollbackTerminalReservation(intent);
         if (!decisionCommand && reserved === intent.p) reserved = undefined;
         releaseInitializingTerminal(intent);
+        if (unreadTerminal === intent) unreadTerminal = undefined;
         completeTerminalIntent(intent);
       }
     }
