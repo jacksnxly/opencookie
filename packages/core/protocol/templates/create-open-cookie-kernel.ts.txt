@@ -823,7 +823,9 @@ export function createOpenCookieKernel(
   // A start that could not read the store has not seen a staged choice. Until
   // a later read succeeds or this page decides, adoption finishes that start's
   // work instead of treating the stored choice as another tab's live commit.
-  let startStoreUnread = false;
+  // Unset until the start's read answers: a choice or a read that comes first
+  // closes the window for good.
+  let startStoreUnread: boolean | undefined;
   let initializationPending: ConsentRuntimeDecisionResult | undefined;
   let signalGeneration = 0;
   let signalOwner: SignalOwner | undefined;
@@ -2646,7 +2648,7 @@ export function createOpenCookieKernel(
         Readonly<{ completion?: Promise<ConsentRuntimeDecisionResult> }>
       >(0, async () => {
         const result = await initializeConsent(options.store);
-        startStoreUnread = result.status === "invalid";
+        startStoreUnread ??= result.status === "invalid";
         currentState =
           result.status === "restored" || result.status === "pending" ? result.state : null;
         currentRecord =
@@ -3860,7 +3862,7 @@ export function createOpenCookieKernel(
       const base = await persistedBase(true, intent);
       const record = base.record;
       const state = base.state;
-      const takeOverUnreadStart = startStoreUnread;
+      const takeOverUnreadStart = startStoreUnread === true;
       if (base.adopted && (base.missing === true || state !== null)) {
         // This adoption has now read the store. Whether it adopts, finds the
         // store unchanged or refuses what it read, later adoptions are outside
