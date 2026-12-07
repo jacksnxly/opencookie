@@ -439,6 +439,8 @@ export function establishAutoGoogleConsentDefaults(
  * validated before any other observation; the factory exposes only that
  * captured purpose id and consent duration, so cookie lifetime, policy
  * retention, and record expiry all derive from the same validated value.
+ * In a region the profile lists as opt-out, an objection's record lasts at
+ * least 366 days and the decision cookie at least 400 days.
  * Each `create` call captures its raw persistence, GPC, Google, controller,
  * clock, identifier, and callback inputs, resolves them into core-owned
  * frozen state, and composes the shared receipt-neutral lifecycle kernel

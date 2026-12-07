@@ -199,6 +199,8 @@ export type CapturedAutoOpenCookieDefinitionValues = readonly [
  * descriptors. The consent duration is validated before any other field of
  * the definition is observed because policy retention, record expiry, and
  * cookie lifetime all derive from that one validated value.
+ * In a region the profile lists as opt-out, an objection's record expiry
+ * and the cookie's lifetime have floors of 366 and 400 days.
  */
 export function captureAutoOpenCookieDefinitionValues(
   candidate: unknown,
