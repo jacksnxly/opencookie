@@ -15,6 +15,8 @@ import {
 // off over the decision it finds there and keeps off each purpose that
 // decision does not grant, since the page could not check it: a "no" never
 // becomes a "yes". With nothing found there, the save is saved as chosen.
+// Saving again, or retrying a save that could not be written, is the visitor
+// saying so again, and is saved as chosen once the store reads.
 
 const KEY = "opencookie.consent";
 
@@ -217,9 +219,11 @@ describe("a save that turns one purpose off and another on after a start that co
     const before = storage.get(KEY);
     const page = await start(storage, false);
 
+    // It permits Analytics on a page that permitted nothing, so it counts
+    // only after its read back, as any such save does.
     await expect(
       settled(page.client.savePreferences(["analytics", "marketing"])),
-    ).resolves.toBe("unchanged");
+    ).resolves.toBe("committed");
     await flush();
 
     expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
@@ -249,7 +253,7 @@ describe("a save that turns one purpose off and another on after a start that co
     });
   });
 
-  it("whose read fails again, saves nothing and permits nothing; once the store reads it saves Analytics off and keeps Marketing off", async () => {
+  it("whose read fails again, saves nothing and permits nothing; saving it again once the store reads saves it as chosen", async () => {
     const storage = new Map<string, string>();
     await analyticsOnly(storage);
     const before = storage.get(KEY);
@@ -270,7 +274,7 @@ describe("a save that turns one purpose off and another on after a start that co
     await flush();
     await expect(nextPageLoad(storage)).resolves.toEqual({
       method: "granular",
-      permitted: [],
+      permitted: ["marketing"],
       withdrawn: false,
     });
   });
