@@ -3195,13 +3195,12 @@ export function createOpenCookieKernel(
         const observedAttempt = intent.p ?? pending;
         const known = observedAttempt ? physical(observedAttempt) : EMPTY;
         // A start that could not read the store leaves the tab not knowing
-        // what is stored. A "no" reads the store first and is saved over
-        // what it finds, a grant staged there included: a refusal, a
-        // withdrawal, and a save that keeps on only purposes the decision
-        // found there grants. A refusal or withdrawal keeps its turn while
-        // it reads, so newer choices wait for it. Any other save goes on as
-        // if it had not read: a grant never overwrites a stored decision the
-        // page could not see.
+        // what is stored. A refusal, a withdrawal and a save read the store
+        // first and are saved over what they find, a grant staged there
+        // included; a save keeps on only what the decision it finds grants.
+        // A refusal or withdrawal keeps its turn while it reads, so newer
+        // choices wait for it. Accept all goes on as if it had not read: a
+        // grant never overwrites a stored decision the page could not see.
         const unread =
           snapshot.readiness === "invalid" &&
           (terminal || method === "granular");
