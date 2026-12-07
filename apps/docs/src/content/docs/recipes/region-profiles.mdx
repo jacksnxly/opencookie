@@ -48,13 +48,15 @@ Then the named purposes are allowed with the basis `opt-out-region`, which is ne
 
 Before the read, after a store that cannot be read (a browser that blocks localStorage is one such case, and so is a browser that ignores cookies when the drop-in, or a cookie jar that throws as described above, keeps the decision in a cookie) or holds something invalid, with any stored record (active, expired, withdrawn or from another policy), and after any attempted choice on the page, the page behaves as it does without a profile. A browser that reports cookies as enabled but drops them, as some browsers do in a cross-site frame, reads as an empty store: the default applies there, and a denial fails to save as described below.
 
+One thing differs on a page whose start could not read the store: a withdrawal there reads the store first, and when it finds no record at all in a listed region, it stores the objection, as a page that showed the default does, because the next load would apply the default.
+
 ## What the visitor sees
 
 - The banner does not open while the default applies. The launcher, or your own element with `data-oc-open-preferences`, still opens the settings.
 - The settings show the profile's purposes switched on, which is what runs, and offer Reject all.
 - Save with no change stores nothing, and the default stays. "No change" means the switches, as a set of purposes, equal what the default permits when Save is pressed, so a switch turned off and on again is no change.
 - Save after a change stores the switches as shown. A purpose left on then counts as consent.
-- An objection is an ordinary stored decision: Reject all, a granular save or a withdrawal. It always wins, takes effect at once, and a later visit reads the stored decision, not the default.
+- An objection is an ordinary stored decision: Reject all, a granular save or a withdrawal. It always wins, takes effect at once, and a later visit reads the stored decision, not the default. That includes a choice your code makes from a `subscribe` listener while the page publishes the default for the first time: the default's own `broadcast` and `reconcile` calls do not run after it.
 - When the write of a denial fails, the page stays blocked for the rest of the page and shows the usual save-failure notice. The next load cannot know the objection, because nothing was stored, and reads the default again.
 
 ## Signals
