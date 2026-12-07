@@ -329,3 +329,26 @@ describe("a drop-in that defines no stub", () => {
     }
   });
 });
+
+describe("Google's stub on a page that replaces dataLayer", () => {
+  it("pushes each later call onto the dataLayer the page has then, as Google's stub does", async () => {
+    const p = page({ "data-oc-google-consent-mode": "advanced", ...ADS });
+    const started = await startAutoBootstrapInTurns(
+      p.document,
+      p.script,
+      p.runtime,
+    );
+    try {
+      await started.ready;
+      globalsOf(p.window).dataLayer = [];
+      await started.client.acceptAll();
+      expect(queue(p.window)).toEqual({
+        allArguments: true,
+        entries: [UPDATE],
+      });
+    } finally {
+      started.destroy();
+      p.window.close();
+    }
+  });
+});
