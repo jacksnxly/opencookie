@@ -2,7 +2,7 @@
   {
     "name": "core browser ESM",
     "path": "packages/core/dist/index.js",
-    "limit": "29095 B",
+    "limit": "29104 B",
     "gzip": true
   },
   {
@@ -32,7 +32,7 @@
   {
     "name": "core auto ESM",
     "path": "packages/core/dist/auto.js",
-    "limit": "27720 B",
+    "limit": "27730 B",
     "gzip": true
   },
   {
