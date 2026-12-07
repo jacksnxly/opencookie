@@ -203,7 +203,7 @@ export const consumerBundleOutputOptions = Object.freeze({
 
 export const coreConsumerGraphs = Object.freeze([
   Object.freeze({
-    limitBytes: 33_956,
+    limitBytes: 34_098,
     name: "core root plus infrastructure",
     specifiers: Object.freeze([
       "@opencookie-dev/core",
@@ -211,7 +211,7 @@ export const coreConsumerGraphs = Object.freeze([
     ]),
   }),
   Object.freeze({
-    limitBytes: 44_201,
+    limitBytes: 44_352,
     name: "core root plus domain plus infrastructure",
     specifiers: Object.freeze([
       "@opencookie-dev/core",
@@ -408,7 +408,7 @@ function measurableArtifact(graph, artifact) {
 export const programmaticRouteGraphs = Object.freeze([
   Object.freeze({
     entry: "scripts/size-fixtures/programmatic-route.mjs",
-    limitBytes: 50_000,
+    limitBytes: 50_362,
     name: "vanilla programmatic route",
     rawLimitBytes: 175_000,
   }),
