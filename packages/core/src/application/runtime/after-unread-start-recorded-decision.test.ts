@@ -284,3 +284,50 @@ describe("after a start that could not read the store, as on a page that could r
     expect(ends[1]).toEqual(ends[0]);
   });
 });
+
+describe("after a start that could not read the store, a save the domain rejects leaves the page as it found it", () => {
+  for (const [name, ids] of [
+    ["an id the policy does not name", ["analytcs"]],
+    ["a value that is not a string", [42]],
+  ] as const) {
+    it(`with ${name}: a later read restores the stored Accept all`, async () => {
+      const storage = new Map<string, string>();
+      await acceptedAll(storage);
+      const page = await start(storage, false);
+      await expect(
+        settled(page.client.savePreferences(ids as unknown as string[])),
+      ).resolves.toBe("rejected");
+
+      await expect(page.client.adoptStoredDecision()).resolves.toBe("adopted");
+      await flush();
+
+      const snapshot = page.client.getSnapshot();
+      expect(snapshot.readiness).toBe("ready");
+      expect(snapshot.record?.method).toBe("accept-all");
+      expect(snapshot.runtime.permittedPurposeIds).toEqual([
+        "analytics",
+        "marketing",
+      ]);
+    });
+
+    it(`with ${name}: a later Accept all does not overwrite a stored Reject all`, async () => {
+      const storage = new Map<string, string>();
+      await stored(storage, (client) => client.rejectAll());
+      const before = storage.get(KEY);
+      const page = await start(storage, false);
+      await expect(
+        settled(page.client.savePreferences(ids as unknown as string[])),
+      ).resolves.toBe("rejected");
+
+      await expect(settled(page.client.acceptAll())).resolves.toBe("pending");
+      await flush();
+
+      expect(storage.get(KEY)).toBe(before);
+      expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+      await expect(nextPageLoad(storage)).resolves.toEqual({
+        method: "reject-all",
+        permitted: [],
+      });
+    });
+  }
+});
