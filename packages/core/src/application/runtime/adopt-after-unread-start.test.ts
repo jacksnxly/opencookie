@@ -138,7 +138,10 @@ async function stageHalfSavedAccept(storage: Map<string, string>) {
 }
 
 /** A client whose start could not read the store; reads work again afterwards. */
-async function unreadStart(storage: Map<string, string>, policyVersion?: string) {
+async function unreadStart(
+  storage: Map<string, string>,
+  policyVersion?: string,
+) {
   const later = tab("later", storage, policyVersion);
   later.setUnreadable(true);
   await later.client.initialize();
