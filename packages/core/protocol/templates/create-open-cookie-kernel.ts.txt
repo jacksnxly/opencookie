@@ -3153,14 +3153,17 @@ export function createOpenCookieKernel(
         const observedAttempt = intent.p ?? pending;
         const known = observedAttempt ? physical(observedAttempt) : EMPTY;
         // A start that could not read the store leaves the tab not knowing
-        // what is stored. A refusal only restricts, so it reads the store
-        // first and is saved over what it finds, a grant staged there
-        // included. It keeps its turn while it reads, so newer choices wait
-        // for it. A grant or a withdrawal does not read here: a grant never
-        // overwrites a stored decision the page could not see.
+        // what is stored. A "no" reads the store first and is saved over
+        // what it finds, a grant staged there included: a refusal, a
+        // withdrawal, and a save that keeps on only purposes the decision
+        // found there grants. A refusal or withdrawal keeps its turn while
+        // it reads, so newer choices wait for it. Any other save goes on as
+        // if it had not read: a grant never overwrites a stored decision the
+        // page could not see.
         const unread =
-          decisionCommand && terminal && snapshot.readiness === "invalid";
-        if (unread) unreadTerminal = intent;
+          snapshot.readiness === "invalid" &&
+          (terminal || method === "granular");
+        if (unread && terminal) unreadTerminal = intent;
         const persisted = await persistedBase(
           intent.r === true || unread,
           intent,
@@ -3169,7 +3172,24 @@ export function createOpenCookieKernel(
         if (!commandEligible(intent) || (intent.a && !ownsCommand(intent))) {
           return supersession();
         }
-        const durable = adoptPersistedBase(persisted);
+        const found =
+          persisted.state?.pendingGrant?.kind === "decision"
+            ? persisted.state.pendingGrant.candidate
+            : persisted.state?.record;
+        const permits =
+          unread && found
+            ? runtimeFor(toConsentRecord(found), now()).permittedPurposeIds
+            : EMPTY;
+        // A refusal uses what it read. A withdrawal uses it only when that
+        // grants something, and a save only when that grants each purpose the
+        // save keeps on. Otherwise a later grant on this page would overwrite
+        // a stored decision the page could not see.
+        const uses =
+          !unread ||
+          (decisionCommand
+            ? terminal || granted.every((id) => permits.includes(id))
+            : permits.length > 0);
+        const durable = uses ? adoptPersistedBase(persisted) : currentRecord;
         // After an unread start the read is the first the page knows of the
         // store. A grant staged before it wrote at most its own stage over
         // what the page assumed: the store holds that stage or what the read
@@ -3403,8 +3423,14 @@ export function createOpenCookieKernel(
           currentState?.pendingGrant?.kind === "decision"
             ? currentState.pendingGrant.candidate
             : undefined;
+        // After an unread start a withdrawal withdraws what a page load would
+        // apply. When its read finds no usable state it cannot see what to
+        // withdraw, so it saves a refusal in its place, as an objection does.
+        const withdrawn =
+          unread && uses && found ? toConsentRecord(found) : durable;
+        const blind = unread && !persisted.missing && !persisted.state;
         // Under the opt-out default an objection is stored as a reject-all.
-        if (!durable && !active && !intent.i) {
+        if (!withdrawn && !active && !intent.i && !blind) {
           return completed(noPending());
         }
         if (!intent.a && !reserveTerminal(intent)) {
@@ -3416,9 +3442,11 @@ export function createOpenCookieKernel(
           intent.t ?? nextTransition();
         const source = active
           ? currentRecord ?? toConsentRecord(pendingCandidate ?? active.c)
-          : durable;
+          : withdrawn;
         if (!source) {
-          if (!intent.i) throw new TypeError("Withdrawal has no active record.");
+          if (!intent.i && !blind) {
+            throw new TypeError("Withdrawal has no active record.");
+          }
           const objection = prepare(
             undefined,
             decision(
