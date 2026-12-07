@@ -290,3 +290,56 @@ describe("adopting after a start that read the store", () => {
     expect(storage.get(KEY)).toContain("pendingGrant");
   });
 });
+
+describe("adopting after a start that could not read the store, in its other cases", () => {
+  it("takes over a restore left waiting for its broadcast, and shows the stored choice while it waits", async () => {
+    const storage = new Map<string, string>();
+    const first = tab("first", storage);
+    await first.client.initialize();
+    await first.client.acceptAll();
+    await flush();
+    const returning = tab("returning", storage);
+    returning.holds.broadcast = new Promise<void>(() => undefined);
+    void returning.client.initialize();
+    await flush();
+    expect(storage.get(KEY)).toContain('"kind":"restore"');
+    const later = await unreadStart(storage);
+    const broadcast = gate();
+    later.holds.broadcast = broadcast.held;
+
+    await expect(withinTurns(later.client.adoptStoredDecision())).resolves.toBe(
+      "adopted",
+    );
+    const waiting = later.client.getSnapshot();
+    expect(waiting.record?.method).toBe("accept-all");
+    expect(waiting.pendingGrant?.phase).toBe("broadcast");
+    expect(waiting.runtime.permittedPurposeIds).toEqual([]);
+
+    broadcast.release();
+    await flush();
+    const settled = later.client.getSnapshot();
+    expect(settled.lastPersistenceStatus).toBe("confirmed");
+    expect(settled.runtime.permittedPurposeIds).toEqual(["analytics"]);
+    expect(storage.get(KEY)).not.toContain("pendingGrant");
+  });
+
+  it("stays in that window while an adoption cannot read the store either, and takes over once one can", async () => {
+    const storage = new Map<string, string>();
+    await stageHalfSavedAccept(storage);
+    const later = await unreadStart(storage);
+    later.setUnreadable(true);
+    await expect(later.client.adoptStoredDecision()).resolves.toBe(
+      "unavailable",
+    );
+    later.setUnreadable(false);
+
+    await expect(later.client.adoptStoredDecision()).resolves.toBe("adopted");
+    await flush();
+
+    const snapshot = later.client.getSnapshot();
+    expect(snapshot.readiness).toBe("ready");
+    expect(snapshot.record?.method).toBe("accept-all");
+    expect(snapshot.lastPersistenceStatus).toBe("confirmed");
+    expect(storage.get(KEY)).not.toContain("pendingGrant");
+  });
+});
