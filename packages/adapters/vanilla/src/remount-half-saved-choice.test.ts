@@ -327,3 +327,34 @@ describe("a refusal stored under a policy version the client has no history for"
     window.close();
   });
 });
+
+describe("a choice made in the early mount's own turn", () => {
+  it("keeps the remount from taking over the half-saved accept: nothing is permitted or started", async () => {
+    const { document, window } = nextLoad(await halfSavedAccept());
+    const fixture = createBinding();
+    const early = fixture.binding.mount({ document });
+    const refusal = fixture.client.rejectAll().then(
+      () => "settled",
+      () => "threw",
+    );
+    early.destroy();
+    void early.ready.catch(() => undefined);
+    await refusal;
+    await aTurnLater();
+    const again = fixture.binding.mount({ document });
+    await again.ready.catch(() => undefined);
+    await settleDom();
+    await aTurnLater();
+
+    const snapshot = fixture.client.getSnapshot();
+    expect(snapshot.record?.method).not.toBe("accept-all");
+    expect(snapshot.pendingGrant).toBeUndefined();
+    expect(snapshot.runtime.permittedPurposeIds).toEqual([]);
+    expect(
+      document.querySelectorAll("script[data-oc-active-resource]"),
+    ).toHaveLength(0);
+    expect(window.localStorage.getItem(KEY)).toContain("pendingGrant");
+    again.destroy();
+    window.close();
+  });
+});
