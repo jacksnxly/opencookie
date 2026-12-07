@@ -3098,11 +3098,11 @@ export function createOpenCookieKernel(
           return supersession();
         }
         // A refusal that reads the store after an unread start keeps its
-        // turn: a newer grant waits until it is saved, as on a page that
-        // could read.
-        if (!terminal && unreadTerminal) {
+        // turn until its save is scheduled. A newer grant then waits for that
+        // save, as on a page that could read, and not for its ports.
+        if (!terminal && unreadTerminal?.f) {
           return {
-            completion: terminalCompletion(unreadTerminal).then(() =>
+            completion: terminalHandoff(unreadTerminal).then(() =>
               repeat(reentrant),
             ),
           };
