@@ -65,6 +65,67 @@ export async function assertSingleDefinedPolicyBrand(distDirectory) {
   }
 }
 
+const RECONCILIATION_ENTRY = "@opencookie-dev/core/reconciliation";
+
+function namesImportedFrom(source, specifier) {
+  const names = new Set();
+  for (const { groups } of source.matchAll(
+    /import\s*(?:type\s*)?\{(?<names>[^}]*)\}\s*from\s*"(?<from>[^"]+)"/gu,
+  )) {
+    if (groups?.from !== specifier) continue;
+    for (const part of groups.names.split(",")) {
+      const name = part
+        .trim()
+        .replace(/^type\s+/u, "")
+        .split(/\s+as\s+/u)[0]
+        .trim();
+      if (name !== "") names.add(name);
+    }
+  }
+  return names;
+}
+
+function declaresType(source, name) {
+  const escaped = name.replaceAll(/[$]/gu, "\\$&");
+  return new RegExp(
+    `(?:^|[\\n;])\\s*(?:export\\s+)?(?:declare\\s+)?(?:interface|type)\\s+${escaped}(?![\\w$])`,
+    "u",
+  ).test(source);
+}
+
+/**
+ * Core's application declarations read the reconciliation types from the
+ * reconciliation entry in ESM and CommonJS alike. A CommonJS file that
+ * declares its own copy gives the two module systems different declarations
+ * of the same type.
+ */
+export async function assertApplicationReconciliationLink(distDirectory) {
+  const [esm, cjs] = await Promise.all(
+    ["application.d.ts", "application.d.cts"].map((file) =>
+      readFile(path.join(distDirectory, file), "utf8"),
+    ),
+  );
+  const linked = [...namesImportedFrom(esm, RECONCILIATION_ENTRY)];
+  if (linked.length === 0) {
+    throw new PackageVerificationError(
+      `application.d.ts imports nothing from ${RECONCILIATION_ENTRY}.`,
+    );
+  }
+  const imported = namesImportedFrom(cjs, RECONCILIATION_ENTRY);
+  for (const name of linked) {
+    if (declaresType(cjs, name)) {
+      throw new PackageVerificationError(
+        `application.d.cts declares its own ${name}; application.d.ts imports it from ${RECONCILIATION_ENTRY}.`,
+      );
+    }
+    if (!imported.has(name)) {
+      throw new PackageVerificationError(
+        `application.d.cts does not import ${name} from ${RECONCILIATION_ENTRY}, as application.d.ts does.`,
+      );
+    }
+  }
+}
+
 export async function discoverPublicPackages(repositoryRoot) {
   const packagesRoot = path.join(repositoryRoot, "packages");
   const discoveredPackages = [];
@@ -320,15 +381,15 @@ export async function runPackageVerification({
               repositoryRoot: resolvedRepositoryRoot,
             });
             if (consumer.name === "types") {
-              await assertSingleDefinedPolicyBrand(
-                path.join(
-                  consumer.directory,
-                  "node_modules",
-                  "@opencookie-dev",
-                  "core",
-                  "dist",
-                ),
+              const coreDeclarations = path.join(
+                consumer.directory,
+                "node_modules",
+                "@opencookie-dev",
+                "core",
+                "dist",
               );
+              await assertSingleDefinedPolicyBrand(coreDeclarations);
+              await assertApplicationReconciliationLink(coreDeclarations);
             }
             const consumerArguments =
               consumer.name === "types" || consumer.name === "types-cjs"

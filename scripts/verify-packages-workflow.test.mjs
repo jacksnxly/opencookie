@@ -12,6 +12,7 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  assertApplicationReconciliationLink,
   assertSingleDefinedPolicyBrand,
   discoverPublicPackages,
   locateExternalPeerDependency,
@@ -181,6 +182,9 @@ test("runs representative root and subpath exports through packed ESM, CommonJS,
         );
       }
       await writeFile(path.join(installedDist, "auto.d.ts"), "export {};\n");
+      for (const file of ["application.d.ts", "application.d.cts"]) {
+        await writeFile(path.join(installedDist, file), LINKED_APPLICATION);
+      }
     }
 
     if (command === "npm" && args[0] === "publish") {
@@ -618,6 +622,9 @@ async function writeDeclarations(files) {
 }
 
 const BRAND = "declare const definedPolicyBrand: unique symbol;\n";
+const LINKED_APPLICATION =
+  'import { ConsentPolicyReconciliation } from "@opencookie-dev/core/reconciliation";\n' +
+  "export { ConsentPolicyReconciliation };\n";
 
 test("accepts one brand declaration in each index declaration file and none elsewhere", async (t) => {
   const directory = await writeDeclarations({
@@ -668,5 +675,56 @@ test("rejects an index.d.cts without the brand declaration", async (t) => {
   await assert.rejects(
     assertSingleDefinedPolicyBrand(directory),
     /index\.d\.cts/u,
+  );
+});
+
+test("accepts application declarations that read the reconciliation types from their entry in ESM and CommonJS", async (t) => {
+  const directory = await writeDeclarations({
+    "application.d.cts": LINKED_APPLICATION,
+    "application.d.ts": LINKED_APPLICATION,
+  });
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  await assert.doesNotReject(assertApplicationReconciliationLink(directory));
+});
+
+test("names a CommonJS application declaration that declares its own reconciliation type", async (t) => {
+  const directory = await writeDeclarations({
+    "application.d.cts":
+      "interface ConsentPolicyReconciliation {\n  readonly ok: boolean;\n}\nexport { ConsentPolicyReconciliation };\n",
+    "application.d.ts": LINKED_APPLICATION,
+  });
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  await assert.rejects(
+    assertApplicationReconciliationLink(directory),
+    /application\.d\.cts declares its own ConsentPolicyReconciliation/u,
+  );
+});
+
+test("rejects a CommonJS application declaration that reads the type from another entry", async (t) => {
+  const directory = await writeDeclarations({
+    "application.d.cts":
+      'import { ConsentPolicyReconciliation } from "@opencookie-dev/core";\nexport { ConsentPolicyReconciliation };\n',
+    "application.d.ts": LINKED_APPLICATION,
+  });
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  await assert.rejects(
+    assertApplicationReconciliationLink(directory),
+    /application\.d\.cts does not import ConsentPolicyReconciliation/u,
+  );
+});
+
+test("rejects application declarations that read nothing from the reconciliation entry", async (t) => {
+  const directory = await writeDeclarations({
+    "application.d.cts": "export {};\n",
+    "application.d.ts": "export {};\n",
+  });
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  await assert.rejects(
+    assertApplicationReconciliationLink(directory),
+    /application\.d\.ts imports nothing/u,
   );
 });
