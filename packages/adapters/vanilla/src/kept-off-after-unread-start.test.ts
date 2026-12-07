@@ -187,6 +187,23 @@ describe("a save in the settings after a start that could not read the stored ch
     expect(shop.stored()).toBe(stored);
   });
 
+  it("goes away when the visitor makes another choice", async () => {
+    const shop = await page(false);
+    await shop.saveWithOnly(["analytics", "marketing"]);
+    expect(shop.permitted()).toEqual(["analytics"]);
+    expect(shop.alert()).toBe(
+      "Saved. This page could not check your earlier choice. Off for now: Marketing.",
+    );
+
+    shop.click('[data-oc-action="open"]');
+    await settleDom();
+    shop.click('dialog [data-oc-action="withdraw"]');
+    await settleDom();
+
+    expect(shop.permitted()).toEqual([]);
+    expect(shop.document.querySelector(".oc-notice")).toBeNull();
+  });
+
   it("says so in German with the German copy", async () => {
     const shop = await page(false, VANILLA_COPY_DE);
 
