@@ -259,6 +259,73 @@ describe("a call the runtime rejects, while the page shows the region default", 
     expect(permitted(page)).toEqual([]);
     expect(page.ports).toEqual([]);
   });
+
+  for (const [order, both, outcomes, narrowsFirst] of [
+    [
+      "after an Accept all from the same listener, leaves the grant to stand: every port call carries the grant",
+      (client: Client) => [client.acceptAll(), rejectedSave(client)],
+      ["committed", "rejected"],
+      false,
+    ],
+    [
+      "before an Accept all from the same listener, narrows the page first, and then the grant stands",
+      (client: Client) => [rejectedSave(client), client.acceptAll()],
+      ["rejected", "committed"],
+      true,
+    ],
+  ] as const) {
+    it(order, async () => {
+      const page = openPage(new Map<string, string>());
+      let made: Promise<string[]> | undefined;
+      page.client.subscribe(() => {
+        const shown = bases(page.client.getSnapshot().runtime.effectiveAccess);
+        if (made === undefined && shown.includes("opt-out-region")) {
+          made = Promise.all(both(page.client)).then((results) =>
+            results.map((result) => result.outcome),
+          );
+        }
+      });
+      await page.client.initialize();
+      await settled();
+      const results = await made;
+      await settled();
+      const grant = "[advertising,analytics,functional]";
+
+      expect(results).toEqual(outcomes);
+      expect(permitted(page)).toEqual([
+        "advertising",
+        "analytics",
+        "functional",
+      ]);
+      expect(page.reconciledBases).not.toContain("opt-out-region");
+      expect(page.ports.at(-1)?.endsWith(grant)).toBe(true);
+      if (narrowsFirst) {
+        expect(page.ports.slice(0, 2)).toEqual([
+          "reconcile:[]",
+          "broadcast:[]",
+        ]);
+      } else {
+        expect(page.ports.every((call) => call.endsWith(grant))).toBe(true);
+      }
+    });
+  }
+
+  it("after a start that could not read the store, leaves the page as it found it: the default never showed there", async () => {
+    const entries = new Map<string, string>();
+    const page = openPage(entries);
+    page.setUnreadable(true);
+    await page.client.initialize();
+    page.setUnreadable(false);
+    await settled();
+    const result = await rejectedSave(page.client);
+    await settled();
+
+    expect(result.outcome).toBe("rejected");
+    expect(page.client.getSnapshot().readiness).toBe("invalid");
+    expect(permitted(page)).toEqual([]);
+    expect(page.ports).toEqual([]);
+    expect(entries.size).toBe(0);
+  });
 });
 
 describe("a choice made while the region default's broadcast is pending", () => {
