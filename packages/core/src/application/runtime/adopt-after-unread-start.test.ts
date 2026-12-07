@@ -342,4 +342,33 @@ describe("adopting after a start that could not read the store, in its other cas
     expect(snapshot.lastPersistenceStatus).toBe("confirmed");
     expect(storage.get(KEY)).not.toContain("pendingGrant");
   });
+
+  it("leaves another tab's half-saved grant to that tab when a choice came before its start's read, which failed", async () => {
+    const storage = new Map<string, string>();
+    const read = storage.get.bind(storage);
+    let failures = 1;
+    storage.get = (key: string) => {
+      if (failures > 0) {
+        failures -= 1;
+        throw new Error("The storage cannot be read.");
+      }
+      return read(key);
+    };
+    const later = tab("later", storage);
+    await later.client.rejectAll();
+    await flush();
+    expect(failures).toBe(0);
+    expect(later.client.getSnapshot().record?.method).toBe("reject-all");
+    await stageHalfSavedAccept(storage);
+
+    await expect(later.client.adoptStoredDecision()).resolves.toBe(
+      "unavailable",
+    );
+    await flush();
+
+    const snapshot = later.client.getSnapshot();
+    expect(snapshot.record?.method).toBe("reject-all");
+    expect(snapshot.runtime.permittedPurposeIds).toEqual([]);
+    expect(storage.get(KEY)).toContain("pendingGrant");
+  });
 });
