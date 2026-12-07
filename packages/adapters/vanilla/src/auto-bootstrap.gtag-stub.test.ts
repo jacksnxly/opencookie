@@ -352,3 +352,29 @@ describe("Google's stub on a page that replaces dataLayer", () => {
     }
   });
 });
+
+describe("a page whose gtag is not a function", () => {
+  it("gets Google's stub in its place, and the denied default goes through it", async () => {
+    const p = page(
+      { "data-oc-google-consent-mode": "advanced", ...ADS },
+      (w) => {
+        globalsOf(w).gtag = { id: "gtag" };
+      },
+    );
+    const started = await startAutoBootstrapInTurns(
+      p.document,
+      p.script,
+      p.runtime,
+    );
+    try {
+      expect(typeof globalsOf(p.window).gtag).toBe("function");
+      expect(queue(p.window)).toEqual({
+        allArguments: true,
+        entries: [DEFAULT],
+      });
+    } finally {
+      started.destroy();
+      p.window.close();
+    }
+  });
+});
