@@ -3161,7 +3161,7 @@ export function createOpenCookieKernel(
         // A start that could not read the store leaves the tab not knowing
         // what is stored. A refusal, a withdrawal and a save read the store
         // first and are saved over what they find, a grant staged there
-        // included; a save keeps on only what the decision it finds grants.
+        // included; a save keeps off what the decision it finds refused.
         // A refusal or withdrawal keeps its turn while it reads, so newer
         // choices wait for it. Accept all goes on as if it had not read: a
         // grant never overwrites a stored decision the page could not see.
@@ -3191,18 +3191,25 @@ export function createOpenCookieKernel(
           ? (live(stagedCandidate(persisted.state)) ??
             live(persisted.state?.record))
           : undefined;
-        const permits = foundRecord
-          ? runtimeFor(foundRecord, now()).permittedPurposeIds
-          : EMPTY;
-        // A save keeps on only what the decision it found grants: it saves
-        // what the visitor turned off, and a purpose the page could not check
-        // stays off. A withdrawal uses what it read only when that grants
-        // something; otherwise a later grant on this page would overwrite a
-        // stored decision the page could not see.
+        // A save goes by what the decision it found records, as on a page
+        // that could read: it saves what the visitor turned off, a purpose
+        // that decision refused stays off, and an id it does not name is
+        // checked as on any page. A withdrawal uses what it read only when
+        // that records a grant; otherwise a later grant on this page would
+        // overwrite a stored decision the page could not see.
         const kept = foundRecord
-          ? granted.filter((id) => permits.includes(id))
+          ? granted.filter(
+              (id) =>
+                !foundRecord.decisions.some(
+                  (decision) =>
+                    decision.purposeId === id && decision.value === "denied",
+                ),
+            )
           : granted;
-        const uses = !unread || decisionCommand || permits.length > 0;
+        const uses =
+          !unread ||
+          decisionCommand ||
+          foundRecord?.decisions.some(({ value }) => value === "granted");
         const durable = uses ? adoptPersistedBase(persisted) : currentRecord;
         // After an unread start the read is the first the page knows of the
         // store. A grant staged before it wrote at most its own stage over
