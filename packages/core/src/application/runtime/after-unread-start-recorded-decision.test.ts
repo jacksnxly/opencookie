@@ -286,6 +286,56 @@ describe("after a start that could not read the store, as on a page that could r
 });
 
 describe("after a start that could not read the store, a save the domain rejects leaves the page as it found it", () => {
+  for (const [name, seed, followUp] of [
+    [
+      "a withdrawal over a stored Reject all",
+      (client: Client) => client.rejectAll(),
+      (client: Client) => client.withdrawConsent(),
+    ],
+    [
+      "Accept all over a stored Reject all",
+      (client: Client) => client.rejectAll(),
+      (client: Client) => client.acceptAll(),
+    ],
+    [
+      "a read of a stored Accept all",
+      (client: Client) => client.acceptAll(),
+      (client: Client) => client.adoptStoredDecision(),
+    ],
+  ] as const) {
+    it(`${name} afterwards ends as on a page where the save was never made`, async () => {
+      const ends: unknown[] = [];
+      for (const rejectedFirst of [false, true]) {
+        const storage = new Map<string, string>();
+        await stored(storage, seed);
+        const before = storage.get(KEY);
+        const page = await start(storage, false);
+        if (rejectedFirst) {
+          await expect(
+            settled(page.client.savePreferences(["analytcs"])),
+          ).resolves.toBe("rejected");
+        }
+        const outcome = await Promise.race([
+          followUp(page.client).then((result) =>
+            typeof result === "string" ? result : result.outcome,
+          ),
+          delay(1_000).then(() => "still waiting"),
+        ]);
+        await flush();
+        const snapshot = page.client.getSnapshot();
+        ends.push({
+          next: await nextPageLoad(storage),
+          outcome,
+          permitted: snapshot.runtime.permittedPurposeIds,
+          readiness: snapshot.readiness,
+          record: snapshot.record?.method,
+          unchanged: storage.get(KEY) === before,
+        });
+      }
+      expect(ends[1]).toEqual(ends[0]);
+    });
+  }
+
   for (const [name, ids] of [
     ["an id the policy does not name", ["analytcs"]],
     ["a value that is not a string", [42]],
