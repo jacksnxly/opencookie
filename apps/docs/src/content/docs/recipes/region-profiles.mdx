@@ -65,6 +65,8 @@ One thing differs on a page whose start could not read the store: a withdrawal t
 
 In a listed region, an objection that leaves every purpose off lasts 366 days, so at least 12 months, or the consent duration when that is longer. That covers Reject all, a save with every purpose switched off, and a withdrawal while the default applies. Then the visitor is asked again: the banner opens and `prompt` is `true`, and nothing the profile names runs until the visitor chooses. A choice that leaves a purpose on lasts the consent duration in every region, and so does an objection made outside a listed region.
 
+A refusal stored before this rule, or on a page whose region was not listed, keeps the lifetime it was stored with. A Reject all made in a listed region renews it, so it lasts 366 days from then. A refusal that already lasts that long is left as it is.
+
 When the drop-in keeps the decision in a cookie (`data-oc-storage="cookie"`), the cookie lives 400 days in a listed region, or the consent duration when that is longer, so an objection that has ended is still read and the visitor is asked. Elsewhere the cookie lives for the consent duration. The drop-in always gives the cookie a lifetime, so it never ends with the browser session. A site that builds its own store with `createCookieDecisionStore` sets `maxAgeSeconds` itself: without it the cookie ends with the browser session, and a cookie that ends before the objection does makes the next visit a first visit.
 
 Browsers keep a cookie for at most 400 days, and some delete what a page's script stored much sooner. Once the stored decision is gone, or the visitor clears the site's data, nothing is left to read, and the next visit gets the default as any first visit does.
