@@ -3328,6 +3328,12 @@ export function createOpenCookieKernel(
           }
           if (prepared.k === "bad") {
             if (unread) [currentState, currentRecord] = knewBefore;
+            // A call the domain rejects is an attempted choice too: a page
+            // that still shows the region default narrows to what it permits
+            // without a profile, and the ports hear it.
+            if (snapshot.runtime === regionRuntime) {
+              showAdopted(runtimeFor(undefined, at));
+            }
             return completed(
               Object.freeze({
                 issues: prepared.i,
