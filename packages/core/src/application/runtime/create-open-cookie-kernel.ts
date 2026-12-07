@@ -1156,17 +1156,20 @@ export function createOpenCookieKernel(
       closeOrigin?.();
     }
   };
+  const isOptOutObjection = (
+    method: RecordDecisionCommand["method"],
+    granted: readonly string[],
+  ) =>
+    context.optOut !== undefined &&
+    (method === "reject-all" ||
+      (method === "granular" && granted.length === 0));
   const decision = (
     at: number,
-    method: "accept-all" | "granular" | "reject-all",
+    method: RecordDecisionCommand["method"],
     recordId: string,
     granted: readonly string[],
   ) => {
-    const isOptOutObjection =
-      context.optOut !== undefined &&
-      (method === "reject-all" ||
-        (method === "granular" && granted.length === 0));
-    const durationMs = isOptOutObjection
+    const durationMs = isOptOutObjection(method, granted)
       ? Math.max(
           options.consentDurationMs,
           OPT_OUT_OBJECTION_MINIMUM_DURATION_MS,
@@ -1190,20 +1193,38 @@ export function createOpenCookieKernel(
     at: number,
     transitionId: string,
   ): Prepared => {
-    const result = recordConsentDecision(
-      current,
-      projectConsentPolicy(context.policySnapshot),
-      command,
-    );
+    const policy = projectConsentPolicy(context.policySnapshot);
+    const result = recordConsentDecision(current, policy, command);
     if (!result.ok) return { i: result.issues, k: "bad" };
-    if (result.outcome === "unchanged") return { k: "same" };
-    const candidate = toPersistedDecisionRecord(result.record);
+    const renewal = result.outcome === "unchanged";
+    if (
+      renewal &&
+      (result.record.expiresAt >= command.expiresAt ||
+        !isOptOutObjection(
+          command.method,
+          command.method === "granular" ? command.grantedPurposeIds : EMPTY,
+        ))
+    )
+      return { k: "same" };
+    // Build the decision without the equality shortcut, then advance its revision.
+    const next = renewal
+      ? recordConsentDecision(undefined, policy, {
+          ...command,
+          recordId: result.record.recordId,
+        })
+      : result;
+    if (!next.ok) return { i: next.issues, k: "bad" };
+    const candidate = toPersistedDecisionRecord(
+      renewal
+        ? { ...next.record, revision: result.record.revision + 1 }
+        : next.record,
+    );
     const record = toConsentRecord(candidate);
     const runtime = projectRuntimeFor(context, record, at);
     const prepared = Object.freeze({
       events: createConsentEventBatch({
         committed: true,
-        previousRecord: result.previousRecord,
+        previousRecord: renewal ? result.record : result.previousRecord,
         record,
       }),
       record,
