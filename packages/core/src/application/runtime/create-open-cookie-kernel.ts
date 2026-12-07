@@ -3250,8 +3250,9 @@ export function createOpenCookieKernel(
           decisionCommand ||
           foundRecord?.decisions.some(({ value }) => value === "granted");
         // What the page knew before this read, for a save the domain then
-        // rejects: a rejected save leaves the page as it found it.
-        const knewBefore = [currentState, currentRecord, highWater] as const;
+        // rejects: a rejected save leaves the page as it found it. The clock
+        // only moves forward, so it stays.
+        const knewBefore = [currentState, currentRecord] as const;
         const durable = uses ? adoptPersistedBase(persisted) : currentRecord;
         // After an unread start the read is the first the page knows of the
         // store. A grant staged before it wrote at most its own stage over
@@ -3326,7 +3327,7 @@ export function createOpenCookieKernel(
             prepared = prepare(base, command, at, transitionId);
           }
           if (prepared.k === "bad") {
-            if (unread) [currentState, currentRecord, highWater] = knewBefore;
+            if (unread) [currentState, currentRecord] = knewBefore;
             return completed(
               Object.freeze({
                 issues: prepared.i,
