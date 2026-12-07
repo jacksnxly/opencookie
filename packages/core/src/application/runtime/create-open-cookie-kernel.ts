@@ -3223,15 +3223,15 @@ export function createOpenCookieKernel(
         const permits = foundRecord
           ? runtimeFor(foundRecord, now()).permittedPurposeIds
           : EMPTY;
-        // A save uses what it read only when that grants each purpose the
-        // save keeps on, which a refusal keeps none of, and a withdrawal only
-        // when that grants something. Otherwise a later grant on this page
-        // would overwrite a stored decision the page could not see.
-        const uses =
-          !unread ||
-          (decisionCommand
-            ? granted.every((id) => permits.includes(id))
-            : permits.length > 0);
+        // A save keeps on only what the decision it found grants: it saves
+        // what the visitor turned off, and a purpose the page could not check
+        // stays off. A withdrawal uses what it read only when that grants
+        // something; otherwise a later grant on this page would overwrite a
+        // stored decision the page could not see.
+        const kept = foundRecord
+          ? granted.filter((id) => permits.includes(id))
+          : granted;
+        const uses = !unread || decisionCommand || permits.length > 0;
         const durable = uses ? adoptPersistedBase(persisted) : currentRecord;
         // After an unread start the read is the first the page knows of the
         // store. A grant staged before it wrote at most its own stage over
@@ -3299,7 +3299,7 @@ export function createOpenCookieKernel(
           const active = reentrant ?? intent.p ?? preactivation();
           const restore = active?.k === "restore" ? active : undefined;
           let transitionId = intent.t ?? restore?.t ?? nextTransition();
-          const command = decision(at, method, recordId, granted);
+          const command = decision(at, method, recordId, kept);
           let prepared = prepare(base, command, at, transitionId);
           if (restore && prepared.k !== "bad" && prepared.k !== "same") {
             transitionId = intent.t ?? nextTransition();
