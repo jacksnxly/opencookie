@@ -3214,7 +3214,7 @@ export function createOpenCookieKernel(
           // A save overtaken while it read ends here, before it takes over
           // what it read: the newer choice wins even when it changes
           // nothing, so the save is never stored after a newer "no".
-          return unread && !terminal ? completed(superseded()) : supersession();
+          return unread ? completed(superseded()) : supersession();
         }
         // What a page load would apply: a decision staged there, else the
         // stored one. A decision past its expiry is none: a page load clears
