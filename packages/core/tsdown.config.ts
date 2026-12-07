@@ -53,15 +53,22 @@ const definedPolicyLink = {
 };
 
 // tsdown leaves a build's own plugins out of the extra pass that writes the
-// .d.cts files, so the link is handed to that pass here as well.
-const inputOptionsWithDefinedPolicyLink: Extract<
-  NonNullable<UserConfig["inputOptions"]>,
-  (...args: never[]) => unknown
-> = (options, _format, { cjsDts }) => {
-  if (!cjsDts) return options;
-  const plugins = Array.isArray(options.plugins) ? options.plugins : [];
-  return { ...options, plugins: [...plugins, definedPolicyLink] };
-};
+// .d.cts files, so each build hands its links to that pass here as well.
+const handLinksToCjsDeclarations =
+  (
+    ...links: readonly (typeof definedPolicyLink)[]
+  ): Extract<
+    NonNullable<UserConfig["inputOptions"]>,
+    (...args: never[]) => unknown
+  > =>
+  (options, _format, { cjsDts }) => {
+    if (!cjsDts) return options;
+    const plugins = Array.isArray(options.plugins) ? options.plugins : [];
+    return { ...options, plugins: [...plugins, ...links] };
+  };
+
+const inputOptionsWithDefinedPolicyLink =
+  handLinksToCjsDeclarations(definedPolicyLink);
 
 export default defineConfig([
   {
@@ -83,7 +90,10 @@ export default defineConfig([
       onlyImport: ["@opencookie-dev/core"],
     },
     entry: { application: "src/application.ts" },
-    inputOptions: inputOptionsWithDefinedPolicyLink,
+    inputOptions: handLinksToCjsDeclarations(
+      applicationReconciliationLink,
+      definedPolicyLink,
+    ),
     plugins: [applicationReconciliationLink, definedPolicyLink],
   },
   {
