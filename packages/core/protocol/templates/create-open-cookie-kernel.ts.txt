@@ -3170,6 +3170,11 @@ export function createOpenCookieKernel(
           return supersession();
         }
         const durable = adoptPersistedBase(persisted);
+        // After an unread start the read is the first the page knows of the
+        // store. A grant staged before it wrote at most its own stage over
+        // what the page assumed: the store holds that stage or what the read
+        // found, and from here on that grant counts both as known.
+        if (unread && observedAttempt) observedAttempt.C = undefined;
         const adoption = adoptedBarrier(observedAttempt, known);
         if (adoption) {
           return {
