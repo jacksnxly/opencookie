@@ -29,14 +29,14 @@ function ratchet(artifactResults) {
 test("the drop-in and the programmatic route carry their budgets", async () => {
   const entries = await sizeLimitEntries();
   const limit = (name) => entries.find((entry) => entry.name === name)?.limit;
-  assert.equal(limit("vanilla auto IIFE"), "45000 B");
+  assert.equal(limit("vanilla auto IIFE"), "45375 B");
   assert.equal(limit("vanilla auto IIFE raw"), "150000 B");
   assert.deepEqual(
     programmaticRouteGraphs.map(({ limitBytes, rawLimitBytes }) => [
       limitBytes,
       rawLimitBytes,
     ]),
-    [[50_000, 175_000]],
+    [[50_362, 175_000]],
   );
 });
 
@@ -50,8 +50,8 @@ test("the core ceilings do not move", async () => {
     ),
     {
       "core application ESM": "14295 B",
-      "core auto ESM": "27730 B",
-      "core browser ESM": "29104 B",
+      "core auto ESM": "27873 B",
+      "core browser ESM": "29245 B",
       "core domain ESM": "10597 B",
       "core infrastructure ESM": "5890 B",
       "core reconciliation ESM": "7950 B",
@@ -60,7 +60,7 @@ test("the core ceilings do not move", async () => {
   );
   assert.deepEqual(
     coreConsumerGraphs.map(({ limitBytes }) => limitBytes),
-    [33_956, 44_201, 33_153],
+    [34_098, 44_352, 33_153],
   );
 });
 

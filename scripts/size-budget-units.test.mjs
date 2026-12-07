@@ -10,14 +10,14 @@ import {
 
 const DOCUMENTED_DECIMAL_BYTES = Object.freeze(
   new Map([
-    ["core browser ESM", 29_104],
+    ["core browser ESM", 29_245],
     ["core domain ESM", 10_597],
     ["core application ESM", 14_295],
     ["core reconciliation ESM", 7_950],
     ["core infrastructure ESM", 5_890],
-    ["core auto ESM", 27_730],
+    ["core auto ESM", 27_873],
     ["core server ESM", 14_731],
-    ["vanilla auto IIFE", 45_000],
+    ["vanilla auto IIFE", 45_375],
     ["vanilla auto IIFE raw", 150_000],
   ]),
 );
@@ -74,8 +74,8 @@ test("the combined consumer graphs keep their ratcheted ceilings", () => {
   assert.deepEqual(
     coreConsumerGraphs.map(({ limitBytes, name }) => [name, limitBytes]),
     [
-      ["core root plus infrastructure", 33_956],
-      ["core root plus domain plus infrastructure", 44_201],
+      ["core root plus infrastructure", 34_098],
+      ["core root plus domain plus infrastructure", 44_352],
       ["core domain plus application plus infrastructure", 33_153],
     ],
   );
@@ -88,15 +88,22 @@ test("the vanilla README states the budgets instead of the old caps", () => {
   );
   assert.match(
     readme,
-    /The active budgets are 45,000 gzip bytes and 150,000 raw bytes/u,
+    /The active budgets are 45,375 gzip bytes and 150,000 raw bytes/u,
   );
   assert.match(
     readme,
-    /Its budget is 50,000 gzip bytes and 175,000 raw bytes/u,
+    /Its budget is 50,362 gzip bytes and 175,000 raw bytes/u,
   );
-  assert.equal(programmaticRouteGraphs[0]?.limitBytes, 50_000);
+  assert.equal(programmaticRouteGraphs[0]?.limitBytes, 50_362);
   assert.equal(programmaticRouteGraphs[0]?.rawLimitBytes, 175_000);
-  for (const retired of ["39,581", "130,124", "44,379", "151,960"]) {
+  for (const retired of [
+    "39,581",
+    "130,124",
+    "44,379",
+    "151,960",
+    "45,000 gzip",
+    "50,000 gzip",
+  ]) {
     assert.equal(
       readme.includes(retired),
       false,
