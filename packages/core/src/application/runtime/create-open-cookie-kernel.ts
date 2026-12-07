@@ -838,6 +838,10 @@ export function createOpenCookieKernel(
   let optOut = context.optOut;
   let regionRuntime: ConsentRuntimeProjection | undefined;
   let initialization: Promise<OpenCookieSnapshot> | undefined;
+  // A start that could not read the store has not seen a staged choice. Until
+  // a later read succeeds or this page decides, adoption finishes that start's
+  // work instead of treating the stored choice as another tab's live commit.
+  let startStoreUnread = false;
   let initializationPending: ConsentRuntimeDecisionResult | undefined;
   let signalGeneration = 0;
   let signalOwner: SignalOwner | undefined;
@@ -2678,6 +2682,7 @@ export function createOpenCookieKernel(
         Readonly<{ completion?: Promise<ConsentRuntimeDecisionResult> }>
       >(0, async () => {
         const result = await initializeConsent(options.store);
+        startStoreUnread = result.status === "invalid";
         currentState =
           result.status === "restored" || result.status === "pending"
             ? result.state
@@ -3057,6 +3062,8 @@ export function createOpenCookieKernel(
     reentrant: Attempt | undefined,
     intent: CommandIntent,
   ): Promise<ConsentRuntimeDecisionResult | OpenCookieWithdrawalResult> {
+    // A choice or withdrawal ends the unread-start window, even if it fails.
+    startStoreUnread = false;
     const decisionCommand = method !== undefined;
     const terminal =
       method === undefined ||
@@ -3895,6 +3902,13 @@ export function createOpenCookieKernel(
       const base = await persistedBase(true, intent);
       const record = base.record;
       const state = base.state;
+      const takeOverUnreadStart = startStoreUnread;
+      if (base.adopted && (base.missing === true || state !== null)) {
+        // This adoption has now read the store. Whether it adopts, finds the
+        // store unchanged or refuses what it read, later adoptions are outside
+        // the unread-start window.
+        startStoreUnread = false;
+      }
       // An empty store is unchanged for a tab that holds nothing of it, or
       // only what it read as expired, which any page may have removed. A tab
       // whose choice kept a purpose of the stored decision after another
@@ -3916,7 +3930,23 @@ export function createOpenCookieKernel(
         commandGeneration !== seenCommand ||
         currentState !== seenState ||
         highWater !== seenWater ||
-        !base.adopted ||
+        !base.adopted
+      ) {
+        return;
+      }
+      if (takeOverUnreadStart && state?.pendingGrant) {
+        // The start missed this staged grant, so finish it exactly as that
+        // start would have. Installing it pending keeps everything it permits
+        // blocked until its broadcast. Scheduling is not awaited: a site port
+        // must not hold up the adoption answer.
+        adoptPersistedBase(base);
+        const attempt = resumed(state, context, now());
+        attempt.p = ports();
+        install(attempt, state);
+        void schedule(attempt);
+        return "adopted" as const;
+      }
+      if (
         record === undefined ||
         state?.record === undefined ||
         state.pendingGrant !== undefined
@@ -3926,11 +3956,12 @@ export function createOpenCookieKernel(
       const runtime = runtimeFor(record, now());
       const reconciliation = runtime.policyReconciliation;
       if (
-        reconciliation === undefined ||
-        reconciliation.status === "invalid" ||
-        reconciliation.issues.some(
-          (issue) => issue.code === "policy-history-missing",
-        )
+        !takeOverUnreadStart &&
+        (reconciliation === undefined ||
+          reconciliation.status === "invalid" ||
+          reconciliation.issues.some(
+            (issue) => issue.code === "policy-history-missing",
+          ))
       ) {
         return;
       }
