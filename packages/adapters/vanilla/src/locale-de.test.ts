@@ -17,6 +17,7 @@ const COPY_KEYS: readonly (keyof VanillaOpenCookieCopy)[] = [
   "description",
   "dismiss",
   "eyebrow",
+  "keptOff",
   "lang",
   "manage",
   "notControlled",
