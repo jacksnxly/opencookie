@@ -78,7 +78,10 @@ describe("defined policy build link", () => {
     expect(buildFor("index")?.inputOptions).toBeUndefined();
   });
 
-  it("hands the link to the pass that writes the .d.cts files", () => {
+  // tsdown leaves a build's own plugins out of the pass that writes the .d.cts
+  // files: a link the build carries but does not hand on leaves the CommonJS
+  // declarations with their own copy of what it links.
+  it("hands each build's own links to the pass that writes the .d.cts files", () => {
     for (const name of linked) {
       const build = buildFor(name);
       const handed = build?.inputOptions?.({ plugins: [] }, "cjs", {
@@ -87,7 +90,8 @@ describe("defined policy build link", () => {
       expect(
         handed?.map(({ name: pluginName }) => pluginName),
         name,
-      ).toEqual(["externalize-defined-policy"]);
+      ).toEqual(build?.plugins?.map(({ name: pluginName }) => pluginName));
+      expect(handed, name).toEqual(build?.plugins);
       expect(
         build?.inputOptions?.({ plugins: [] }, "cjs", { cjsDts: false })
           .plugins,
