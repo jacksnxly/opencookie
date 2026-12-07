@@ -1243,12 +1243,16 @@ export function mountOpenCookieHost(
         runDecision(() =>
           client.savePreferences(chosen).then((result) => {
             // On a page whose start could not read the stored choice, a save
-            // keeps off what that choice does not grant. Unless a later
-            // choice is already running, the alert names what it kept off.
+            // keeps off what that choice does not grant, and leaves a stored
+            // choice that grants nothing unchanged. Unless a later choice is
+            // already running, the alert names what it kept off.
             const record =
-              result.outcome === "committed" || result.outcome === "degraded"
-                ? result.effect.record
-                : undefined;
+              result.outcome === "unchanged"
+                ? result.record
+                : result.outcome === "committed" ||
+                    result.outcome === "degraded"
+                  ? result.effect.record
+                  : undefined;
             if (record !== undefined && choicesRunning === 1) {
               keptOff = chosen.filter(
                 (purposeId) =>
