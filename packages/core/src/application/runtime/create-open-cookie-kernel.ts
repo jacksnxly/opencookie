@@ -1134,17 +1134,12 @@ export function createOpenCookieKernel(
         }
       }
       if (
-        signaled &&
-        (!isTerminalTask(owner) ||
-          grantsAccess(owner.e) ||
-          grantAuthority(signalOwner))
+        (signaled &&
+          (!isTerminalTask(owner) ||
+            grantsAccess(owner.e) ||
+            grantAuthority(signalOwner))) ||
+        signalOwner?.f?.[port]
       ) {
-        try {
-          await repairPort(owner, captured, port, version);
-        } catch (error) {
-          failure ??= { error };
-        }
-      } else if (signalOwner?.f?.[port]) {
         try {
           await repairPort(owner, captured, port, version);
         } catch (error) {
@@ -1579,12 +1574,7 @@ export function createOpenCookieKernel(
     invoking = attempt;
     invokingPort = port;
     try {
-      const owner = attempt.A ?? claimSignal(transitionEffect);
-      attempt.A = owner;
-      if (signalOwner === owner) {
-        delete owner.d;
-        updateSignal(owner, transitionEffect);
-      }
+      const owner = claimOwner(attempt, transitionEffect);
       const version = owner.v;
       const signaled = canSignal(owner, transitionEffect);
       const completion = signaled
@@ -1623,9 +1613,8 @@ export function createOpenCookieKernel(
       }
     }
   };
-  const callClosed = (
+  const claimOwner = (
     attempt: Attempt,
-    port: "broadcast" | "reconcile",
     transitionEffect: ConsentRuntimeTransitionEffect,
   ) => {
     const owner = attempt.A ?? claimSignal(transitionEffect);
@@ -1634,7 +1623,19 @@ export function createOpenCookieKernel(
       delete owner.d;
       updateSignal(owner, transitionEffect);
     }
-    return ownedPort(owner, attempt.p, port, transitionEffect);
+    return owner;
+  };
+  const callClosed = (
+    attempt: Attempt,
+    port: "broadcast" | "reconcile",
+    transitionEffect: ConsentRuntimeTransitionEffect,
+  ) => {
+    return ownedPort(
+      claimOwner(attempt, transitionEffect),
+      attempt.p,
+      port,
+      transitionEffect,
+    );
   };
   async function correct(
     attempt: Attempt,
