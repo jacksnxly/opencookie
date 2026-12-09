@@ -168,7 +168,7 @@ export async function executeDenialTransitionProgram<
     let transition: DenialTransition | undefined;
     const finalTransition = (): DenialTransition => {
       if (transition === undefined) {
-        throw new TypeError("Denial transition was not persisted.");
+        throw new TypeError("Invalid pending grant state.");
       }
       return transition;
     };
@@ -305,7 +305,7 @@ export async function executeDenialTransitionProgram<
       while (steps[index] !== "settle-grants") {
         const step = steps[index++];
         if (step === undefined) {
-          throw new TypeError("Superseding terminal program has no handoff.");
+          throw new TypeError("Invalid pending grant state.");
         }
         await operations[step]();
       }
