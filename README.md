@@ -42,7 +42,7 @@ lawful basis, jurisdiction analysis, vendor behaviour and retention.
 From the root of an existing application:
 
 ```sh
-npx --yes opencookie@0.4.5 init --yes
+npx --yes opencookie@0.4.6 init --yes
 ```
 
 The initializer detects your framework and package manager, installs the
