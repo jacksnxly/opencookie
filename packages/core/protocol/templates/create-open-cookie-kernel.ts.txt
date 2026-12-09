@@ -1456,11 +1456,11 @@ export function createOpenCookieKernel(
         () => attempt.x,
       );
       if (cleared) {
-      attempt.l = Object.freeze([null]);
-      await settleCurrentState(attempt, null);
-    } else {
-      attempt.l = remaining;
-    }
+        attempt.l = Object.freeze([null]);
+        await settleCurrentState(attempt, null);
+      } else {
+        attempt.l = remaining;
+      }
       attempt.z = Object.freeze([
         failure,
         ...(cleanupDiagnostic ? [cleanupDiagnostic] : []),
