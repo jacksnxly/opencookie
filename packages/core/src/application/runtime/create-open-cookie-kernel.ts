@@ -342,7 +342,7 @@ function identifier(value: string, kind: OpenCookieIdKind) {
 
 function frozenState(input: PersistedConsentState) {
   const captured = snapshotPersistedConsentState(input);
-  if (!captured.ok) throw new TypeError("Invalid pending grant state.");
+  if (!captured.ok) throw new TypeError("Invalid runtime state.");
   return captured.state;
 }
 
@@ -425,7 +425,7 @@ function resumed(
   at: number,
 ): Attempt {
   const pending = state.pendingGrant;
-  if (!pending) throw new TypeError("Invalid pending grant state.");
+  if (!pending) throw new TypeError("Invalid runtime state.");
   if (pending.kind === "decision") {
     const candidate = pending.candidate;
     const record = toConsentRecord(candidate);
@@ -451,7 +451,7 @@ function resumed(
     attempt.m = candidate.method === "granular" ? "granular" : "accept-all";
     return attempt;
   }
-  if (!state.record) throw new TypeError("Invalid pending grant state.");
+  if (!state.record) throw new TypeError("Invalid runtime state.");
   const record = toConsentRecord(state.record);
   const runtime = projectRuntimeFor(context, record, at);
   return {
@@ -2062,7 +2062,7 @@ export function createOpenCookieKernel(
           active = { effect: result.effect, state: result.state };
         } else if (step === "reconcile") {
           if (!active) {
-            throw new TypeError("Invalid pending grant state.");
+            throw new TypeError("Invalid runtime state.");
           }
           try {
             await call(attempt, step, active.effect, attempt.k === "restore");
@@ -2109,7 +2109,7 @@ export function createOpenCookieKernel(
         }
       }
       if (!active) {
-        throw new TypeError("Invalid pending grant state.");
+        throw new TypeError("Invalid runtime state.");
       }
       const transition = Object.freeze({
         persistenceStatus: "confirmed" as const,
@@ -2534,7 +2534,7 @@ export function createOpenCookieKernel(
     intent: CommandIntent,
   ) => {
     if (!ownsCommand(intent)) {
-      throw new TypeError("Invalid pending grant state.");
+      throw new TypeError("Invalid runtime state.");
     }
     intent.l = true;
     const directAftercare =
@@ -2965,7 +2965,7 @@ export function createOpenCookieKernel(
   const supersededDecision = (): ConsentRuntimeDecisionResult => {
     const record = currentRecord ?? snapshot.record;
     if (!record) {
-      throw new TypeError("Invalid pending grant state.");
+      throw new TypeError("Invalid runtime state.");
     }
     return unchanged(record, highWater);
   };
@@ -3496,7 +3496,7 @@ export function createOpenCookieKernel(
             );
           }
           if (prepared.k === "same") {
-            if (!base) throw new TypeError("Invalid pending grant state.");
+            if (!base) throw new TypeError("Invalid runtime state.");
             // After an unread start a save that keeps nothing on is saved
             // over a grant staged there, as a refusal is.
             if (
@@ -3558,7 +3558,7 @@ export function createOpenCookieKernel(
             transitionId,
           );
           if (prepared.k !== "terminal") {
-            throw new TypeError("Invalid pending grant state.");
+            throw new TypeError("Invalid runtime state.");
           }
           return terminalProgram(attempt, prepared, at, intent);
         };
@@ -3663,7 +3663,7 @@ export function createOpenCookieKernel(
         attempt.k === "decision"
           ? (() => {
               if (receipt === undefined) {
-                throw new TypeError("Invalid pending grant state.");
+                throw new TypeError("Invalid runtime state.");
               }
               return frozenState({
                 ...(attempt.s.record ? { record: attempt.s.record } : {}),

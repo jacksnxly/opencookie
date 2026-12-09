@@ -168,7 +168,7 @@ export async function executeDenialTransitionProgram<
     let transition: DenialTransition | undefined;
     const finalTransition = (): DenialTransition => {
       if (transition === undefined) {
-        throw new TypeError("Invalid pending grant state.");
+        throw new TypeError("Invalid runtime state.");
       }
       return transition;
     };
@@ -305,7 +305,7 @@ export async function executeDenialTransitionProgram<
       while (steps[index] !== "settle-grants") {
         const step = steps[index++];
         if (step === undefined) {
-          throw new TypeError("Invalid pending grant state.");
+          throw new TypeError("Invalid runtime state.");
         }
         await operations[step]();
       }
