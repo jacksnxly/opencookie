@@ -1127,19 +1127,20 @@ export function createOpenCookieKernel(
       closeOrigin?.();
     }
   };
-  const isOptOutObjection = (
-    method: RecordDecisionCommand["method"],
-    granted: readonly string[],
-  ) =>
+  const isOptOutObjection = (command: {
+    readonly grantedPurposeIds?: readonly string[];
+    readonly method: string;
+  }) =>
     context.optOut !== undefined &&
-    (method === "reject-all" || (method === "granular" && granted.length === 0));
+    (command.method === "reject-all" ||
+      (command.method === "granular" && !command.grantedPurposeIds?.length));
   const decision = (
     at: number,
     method: RecordDecisionCommand["method"],
     recordId: string,
     granted: readonly string[],
   ) => {
-    const durationMs = isOptOutObjection(method, granted)
+    const durationMs = isOptOutObjection({ grantedPurposeIds: granted, method })
       ? Math.max(options.consentDurationMs, OPT_OUT_OBJECTION_MINIMUM_DURATION_MS)
       : options.consentDurationMs;
     return {
@@ -1165,10 +1166,7 @@ export function createOpenCookieKernel(
     if (
       renewal &&
       (result.record.expiresAt >= command.expiresAt ||
-        !isOptOutObjection(
-          command.method,
-          command.method === "granular" ? command.grantedPurposeIds : EMPTY,
-        ))
+        !isOptOutObjection(command))
     ) return { k: "same" };
     // Build the decision without the equality shortcut, then advance its revision.
     const next = renewal
