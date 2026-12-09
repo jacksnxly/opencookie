@@ -1169,12 +1169,12 @@ export function createOpenCookieKernel(
     recordId: string,
     granted: readonly string[],
   ) => {
-    const durationMs = isOptOutObjection({ grantedPurposeIds: granted, method })
-      ? Math.max(
-          options.consentDurationMs,
-          OPT_OUT_OBJECTION_MINIMUM_DURATION_MS,
-        )
-      : options.consentDurationMs;
+    const durationMs = Math.max(
+      options.consentDurationMs,
+      isOptOutObjection({ grantedPurposeIds: granted, method })
+        ? OPT_OUT_OBJECTION_MINIMUM_DURATION_MS
+        : 0,
+    );
     return {
       ...(options.consentId === undefined
         ? {}
