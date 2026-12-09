@@ -2,7 +2,7 @@ import { Window } from "happy-dom";
 
 // docs:consumer-path: examples/shared-subdomain.html
 // docs:display:start
-export const sharedSubdomainSnippet = String.raw`<script defer data-oc-storage="cookie" data-oc-storage-key="site_consent" data-oc-cookie-domain="apps.example.com" data-oc-registrable-domain="example.com" integrity="sha384-xo58gvMKaiz9fX/9E8Gv3f6jzX1oD/lf8KdmxGVhBwdN4Np+CIHBhTVjbPZbnF/J" crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.0/dist/auto.iife.js"></script>`;
+export const sharedSubdomainSnippet = String.raw`<script defer data-oc-storage="cookie" data-oc-storage-key="site_consent" data-oc-cookie-domain="apps.example.com" data-oc-registrable-domain="example.com" integrity="sha384-oGrK7gEulRmwQieJHa11D7614/jtMB0s+xFZ9reIUk98ztO6YKB479bw8ZfQeTfF" crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.0/dist/auto.iife.js"></script>`;
 // docs:display:end
 
 export function run(): void {
@@ -15,7 +15,7 @@ export function run(): void {
     "data-oc-storage": "cookie",
     "data-oc-storage-key": "site_consent",
     integrity:
-      "sha384-xo58gvMKaiz9fX/9E8Gv3f6jzX1oD/lf8KdmxGVhBwdN4Np+CIHBhTVjbPZbnF/J",
+      "sha384-oGrK7gEulRmwQieJHa11D7614/jtMB0s+xFZ9reIUk98ztO6YKB479bw8ZfQeTfF",
     crossorigin: "anonymous",
   };
   for (const [attribute, value] of Object.entries(expected)) {
