@@ -2064,7 +2064,7 @@ export function createOpenCookieKernel(
           active = { effect: result.effect, state: result.state };
         } else if (step === "reconcile") {
           if (!active) {
-            throw new TypeError("Grant transition has no active effect.");
+            throw new TypeError("Invalid pending grant state.");
           }
           try {
             await call(attempt, step, active.effect, attempt.k === "restore");
@@ -2111,7 +2111,7 @@ export function createOpenCookieKernel(
         }
       }
       if (!active) {
-        throw new TypeError("Grant transition has no active effect.");
+        throw new TypeError("Invalid pending grant state.");
       }
       const transition = Object.freeze({
         persistenceStatus: "confirmed" as const,
@@ -2536,7 +2536,7 @@ export function createOpenCookieKernel(
     intent: CommandIntent,
   ) => {
     if (!ownsCommand(intent)) {
-      throw new TypeError("Superseded choice cannot complete.");
+      throw new TypeError("Invalid pending grant state.");
     }
     intent.l = true;
     const directAftercare =
@@ -2967,7 +2967,7 @@ export function createOpenCookieKernel(
   const supersededDecision = (): ConsentRuntimeDecisionResult => {
     const record = currentRecord ?? snapshot.record;
     if (!record) {
-      throw new TypeError("Superseded choice cannot complete.");
+      throw new TypeError("Invalid pending grant state.");
     }
     return unchanged(record, highWater);
   };
@@ -3498,7 +3498,7 @@ export function createOpenCookieKernel(
             );
           }
           if (prepared.k === "same") {
-            if (!base) throw new TypeError("Unchanged decision has no record.");
+            if (!base) throw new TypeError("Invalid pending grant state.");
             // After an unread start a save that keeps nothing on is saved
             // over a grant staged there, as a refusal is.
             if (
@@ -3560,7 +3560,7 @@ export function createOpenCookieKernel(
             transitionId,
           );
           if (prepared.k !== "terminal") {
-            throw new TypeError("A refusal could not be prepared.");
+            throw new TypeError("Invalid pending grant state.");
           }
           return terminalProgram(attempt, prepared, at, intent);
         };
@@ -3665,9 +3665,7 @@ export function createOpenCookieKernel(
         attempt.k === "decision"
           ? (() => {
               if (receipt === undefined) {
-                throw new TypeError(
-                  "Decision retry has no receipt occurrence.",
-                );
+                throw new TypeError("Invalid pending grant state.");
               }
               return frozenState({
                 ...(attempt.s.record ? { record: attempt.s.record } : {}),
