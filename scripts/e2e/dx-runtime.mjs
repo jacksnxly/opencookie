@@ -3305,7 +3305,7 @@ export function packedInitializerArguments(definition, registryUrl) {
   return [
     "--yes",
     `--registry=${registryUrl}`,
-    "opencookie@0.4.5",
+    "opencookie@0.4.6",
     "init",
     "--yes",
     ...(definition.id === "plain-cdn" ? ["--self-host"] : []),
