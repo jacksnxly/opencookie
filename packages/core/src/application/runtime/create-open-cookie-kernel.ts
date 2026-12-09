@@ -1201,6 +1201,7 @@ export function createOpenCookieKernel(
     // Build the decision without the equality shortcut, then advance its revision.
     const next = renewal
       ? recordConsentDecision(undefined, policy, {
+          ...result.record,
           ...command,
           recordId: result.record.recordId,
         })

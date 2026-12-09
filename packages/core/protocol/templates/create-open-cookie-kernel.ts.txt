@@ -1168,7 +1168,7 @@ export function createOpenCookieKernel(
     ) return { k: "same" };
     // Build the decision without the equality shortcut, then advance its revision.
     const next = renewal
-      ? recordConsentDecision(undefined, policy, { ...command, recordId: result.record.recordId })
+      ? recordConsentDecision(undefined, policy, { ...result.record, ...command, recordId: result.record.recordId })
       : result;
     if (!next.ok) return { i: next.issues, k: "bad" };
     const candidate = toPersistedDecisionRecord(
