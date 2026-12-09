@@ -1,5 +1,31 @@
 # opencookie
 
+## 0.4.6
+
+### Patch Changes
+
+- Updated dependencies [87e4e48]
+- Updated dependencies [81965da]
+- Updated dependencies [ef248cf]
+- Updated dependencies [5f2f503]
+- Updated dependencies [878be7b]
+- Updated dependencies [a324868]
+- Updated dependencies [0795bd4]
+- Updated dependencies [ec1996d]
+- Updated dependencies [e7c92c5]
+- Updated dependencies [f34b32e]
+- Updated dependencies [7399173]
+- Updated dependencies [aa930be]
+- Updated dependencies [be1516a]
+- Updated dependencies [7e5116f]
+- Updated dependencies [3d94b18]
+- Updated dependencies [6f7b516]
+- Updated dependencies [8ba5c2d]
+- Updated dependencies [48e6141]
+- Updated dependencies [41a0e2f]
+  - @opencookie-dev/core@0.4.0
+  - @opencookie-dev/vanilla@0.7.0
+
 ## 0.4.5
 
 ### Patch Changes
