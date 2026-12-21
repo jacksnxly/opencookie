@@ -10,9 +10,10 @@ a changeset in your pull request is all a release needs from you.
   version bumps and changelogs, and commit them. That commit is the
   candidate `C`.
 - [ ] When vanilla's version moves, run `node scripts/rebind-cdn-sri.mjs`
-  before that commit. It moves every pin to the new version and removes the
-  line in `packages/adapters/vanilla/README.md` that says `main` is ahead of
-  the latest release; a re-pin between releases adds that line back.
+  before that commit. It moves every build pin to the new version and removes
+  the line in `packages/adapters/vanilla/README.md` that says `main` is ahead
+  of the latest release; a re-pin between releases adds that line back. The
+  docs snippets stay on the last published release until section 4.
 - [ ] Pack every package that changes with `pnpm pack` (never `npm pack`: it
   leaves `workspace:^` specifiers in the manifest) into
   `artifacts/release-<version>-candidate-<C>/`.
@@ -81,6 +82,10 @@ a changeset in your pull request is all a release needs from you.
   versions.
 - [ ] Install from a fresh cache and confirm the recorded integrities.
 - [ ] jsDelivr serves the drop-in with the documented SRI hash.
+- [ ] Once jsDelivr serves the drop-in, run
+  `node scripts/record-released-cdn.mjs <version> --integrity sha384-…`
+  with the recorded integrity and merge the change, so the docs show the new
+  release's snippet.
 - [ ] A site made by `npx opencookie@<version> init --yes` works in Chromium,
   Firefox and WebKit: reject keeps optional scripts unrequested, and accept
   loads them.
