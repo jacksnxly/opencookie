@@ -1,5 +1,5 @@
-// Rebinds every pinned CDN snippet to the drop-in the repository builds now.
-// Run it after the vanilla version or the drop-in's bytes change; then
+// Rebinds each build-pinned CDN snippet to the drop-in the repository builds
+// now. Run it after the vanilla version or the drop-in's bytes change; then
 // `node scripts/verify-cdn-sri.mjs` proves the pins against the packed file.
 // A re-pin at the released version adds the vanilla README's line saying main
 // runs ahead of the latest release; the version step removes it.
@@ -18,12 +18,10 @@ import {
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 const METADATA_PATH = "packages/adapters/vanilla/cdn-integrity.json";
 const README_PATH = "packages/adapters/vanilla/README.md";
-// The canonical sources verify-cdn-sri checks, and the tests that pin the
-// snippet init generates.
+// Build-pinned snippets, and the tests that pin the snippet init generates.
+// The docs pin the last published release and stay out of this list.
 const PINNED_FILES = Object.freeze([
   README_PATH,
-  "apps/docs/samples/cdn-one-line.sample.ts",
-  "apps/docs/samples/subdomain-cdn.sample.ts",
   "fixtures/plain-cdn/index.html",
   "packages/cli/src/init.ts",
   "packages/cli/src/init.test.ts",

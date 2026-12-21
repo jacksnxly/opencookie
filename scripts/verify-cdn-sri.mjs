@@ -7,6 +7,11 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 import {
+  BUILD_CDN_SOURCES,
+  RELEASED_CDN_PATH,
+  RELEASED_CDN_SOURCES,
+} from "./released-cdn-lib.mjs";
+import {
   CDN_BUILD_COMMAND,
   assertCdnScriptMarkup,
   cdnSriPassLines,
@@ -19,22 +24,6 @@ const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
-const canonicalSources = Object.freeze([
-  Object.freeze({
-    expectedCount: 3,
-    path: "packages/adapters/vanilla/README.md",
-  }),
-  Object.freeze({
-    expectedCount: 1,
-    path: "apps/docs/samples/cdn-one-line.sample.ts",
-  }),
-  Object.freeze({
-    expectedCount: 1,
-    path: "apps/docs/samples/subdomain-cdn.sample.ts",
-  }),
-  Object.freeze({ expectedCount: 1, path: "fixtures/plain-cdn/index.html" }),
-  Object.freeze({ expectedCount: 1, path: "packages/cli/src/init.ts" }),
-]);
 
 function run(command, args, cwd) {
   return new Promise((resolve, reject) => {
@@ -54,22 +43,14 @@ function run(command, args, cwd) {
   });
 }
 
-async function readMetadata() {
+async function readMetadata(relativePath) {
   return validateCdnIntegrityMetadata(
-    JSON.parse(
-      await readFile(
-        path.join(
-          repositoryRoot,
-          "packages/adapters/vanilla/cdn-integrity.json",
-        ),
-        "utf8",
-      ),
-    ),
+    JSON.parse(await readFile(path.join(repositoryRoot, relativePath), "utf8")),
   );
 }
 
-async function verifyCanonicalSources(metadata) {
-  for (const source of canonicalSources) {
+async function verifySources(sources, metadata) {
+  for (const source of sources) {
     assertCdnScriptMarkup(
       await readFile(path.join(repositoryRoot, source.path), "utf8"),
       metadata,
@@ -130,8 +111,12 @@ const temporaryDirectory = await mkdtemp(
   path.join(os.tmpdir(), "opencookie-cdn-sri-"),
 );
 try {
-  const metadata = await readMetadata();
-  await verifyCanonicalSources(metadata);
+  const metadata = await readMetadata(
+    "packages/adapters/vanilla/cdn-integrity.json",
+  );
+  const released = await readMetadata(RELEASED_CDN_PATH);
+  await verifySources(BUILD_CDN_SOURCES, metadata);
+  await verifySources(RELEASED_CDN_SOURCES, released);
   const packed = await packedBundle(temporaryDirectory);
   if (
     packed.manifest.name !== metadata.package ||
