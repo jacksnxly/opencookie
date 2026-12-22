@@ -78,8 +78,15 @@ const idle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 type Choice = (client: OpenCookie) => Promise<{ readonly outcome: string }>;
 
+/** When the visitor refuses again, counted from the choice's own steps. */
+type RefusedAgain = "before its ports" | "in broadcast" | "in reconcile";
+
 /** Makes `choice` while this page's refusal is being broadcast. */
-async function chooseDuringRefusal(choice: Choice, failWrites = false) {
+async function chooseDuringRefusal(
+  choice: Choice,
+  failWrites = false,
+  again?: { readonly at: RefusedAgain; readonly refuse: Choice },
+) {
   const shared = createLocalStorageDecisionStore({
     key: "opencookie.consent",
     schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
@@ -127,18 +134,32 @@ async function chooseDuringRefusal(choice: Choice, failWrites = false) {
     reconcile: [] as (readonly string[])[],
   };
   let choosing: ReturnType<Choice> | undefined;
+  let refusing: ReturnType<Choice> | undefined;
+  const refuseAgain = async (at: RefusedAgain) => {
+    if (again?.at !== at || refusing) return;
+    // A port's own call is reentrant; the visitor's click comes after it.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    refusing = again.refuse(page);
+    await idle();
+  };
   const page = createOpenCookie({
     ...base,
     broadcast: async (effect: ConsentRuntimeTransitionEffect) => {
       heard.broadcast.push(effect.runtime.permittedPurposeIds);
+      if (effect.runtime.permittedPurposeIds.length > 0) {
+        await refuseAgain("in broadcast");
+      }
       if (effect.record?.method !== "reject-all" || choosing) return;
       writesFail = failWrites;
       choosing = choice(page);
       await idle();
+      await refuseAgain("before its ports");
     },
-    reconcile: (effect) => {
+    reconcile: async (effect) => {
       heard.reconcile.push(effect.runtime.permittedPurposeIds);
-      return Promise.resolve();
+      if (effect.runtime.permittedPurposeIds.length > 0) {
+        await refuseAgain("in reconcile");
+      }
     },
     store,
   });
@@ -151,10 +172,12 @@ async function chooseDuringRefusal(choice: Choice, failWrites = false) {
   await granting;
   if (!choosing) throw new Error("The refusal was never broadcast.");
   const result = await choosing;
+  const refused = await refusing;
   await idle();
   return {
     heard,
     page,
+    refused,
     result,
     stored: () => shared.read(),
     writesWork: () => {
@@ -206,6 +229,33 @@ describe("a choice made while a refusal blocks another tab's grant", () => {
     expect(heard.broadcast.at(-1)).toEqual([]);
     expect(heard.reconcile.at(-1)).toEqual([]);
   });
+
+  describe.each(["before its ports", "in broadcast", "in reconcile"] as const)(
+    "refused again %s",
+    (at) => {
+      it.each([
+        ["reject all", (client: OpenCookie) => client.rejectAll()],
+        ["an empty save", (client: OpenCookie) => client.savePreferences([])],
+        ["a withdrawal", (client: OpenCookie) => client.withdrawConsent()],
+      ] as const)("ends refused by %s", async (_name, refuse) => {
+        const { heard, page, refused, stored } = await chooseDuringRefusal(
+          (client) => client.acceptAll(),
+          false,
+          { at, refuse },
+        );
+
+        expect(refused?.outcome).toBe("committed");
+        expect(page.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+        expect(page.getSnapshot().pendingGrant).toBeUndefined();
+        expect(heard.broadcast.at(-1)).toEqual([]);
+        expect(heard.reconcile.at(-1)).toEqual([]);
+        const observed = await stored();
+        expect(observed).toMatchObject({ status: "stored" });
+        expect(observed).not.toHaveProperty("state.pendingGrant");
+        expect(JSON.stringify(observed)).not.toContain('"granted"');
+      });
+    },
+  );
 
   it("still shows a choice whose save failed, and saves it on a retry", async () => {
     const { heard, page, writesWork } = await chooseDuringRefusal(
