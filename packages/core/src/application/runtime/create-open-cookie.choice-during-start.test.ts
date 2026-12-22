@@ -297,6 +297,88 @@ describe("a choice made while the start announces the stored grant", () => {
     },
   );
 
+  /** A page holding broadcast, whose store another tab then accepted again. */
+  async function besideNewerAcceptance() {
+    const memory = memoryStore(activeState());
+    const opened = page(memory, "broadcast");
+    void opened.client.initialize();
+    await settles(opened.held);
+    await memory.store.compareAndSet(memory.stored(), { record: accepted(2) });
+    const published: string[] = [];
+    opened.client.subscribe(() => published.push(...opened.permits()));
+    return { ...opened, memory, published };
+  }
+
+  it("stages a narrower save over a newer choice another tab saved before broadcast answered", async () => {
+    const { answer, client, memory, permits, published } =
+      await besideNewerAcceptance();
+
+    void client.savePreferences(["analytics"]);
+    await idle();
+
+    expect(permits()).toEqual([]);
+    expect(memory.stored()?.pendingGrant).toMatchObject({
+      candidate: {
+        decisions: { analytics: "granted", personalization: "denied" },
+      },
+    });
+    expect(await nextLoad(memory)).toEqual(["analytics"]);
+
+    answer();
+    await idle();
+    expect(permits()).toEqual(["analytics"]);
+    expect(published).not.toContain("personalization");
+  });
+
+  it("leaves the page as it was when the client rejects a save made over another tab's newer choice", async () => {
+    const { answer, client, memory, permits } = await besideNewerAcceptance();
+    const before = client.getSnapshot();
+
+    await expect(
+      settles(client.savePreferences(["unknown-purpose"])),
+    ).resolves.toMatchObject({ outcome: "rejected" });
+    expect(client.getSnapshot()).toEqual(before);
+    expect(memory.stored()).toEqual({ record: accepted(2) });
+
+    // Nothing starts from the choice this page has not applied.
+    answer();
+    await idle();
+    expect(permits()).toEqual([]);
+    expect(memory.stored()).toEqual({ record: accepted(2) });
+  });
+
+  it("stores a refusal made inside broadcast after another tab saved a newer choice", async () => {
+    const memory = memoryStore(activeState());
+    const outcomes: string[] = [];
+    let first = true;
+    const client = createOpenCookie({
+      broadcast: async (_effect, context) => {
+        if (!first) return;
+        first = false;
+        await memory.store.compareAndSet(memory.stored(), {
+          record: accepted(2),
+        });
+        const result = await context?.rejectAll();
+        outcomes.push(result?.outcome ?? "none");
+      },
+      consentDurationMs: 86_400_000,
+      idGenerator: (kind) => `${kind}-inside`,
+      now: () => 3_000,
+      reconcile: () => Promise.resolve(),
+      ...runtimePolicy(),
+      store: memory.store,
+    });
+    await settles(client.initialize());
+    await idle();
+
+    expect(outcomes).toEqual(["committed"]);
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(memory.stored()?.record?.decisions).toEqual({
+      analytics: "denied",
+      personalization: "denied",
+    });
+  });
+
   it.each(Object.entries(REFUSALS))(
     "never publishes the grant again after %s, while reconcile has not answered",
     async (_name, refusal) => {
