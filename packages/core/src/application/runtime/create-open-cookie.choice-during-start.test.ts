@@ -421,6 +421,92 @@ describe("a choice made while the start announces the stored grant", () => {
     expect(permits()).toEqual(["analytics", "personalization"]);
   });
 
+  describe("a save the client rejects over another tab's newer choice", () => {
+    const NEXT = {
+      "accept all": (client: OpenCookie) => client.acceptAll(),
+      "reject all": (client: OpenCookie) => client.rejectAll(),
+      "save one purpose": (client: OpenCookie) =>
+        client.savePreferences(["analytics"]),
+    };
+    const BROADCAST = ["answers later", "has answered", "has failed"] as const;
+
+    /** What the visitor's next two choices do, with or without that save. */
+    async function nextChoices(
+      choose: (client: OpenCookie) => Promise<{ readonly outcome: string }>,
+      broadcast: (typeof BROADCAST)[number],
+      rejected: boolean,
+    ) {
+      const memory = memoryStore(activeState());
+      const opened = page(memory, "broadcast");
+      const { answer, client, fail, held, permits } = opened;
+      const start = client.initialize().catch(() => undefined);
+      await settles(held);
+      if (broadcast === "has failed") {
+        fail(new Error("broadcast unavailable"));
+        await settles(start);
+      }
+      await memory.store.compareAndSet(memory.stored(), {
+        record: accepted(2),
+      });
+      if (rejected) {
+        await expect(
+          settles(client.savePreferences(["unknown-purpose"])),
+        ).resolves.toMatchObject({ outcome: "rejected" });
+      }
+      if (broadcast === "has answered") {
+        answer();
+        await idle();
+      }
+      const seen: unknown[] = [];
+      while (seen.length < 2) {
+        const saved = choose(client);
+        await idle();
+        answer();
+        const { outcome } = await settles(saved);
+        await idle();
+        seen.push({
+          decisions: memory.stored()?.record?.decisions,
+          nextLoad: await nextLoad(memory),
+          outcome,
+          permits: permits(),
+        });
+      }
+      return seen;
+    }
+
+    // Accept all before broadcast answers is the next test: without the
+    // rejected save it joins the start's grant and needs a second try.
+    it.each(
+      BROADCAST.flatMap((broadcast) =>
+        Object.entries(NEXT)
+          .map(([name, choose]) => [broadcast, name, choose] as const)
+          .filter(
+            ([, name]) =>
+              broadcast !== "answers later" || name !== "accept all",
+          ),
+      ),
+    )(
+      "changes nothing for the next choice when broadcast %s: %s",
+      async (broadcast, _name, choose) => {
+        expect(await nextChoices(choose, broadcast, true)).toEqual(
+          await nextChoices(choose, broadcast, false),
+        );
+      },
+    );
+
+    it("lets Accept all apply once broadcast answers", async () => {
+      const [first] = await nextChoices(
+        NEXT["accept all"],
+        "answers later",
+        true,
+      );
+      expect(first).toMatchObject({
+        nextLoad: ["analytics", "personalization"],
+        permits: ["analytics", "personalization"],
+      });
+    });
+  });
+
   it("applies a corrected save after a rejected one and another tab's wider choice", async () => {
     const memory = memoryStore({
       pendingGrant: {
