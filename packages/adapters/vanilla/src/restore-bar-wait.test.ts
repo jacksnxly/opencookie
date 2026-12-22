@@ -217,4 +217,55 @@ describe("the bar while a stored choice is announced", () => {
       page.close();
     }
   });
+
+  it("asks at once when the settings are closed during the wait", async () => {
+    let calls = 0;
+    const page = open(
+      await storedGrant(),
+      () => {
+        calls += 1;
+        return calls === 1
+          ? Promise.reject(new Error("The announcement failed."))
+          : Promise.resolve();
+      },
+      { launcher: false },
+    );
+    try {
+      await page.started.ready;
+      expect(page.barShown()).toBe(false);
+      page.document
+        .querySelector<HTMLElement>("[data-oc-open-preferences]")
+        ?.click();
+      expect(page.document.querySelector("dialog[open]")).not.toBeNull();
+      page.document
+        .querySelector<HTMLElement>('[data-oc-action="close"]')
+        ?.click();
+      await turns();
+      expect(page.document.querySelector("dialog[open]")).toBeNull();
+      expect(page.refusalShown()).toBe(true);
+    } finally {
+      page.close();
+    }
+  });
+
+  it("leaves open settings alone when the announcement has ended", async () => {
+    const page = open(await storedGrant(), () =>
+      wait(20).then(() => undefined),
+    );
+    const save = () =>
+      page.document.querySelector('dialog[open] [data-oc-action="save"]');
+    try {
+      await page.started.ready;
+      await turns();
+      page.document
+        .querySelector<HTMLElement>('[data-oc-action="open"]')
+        ?.click();
+      const before = save();
+      expect(before).not.toBeNull();
+      await wait(AFTER_THE_WAIT);
+      expect(save()).toBe(before);
+    } finally {
+      page.close();
+    }
+  });
 });
