@@ -67,7 +67,12 @@ function runtimePolicy() {
   return { policySnapshot, resourcePolicy: resources.resourcePolicy };
 }
 
-function accepted(revision = 1): PersistedDecisionRecord {
+type ActiveRecord = Exclude<
+  PersistedDecisionRecord,
+  { readonly method: "withdrawal" }
+>;
+
+function accepted(revision = 1): ActiveRecord {
   const { policySnapshot } = runtimePolicy();
   return {
     catalogueDigest: policySnapshot.catalogueDigest,
@@ -360,6 +365,66 @@ describe("a choice made while the start announces the stored grant", () => {
     expect(memory.stored()?.record?.method).toBe("reject-all");
     for (const call of calls.slice(heard)) expect(call.permits).toEqual([]);
   });
+
+  it("reports a start that fails when no choice was made, and can start again", async () => {
+    const memory = memoryStore(activeState());
+    const { answer, breakClock, client, fixClock, held, permits } = page(
+      memory,
+      "broadcast",
+    );
+    const start = client.initialize();
+    await settles(held);
+
+    breakClock();
+    answer();
+    await expect(settles(start)).rejects.toThrow("clock unavailable");
+    expect(permits()).toEqual([]);
+
+    fixClock();
+    await settles(client.initialize());
+    expect(permits()).toEqual([...PURPOSES]);
+  });
+
+  it.each([
+    ["accept all", accepted(), (client: OpenCookie) => client.acceptAll()],
+    [
+      "a save",
+      {
+        ...accepted(),
+        decisions: { analytics: "granted", personalization: "denied" },
+        method: "granular",
+      } satisfies ActiveRecord,
+      (client: OpenCookie) => client.savePreferences(["analytics"]),
+    ],
+  ] as const)(
+    "joins the start when the visitor repeats %s the last page left staged",
+    async (_name, candidate, repeat) => {
+      const memory = memoryStore({
+        pendingGrant: {
+          candidate,
+          kind: "decision",
+          receiptOccurredAt: 1_000,
+          transitionId: "transition-staged",
+        },
+      });
+      const { answer, calls, client, held } = page(memory, "broadcast");
+      void client.initialize();
+      await settles(held);
+
+      const repeating = repeat(client);
+      await idle();
+      expect(memory.stored()?.pendingGrant?.transitionId).toBe(
+        "transition-staged",
+      );
+      answer();
+      expect((await settles(repeating)).outcome).toBe("committed");
+
+      expect(memory.stored()).toEqual({ record: candidate });
+      expect(
+        calls.filter(({ permits, port }) => port === "broadcast" && permits[0]),
+      ).toHaveLength(1);
+    },
+  );
 
   it("joins the start when the visitor accepts what it is already announcing", async () => {
     const memory = memoryStore(activeState());
