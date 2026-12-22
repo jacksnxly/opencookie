@@ -399,6 +399,54 @@ describe("a choice made while the start announces the stored grant", () => {
     expect(memory.stored()).toEqual({ record: accepted(2) });
   });
 
+  it("announces the start's grant once when Accept all follows a rejected save", async () => {
+    const memory = memoryStore(activeState());
+    const { answer, calls, client, held, permits } = page(memory, "broadcast");
+    void client.initialize();
+    await settles(held);
+
+    await expect(
+      settles(client.savePreferences(["unknown-purpose"])),
+    ).resolves.toMatchObject({ outcome: "rejected" });
+    const saved = client.acceptAll();
+    await idle();
+    expect(calls).toHaveLength(1);
+
+    answer();
+    await expect(settles(saved)).resolves.toMatchObject({
+      outcome: "committed",
+    });
+    expect(calls.map(({ port }) => port)).toEqual(["broadcast", "reconcile"]);
+    expect(memory.stored()).toEqual({ record: accepted() });
+    expect(permits()).toEqual(["analytics", "personalization"]);
+  });
+
+  it("applies a corrected save after a rejected one and another tab's wider choice", async () => {
+    const memory = memoryStore({
+      pendingGrant: {
+        candidate: { ...narrowed, decidedAt: 1_000, revision: 1 },
+        kind: "decision",
+        receiptOccurredAt: 1_000,
+        transitionId: "transition-staged",
+      },
+    });
+    const { answer, client, held, permits } = page(memory, "broadcast");
+    void client.initialize();
+    await settles(held);
+    await expect(
+      settles(client.savePreferences(["unknown-purpose"])),
+    ).resolves.toMatchObject({ outcome: "rejected" });
+    await memory.store.compareAndSet(memory.stored(), { record: accepted(2) });
+
+    const saved = client.savePreferences(["analytics"]);
+    answer();
+    await expect(settles(saved)).resolves.toMatchObject({
+      outcome: "committed",
+    });
+    expect(permits()).toEqual(["analytics"]);
+    expect(await nextLoad(memory)).toEqual(["analytics"]);
+  });
+
   it("stores a refusal made inside broadcast after another tab saved a newer choice", async () => {
     const memory = memoryStore(activeState());
     const outcomes: string[] = [];
