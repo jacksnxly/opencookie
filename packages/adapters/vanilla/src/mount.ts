@@ -715,8 +715,8 @@ export function mountOpenCookieHost(
     return nav;
   };
 
-  // While a choice the page loaded is announced, it draws nothing for up to
-  // half a second, so the bar does not flash for a visitor who has answered.
+  // While a confirmed choice the page loaded is announced, it draws nothing for
+  // up to half a second, so the bar does not flash for a visitor who has answered.
   // The wait ends by itself: whatever comes of the announcement, the page then
   // draws what the snapshot says. A visitor who opens the settings ends it.
   // The first draw after it began ends it for good.
@@ -729,6 +729,7 @@ export function mountOpenCookieHost(
       renderedPrompt === undefined &&
       !restoreWaited &&
       !settingsVisible &&
+      snapshot.record !== undefined &&
       snapshot.pendingGrant?.phase === "broadcast"
     ) {
       restoreWait ??= setTimeout(() => {
