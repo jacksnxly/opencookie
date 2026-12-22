@@ -145,6 +145,28 @@ describe("the bar while a stored choice is announced", () => {
     }
   });
 
+  it("offers withdrawing in the settings during the announcement, and it holds", async () => {
+    const announcement = held();
+    const page = open(await storedGrant(), () => announcement.promise);
+    try {
+      await turns();
+      page.click("open");
+      await turns();
+      page.click("withdraw");
+      await turns();
+      announcement.release();
+      await page.started.ready;
+      await turns();
+      expect(permitted(page)).toEqual([]);
+      expect(page.started.client.getSnapshot().record?.method).toBe(
+        "withdrawal",
+      );
+      expect(page.localStorage.getItem(DECISION_KEY)).toContain("withdrawal");
+    } finally {
+      page.close();
+    }
+  });
+
   it("asks again when the announcement fails", async () => {
     const announcement = held();
     const page = open(await storedGrant(), () => announcement.promise);
