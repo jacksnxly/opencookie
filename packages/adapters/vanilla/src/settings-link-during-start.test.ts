@@ -127,6 +127,26 @@ describe("a site's settings link while a stored choice is announced", () => {
     }
   });
 
+  it("shows the bar again after a save that changes nothing", async () => {
+    const page = open(await storedGrant(), () => held().promise);
+    try {
+      await turns();
+      page.clickLink();
+      await turns();
+      page
+        .settings()
+        ?.querySelector<HTMLElement>('[data-oc-action="save"]')
+        ?.click();
+      await turns();
+
+      expect(page.settings()).toBeNull();
+      expect(page.document.querySelector(".oc-bar")).not.toBeNull();
+      expect(page.document.activeElement).toBe(page.link);
+    } finally {
+      page.close();
+    }
+  });
+
   it("keeps the choices open when the announcement ends", async () => {
     const announcement = held();
     const page = open(await storedGrant(), () => announcement.promise);
