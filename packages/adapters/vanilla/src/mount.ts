@@ -689,8 +689,19 @@ export function mountOpenCookieHost(
   };
 
   // After a failed start, until a read succeeds, the page does not prompt.
-  const promptHeldBack = (): boolean =>
-    awaitingRead && client.getSnapshot().readiness === "uninitialized";
+  // Neither does it while a grant loaded with the page is still being
+  // announced: the visitor has answered, and nothing runs until that
+  // announcement lands. Once the client corrects that grant, it asks again.
+  const promptHeldBack = (): boolean => {
+    const snapshot = client.getSnapshot();
+    const pendingGrant = snapshot.pendingGrant;
+    return (
+      (awaitingRead && snapshot.readiness === "uninitialized") ||
+      (pendingGrant?.phase === "broadcast" &&
+        loadedTransitions.has(pendingGrant.transitionId) &&
+        !correctedTransitions.has(pendingGrant.transitionId))
+    );
+  };
   const closeDialog = (notifyClient: boolean): void => {
     settingsVisible = false;
     draftDirty = false;
@@ -1829,6 +1840,8 @@ export function mountOpenCookieHost(
   };
   // A grant that is stored is reconciled once it is no longer pending, so an
   // effect for the pending grant's own transition is the client's correction.
+  // The snapshot keeps that grant pending in its broadcast phase, and nothing
+  // else renders, so the correction has to paint the question itself.
   reconcileFeed?.((effect) => {
     if (
       destroyed ||
@@ -1838,6 +1851,7 @@ export function mountOpenCookieHost(
     }
     correctedTransitions.add(effect.transitionId);
     if (restored) announcePermitted();
+    render();
   });
   const unsubscribe = client.subscribe(() => {
     if (awaitingRead && client.getSnapshot().readiness !== "uninitialized") {
