@@ -704,7 +704,7 @@ export function mountOpenCookieHost(
   };
 
   const barLinkRow = (): HTMLElement | undefined => {
-    if (bannerLinks === undefined || bannerLinks.length === 0) return undefined;
+    if (!bannerLinks?.length) return undefined;
     const nav = element("nav", { className: "oc-bar-links" });
     for (const link of bannerLinks) {
       const anchor = element("a", { className: "oc-link" });
@@ -1622,14 +1622,16 @@ export function mountOpenCookieHost(
   // A site's own "Cookie settings" link, on any entry point and added at any
   // time, opens the choices through the same path as the launcher. It listens
   // in the capture phase, so a client-side router that handles link clicks on
-  // document, registered earlier, sees the default already prevented.
+  // document, registered earlier, sees the default already prevented. It works
+  // once the stored choice is read, also while that choice is being announced.
   const openFromLink = (event: Event): void => {
     const link = (event.target as Element | null)?.closest<HTMLElement>(
       "[data-oc-open-preferences]",
     );
-    if (link == null || !restored) return;
-    event.preventDefault();
-    openSettingsFrom(link);
+    if (link && (restoreWait ?? renderedPrompt) !== undefined) {
+      event.preventDefault();
+      openSettingsFrom(link);
+    }
   };
   resolvedDocument.addEventListener("click", openFromLink, true);
   // The channel can arrive before the other tab's write is visible. Keep
@@ -1957,7 +1959,7 @@ export function mountOpenCookieHost(
       restored = true;
       awaitingRead = true;
       if (!destroyed) deleteUnpermittedStores();
-      if (!destroyed) render();
+      render();
       throw error;
     },
   );
