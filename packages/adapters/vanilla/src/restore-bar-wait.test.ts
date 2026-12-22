@@ -71,6 +71,7 @@ function open(
   return {
     barShown: () => shown(".oc-bar"),
     barsSeen: () => bars,
+    document,
     close: () => {
       observer.disconnect();
       started.destroy();
@@ -181,6 +182,37 @@ describe("the bar while a stored choice is announced", () => {
       await accepting;
       await turns();
       expect(page.barShown()).toBe(false);
+    } finally {
+      page.close();
+    }
+  });
+
+  it("draws a choice made here at once on a page that has already drawn", async () => {
+    let hold = false;
+    const page = open(undefined, () =>
+      hold ? held().promise : Promise.resolve(),
+    );
+    const press = (action: string) =>
+      page.document
+        .querySelector<HTMLElement>(`[data-oc-action="${action}"]`)
+        ?.click();
+    try {
+      await page.started.ready;
+      await turns();
+      press("reject-all");
+      await turns();
+      expect(page.launcherShown()).toBe(true);
+      hold = true;
+      press("open");
+      page.document
+        .querySelector<HTMLInputElement>('input[name="opencookie-purpose"]')
+        ?.click();
+      press("save");
+      await turns();
+      expect(page.started.client.getSnapshot().pendingGrant?.phase).toBe(
+        "broadcast",
+      );
+      expect(page.barShown()).toBe(true);
     } finally {
       page.close();
     }
