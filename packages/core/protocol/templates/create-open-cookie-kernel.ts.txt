@@ -2811,6 +2811,11 @@ export function createOpenCookieKernel(
         return {};
       });
       if (completion.completion) {
+        // A choice that ended the start may itself fail. When the start then
+        // fails too and nothing has replaced its grant, it can run again.
+        completion.completion.catch(() => {
+          if (pending === started) initialization = undefined;
+        });
         initializationPending = await Promise.race([
           completion.completion,
           new Promise<undefined>((resolve) => {

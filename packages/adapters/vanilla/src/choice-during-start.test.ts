@@ -254,4 +254,42 @@ describe("a refusal made before the site's ports answered the start", () => {
     page.mount.destroy();
     page.window.close();
   });
+
+  it("lets a later withdrawal reload the page after a save the client rejected during the start", async () => {
+    const shared = new Map<string, string>();
+    const earlier = openTab("earlier", shared);
+    await earlier.mount.ready;
+    await earlier.client.acceptAll();
+    const record = earlier.client.getSnapshot().record;
+    earlier.mount.destroy();
+    earlier.window.close();
+
+    let answer!: () => void;
+    const until = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const holds = "broadcast" as const;
+    const page = openTab("page", shared, { holds, until }, 0, record);
+    await sleep(30);
+    await page.client
+      .savePreferences(["unknown-purpose"])
+      .catch(() => undefined);
+    await page.mount.ready;
+    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(page.started).toEqual([]);
+
+    answer();
+    await vi.waitFor(() => {
+      expect(page.started).toEqual([["advertising", "analytics"]]);
+    });
+    await sleep(30);
+    expect(page.reload).not.toHaveBeenCalled();
+
+    await page.client.withdrawConsent();
+    await sleep(30);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+
+    page.mount.destroy();
+    page.window.close();
+  });
 });
