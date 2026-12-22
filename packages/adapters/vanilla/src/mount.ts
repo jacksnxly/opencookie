@@ -1297,9 +1297,10 @@ export function mountOpenCookieHost(
     if (
       snapshot.record !== undefined &&
       snapshot.record.method !== "withdrawal" &&
-      accessConsent.decisions.some(
-        (decision) => decision.decision === "granted",
-      )
+      (promptHeldBack() ||
+        accessConsent.decisions.some(
+          (decision) => decision.decision === "granted",
+        ))
     ) {
       actions.append(
         button(copy.withdrawConsent, "withdraw", "oc-btn--withdraw", () => {
