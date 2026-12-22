@@ -1,5 +1,21 @@
 # @opencookie-dev/vanilla
 
+## 0.7.1
+
+### Patch Changes
+
+- 94532cc: An acceptance made while a refusal is still blocking another tab's grant now reaches `reconcile`, and `pendingGrant` clears. Before, the page reported the acceptance as confirmed, but a site that starts its services from `reconcile` left them off until the next choice or page load.
+- 76a8d9a: A refusal is stored even when your `broadcast` or `reconcile` never answers. On a page that announces a stored acceptance to your ports, a Reject, Save or Withdraw waited for those ports. If one never answered, the choice was not saved, and the next page load applied the old acceptance again. A refusal now ends that wait, so it is stored, other open tabs hear it, and what the refused services stored is deleted.
+- b1216bd: In a region a region profile lists as opt-out, an objection that leaves every purpose off (Reject all, a save with every purpose off, or a withdrawal while the default applies) now lasts 366 days, or the consent duration when that is longer, before the visitor is asked again with nothing running. The drop-in's decision cookie lives 400 days there, or the consent duration when that is longer, so an objection that has ended is read and asked about instead of reading as a first visit, where the default runs. A choice that leaves a purpose on, and an objection outside a listed region, keep the consent duration. A Reject all in a listed region also renews a shorter refusal that is still active, such as one stored by an earlier version, so it lasts 366 days from then.
+- 11cea10: A refusal made while the page announces a stored acceptance is now the first thing `opencookie:change` reports on a site that creates its own client and calls `mountOpenCookie`. Before, while `reconcile` had not answered, the page dispatched the old purposes after the visitor refused, and the refusal right after, so a listener could start a vendor in between. On every entry point, Reject all, a save with every purpose off and a withdrawal are also stored when another tab saved a newer choice and your `broadcast` never answers; a save that keeps some purposes still waits in that case. The consent bar also comes back when a visitor saves unchanged settings while the announcement still runs.
+- 681e016: The consent bar no longer flashes for a returning visitor when your `broadcast` is asynchronous. While the page announces the confirmed choice it loaded, it draws nothing for up to half a second. If the announcement takes longer or fails, the bar shows as before, and opening the settings ends the wait at once.
+- ae9d34f: Your own `data-oc-open-preferences` link now opens the choices while the page is still announcing a returning visitor's stored choice. Until now the click was ignored until your `broadcast` had finished, so the link never worked on a page where it did not finish.
+- Updated dependencies [94532cc]
+- Updated dependencies [76a8d9a]
+- Updated dependencies [b1216bd]
+- Updated dependencies [11cea10]
+  - @opencookie-dev/core@0.4.1
+
 ## 0.7.0
 
 ### Minor Changes
