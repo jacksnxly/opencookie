@@ -862,9 +862,17 @@ describe("what judges a narrowed start, once per mount", () => {
     await storeElsewhere(page.window, "advertising");
     void page.client.refresh();
     await settle();
-    // The bar shows while the restored grant is pending.
+    // The settings are open while the restored grant is pending.
     page.document
-      .querySelector<HTMLElement>('[data-oc-action="accept-all"]')
+      .querySelector<HTMLElement>('[data-oc-action="open"]')
+      ?.click();
+    for (const input of page.document.querySelectorAll<HTMLInputElement>(
+      'input[name="opencookie-purpose"]',
+    )) {
+      if (!input.checked) input.click();
+    }
+    page.document
+      .querySelector<HTMLElement>('[data-oc-action="save"]')
       ?.click();
     await settle();
     page.release();
@@ -884,7 +892,15 @@ describe("what judges a narrowed start, once per mount", () => {
     await page.begin();
     await settle();
     page.document
-      .querySelector<HTMLElement>('[data-oc-action="accept-all"]')
+      .querySelector<HTMLElement>('[data-oc-action="open"]')
+      ?.click();
+    for (const input of page.document.querySelectorAll<HTMLInputElement>(
+      'input[name="opencookie-purpose"]',
+    )) {
+      if (!input.checked) input.click();
+    }
+    page.document
+      .querySelector<HTMLElement>('[data-oc-action="save"]')
       ?.click();
     await settle();
     page.release();
