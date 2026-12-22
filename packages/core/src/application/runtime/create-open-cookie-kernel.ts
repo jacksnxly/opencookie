@@ -327,8 +327,10 @@ function effectivePersistedRecord(
   });
 }
 
-function grantsAccess(effect: ConsentRuntimeTransitionEffect) {
-  return effect.runtime.accessConsent.decisions.some(
+function grantsAccess({
+  runtime,
+}: Pick<ConsentRuntimeTransitionEffect, "runtime">) {
+  return runtime.accessConsent.decisions.some(
     ({ decision }) => decision === "granted",
   );
 }
@@ -460,6 +462,10 @@ function resumed(
     attempt.m = "accept-all";
   }
   return attempt;
+}
+
+function onSettled(completion: Promise<unknown>, clear: () => void) {
+  void completion.then(clear, clear);
 }
 
 type StageWriteGuard = (expected: PersistedConsentState | null) => boolean;
@@ -798,7 +804,8 @@ export function createOpenCookieKernel(
   let optOut = context.optOut;
   let regionRuntime: ConsentRuntimeProjection | undefined;
   let initialization: Promise<OpenCookieSnapshot> | undefined;
-  // Ends the start's wait for its ports.
+  // The grant the start resumed, and what ends the start's wait for its ports.
+  let started: Attempt | undefined;
   let endStart: ((value?: undefined) => void) | undefined;
   // A start that could not read the store has not seen a staged choice. Until
   // a later read succeeds or this page decides, adoption finishes that start's
@@ -839,9 +846,7 @@ export function createOpenCookieKernel(
             currentRecord.method !== "withdrawal" &&
             (runtime.policyReconciliation?.status === "current" ||
               runtime.policyReconciliation?.status === "requires-reconsent") &&
-            runtime.accessConsent.decisions.some(
-              ({ decision }) => decision === "granted",
-            )
+            grantsAccess({ runtime })
           ? "active"
           : "not-applicable",
       ...(persistence === undefined
@@ -945,10 +950,9 @@ export function createOpenCookieKernel(
     completion: Promise<Result>,
   ) => {
     attempt.D = completion;
-    const clear = () => {
+    onSettled(completion, () => {
       if (attempt.D === completion) attempt.D = undefined;
-    };
-    void completion.then(clear, clear);
+    });
     return completion;
   };
   const isTerminalTask = (owner: SignalOwner): owner is TerminalTask =>
@@ -1034,10 +1038,9 @@ export function createOpenCookieKernel(
       }
     });
     signalRetry = completion;
-    const clear = () => {
+    onSettled(completion, () => {
       if (signalRetry === completion) signalRetry = undefined;
-    };
-    void completion.then(clear, clear);
+    });
     return completion;
   };
   const portOrigin = (attempt: Attempt, port: "aftercare" | ExpiryPort) => {
@@ -1539,7 +1542,9 @@ export function createOpenCookieKernel(
       const repair = async () => {
         if (!signaled) return;
         if (attempt.v && (await attempt.v)) return;
-        if (signalOwner && "i" in signalOwner) return;
+        // A refusal ends the start without waiting for its ports, so a port
+        // that applies the start's grant late hears the refusal once more.
+        if (attempt !== started && signalOwner && "i" in signalOwner) return;
         await repairPort(owner, attempt.p, port, version);
       };
       return completion
@@ -1607,10 +1612,9 @@ export function createOpenCookieKernel(
         settlement = settle();
         attempt._ = settlement;
         const active = settlement;
-        const clear = () => {
+        onSettled(active, () => {
           if (attempt._ === active) attempt._ = undefined;
-        };
-        void active.then(clear, clear);
+        });
       }
       return settlement;
     };
@@ -1834,9 +1838,7 @@ export function createOpenCookieKernel(
     const status = runtime.policyReconciliation?.status;
     if (
       (status !== "current" && status !== "requires-reconsent") ||
-      !runtime.accessConsent.decisions.some(
-        ({ decision }) => decision === "granted",
-      )
+      !grantsAccess({ runtime })
     ) {
       return already
         ? unconfirmed("grant-policy-mismatch-before-activation")
@@ -2096,12 +2098,11 @@ export function createOpenCookieKernel(
     completion: Promise<ConsentRuntimeDecisionResult>,
   ) => {
     attempt.q = completion;
-    const clear = () => {
+    onSettled(completion, () => {
       if (attempt.q === completion) attempt.q = undefined;
       if (reserved === attempt && !attempt.q) reserved = undefined;
       if (pending !== attempt && running !== attempt) attempts.delete(attempt);
-    };
-    void completion.then(clear, clear);
+    });
     return completion;
   };
   const schedule = (attempt: Attempt) => {
@@ -2244,9 +2245,7 @@ export function createOpenCookieKernel(
       attempt.x = true;
       if (activeExpiry && running !== attempt) attempt.w = true;
     }
-    const previouslyAllowed = snapshot.runtime.accessConsent.decisions.some(
-      ({ decision }) => decision === "granted",
-    );
+    const previouslyAllowed = grantsAccess(snapshot);
     const immediateBlock =
       previouslyAllowed &&
       (active === staging ||
@@ -2654,19 +2653,17 @@ export function createOpenCookieKernel(
           () => undefined,
           () => undefined,
         );
-        const clear = () => {
+        onSettled(completion, () => {
           if (task.s === completion) task.s = undefined;
-        };
-        void completion.then(clear, clear);
+        });
         return completion;
       },
       store: captured.store,
     }).then((plan) => {
       releaseInitializingTerminal(intent);
-      const clear = () => {
+      onSettled(plan.completion, () => {
         if (terminalPending === task) terminalPending = undefined;
-      };
-      void plan.completion.then(clear, clear);
+      });
       return plan;
     });
   };
@@ -2682,11 +2679,9 @@ export function createOpenCookieKernel(
           result.status === "restored" || result.status === "pending"
             ? result.state
             : null;
-        currentRecord =
-          (result.status === "restored" || result.status === "pending") &&
-          result.state.record
-            ? toConsentRecord(result.state.record)
-            : undefined;
+        currentRecord = currentState?.record
+          ? toConsentRecord(currentState.record)
+          : undefined;
         if (currentState) {
           highWater = Math.max(highWater, stateTime(currentState));
         }
@@ -2704,7 +2699,7 @@ export function createOpenCookieKernel(
               result.diagnostics,
             );
             publish();
-            return Object.freeze({});
+            return {};
           }
           if (currentState?.pendingGrant && !terminalAuthority.p) {
             const attempt = resumed(currentState, context, highWater);
@@ -2727,16 +2722,14 @@ export function createOpenCookieKernel(
             currentRecord,
           );
           publish();
-          return Object.freeze({});
+          return {};
         }
-        if (
-          (result.status === "restored" || result.status === "pending") &&
-          result.state.pendingGrant
-        ) {
-          const attempt = resumed(result.state, context, now());
+        if (currentState?.pendingGrant) {
+          const attempt = resumed(currentState, context, now());
           attempt.p = ports();
-          install(attempt, result.state);
-          return Object.freeze({ completion: schedule(attempt) });
+          install(attempt, currentState);
+          started = attempt;
+          return { completion: schedule(attempt) };
         }
         if (result.status === "restored") {
           const at = now();
@@ -2745,9 +2738,7 @@ export function createOpenCookieKernel(
             result.record.method !== "withdrawal" &&
             (runtime.policyReconciliation?.status === "current" ||
               runtime.policyReconciliation?.status === "requires-reconsent") &&
-            runtime.accessConsent.decisions.some(
-              ({ decision }) => decision === "granted",
-            );
+            grantsAccess({ runtime });
           if (hasGrant) {
             const transitionId = nextTransition();
             const staged = frozenState({
@@ -2756,6 +2747,7 @@ export function createOpenCookieKernel(
             });
             const attempt = resumed(staged, context, at);
             attempt.p = ports();
+            started = attempt;
             reserveAttempt(attempt, false);
             const written = await trackStage(
               attempt,
@@ -2767,10 +2759,9 @@ export function createOpenCookieKernel(
               ),
             );
             if (attempt.x) {
-              return Object.freeze({ completion: correction(attempt) });
+              return { completion: correction(attempt) };
             }
             const markerlessRestore =
-              written.f !== undefined &&
               written.f === "grant-readback-mismatch" &&
               same(written.p, result.state) &&
               same(written.p, attempt.a);
@@ -2781,7 +2772,7 @@ export function createOpenCookieKernel(
               if (signalOwner === attempt.A) signalOwner = undefined;
               snapshot = makeSnapshot("ready", runtime);
               publish();
-              return Object.freeze({});
+              return {};
             }
             if (written.f !== undefined) {
               attempt.l =
@@ -2791,12 +2782,12 @@ export function createOpenCookieKernel(
               attempt.z = Object.freeze([{ code: written.f }]);
             }
             install(attempt, written.f !== undefined ? result.state : staged);
-            return Object.freeze({
+            return {
               completion:
                 written.f !== undefined
                   ? Promise.resolve(pendingResult(attempt))
                   : schedule(attempt),
-            });
+            };
           }
           snapshot = makeSnapshot("ready", runtime);
           publish();
@@ -2850,7 +2841,7 @@ export function createOpenCookieKernel(
           }
           publish();
         }
-        return Object.freeze({});
+        return {};
       });
       if (completion.completion) {
         initializationPending = await Promise.race([
@@ -3108,13 +3099,21 @@ export function createOpenCookieKernel(
           return await repeat(reentrant);
         }
       }
-      // A choice ends the start instead of waiting for its ports: one that
-      // never answers would keep a refusal from being stored. The state lane
-      // holds the start's read and an activation under way; both finish first,
-      // so the start settles on what it permits.
+      // A choice that refuses something ends the start instead of waiting for
+      // its ports: one that never answers would keep it from being stored. The
+      // state lane holds the start's read and an activation under way; both
+      // finish first, so the start settles on what it permits.
       if (!reentrant) {
         const start = initialize();
-        void stateTail.then(() => endStart?.());
+        void stateTail.then(() => {
+          if (
+            method !== "accept-all" &&
+            started &&
+            grantedPurposeIds(started.c).some((id) => !granted.includes(id))
+          ) {
+            endStart?.();
+          }
+        });
         await start;
       }
       const initializationDiagnostic = snapshot.diagnostics[0];

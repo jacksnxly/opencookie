@@ -269,6 +269,49 @@ describe("a choice made while the start announces the stored grant", () => {
     },
   );
 
+  it.each(
+    (["broadcast", "reconcile"] as const).flatMap((slow) =>
+      Object.entries(REFUSALS).map(
+        ([name, refusal]) => [slow, name, refusal] as const,
+      ),
+    ),
+  )(
+    "leaves a %s that applies the old grant late on the refusal (%s)",
+    async (slow, _name, refusal) => {
+      const applied: Record<Port, readonly string[]> = {
+        broadcast: [],
+        reconcile: [],
+      };
+      let answer!: () => void;
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      let generated = 0;
+      const port =
+        (name: Port) => async (effect: ConsentRuntimeTransitionEffect) => {
+          if (name === slow && permitted(effect).length > 0) await answered;
+          applied[name] = permitted(effect);
+        };
+      const client = createOpenCookie({
+        broadcast: port("broadcast"),
+        consentDurationMs: 86_400_000,
+        idGenerator: (kind) => `${kind}-${String(++generated)}`,
+        now: () => 3_000,
+        reconcile: port("reconcile"),
+        ...runtimePolicy(),
+        store: memoryStore(activeState()).store,
+      });
+      void client.initialize();
+      await idle();
+      await settles<unknown>(refusal.run(client));
+
+      answer();
+      await idle();
+
+      expect(applied).toEqual({ broadcast: [], reconcile: [] });
+    },
+  );
+
   it("stages a narrower save, so the next page load applies that and not the old grant", async () => {
     const memory = memoryStore(activeState());
     const { client, held, permits } = page(memory, "broadcast");
@@ -433,7 +476,7 @@ describe("a choice made while the start announces the stored grant", () => {
         "transition-staged",
       );
       answer();
-      expect((await settles(repeating)).outcome).toBe("committed");
+      expect((await settles(repeating)).outcome).toBe("unchanged");
 
       expect(memory.stored()).toEqual({ record: candidate });
       expect(
