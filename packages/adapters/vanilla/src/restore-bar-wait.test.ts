@@ -268,4 +268,34 @@ describe("the bar while a stored choice is announced", () => {
       page.close();
     }
   });
+
+  it("asks at once, with focus, while the first choice is still unconfirmed", async () => {
+    // The visitor accepted and left before the announcement ended, so the
+    // page holds a staged choice and no confirmed one.
+    const first = open(undefined, () => held().promise);
+    await first.started.ready;
+    await turns();
+    void first.started.client.acceptAll();
+    await turns();
+    const staged = first.localStorage.getItem(DECISION_KEY) ?? undefined;
+    first.close();
+    expect(staged).toBeDefined();
+    let calls = 0;
+    const page = open(staged, () => {
+      calls += 1;
+      return calls === 1
+        ? Promise.reject(new Error("The announcement failed."))
+        : Promise.resolve();
+    });
+    try {
+      await page.started.ready;
+      await turns();
+      expect(page.started.client.getSnapshot().record).toBeUndefined();
+      expect(page.barShown()).toBe(true);
+      expect(page.document.activeElement?.closest(".oc-root")).not.toBeNull();
+      expect(page.document.activeElement).not.toBe(page.document.body);
+    } finally {
+      page.close();
+    }
+  });
 });
