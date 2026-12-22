@@ -12,7 +12,11 @@ import {
 import { Window } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 
-import { mountOpenCookie } from "./index.js";
+import {
+  mountOpenCookie,
+  OPENCOOKIE_CHANGE_EVENT,
+  type OpenCookieChangeDetail,
+} from "./index.js";
 
 // A returning page announces its stored grant to the site's own ports. A
 // refusal made before they answer is a decision like any other: other tabs
@@ -27,12 +31,24 @@ const sleep = (ms: number) =>
 function openTab(
   name: string,
   shared: Map<string, string>,
-  port?: { readonly holds: Port; readonly until: Promise<void> },
+  port?: {
+    readonly holds: Port;
+    readonly until: Promise<void>;
+    /** Holds each write made once reconcile heard the grant. */
+    readonly writes?: Promise<void>;
+  },
   activationMs = 0,
   initialRecord?: ConsentRecord,
 ) {
   const started: (readonly string[])[] = [];
+  const announced: OpenCookieChangeDetail[] = [];
   const window = new Window({ url: "https://shop.example.test/" });
+  (window.document as unknown as Document).addEventListener(
+    OPENCOOKIE_CHANGE_EVENT,
+    (event) => {
+      announced.push((event as CustomEvent<OpenCookieChangeDetail>).detail);
+    },
+  );
   Object.defineProperty(window, "BroadcastChannel", {
     configurable: true,
     value: globalThis.BroadcastChannel,
@@ -124,6 +140,7 @@ function openTab(
         if (activationMs && expected?.pendingGrant && !candidate.pendingGrant) {
           await sleep(activationMs);
         }
+        if (started.length > 0) await port?.writes;
         return store.compareAndSet(expected, candidate);
       },
     },
@@ -133,7 +150,7 @@ function openTab(
     document: window.document as unknown as Document,
     purposeStores: { analytics: ["local:vendor-id"] },
   });
-  return { client, mount, reload, started, window };
+  return { announced, client, mount, reload, started, window };
 }
 
 const REFUSALS = {
@@ -142,6 +159,16 @@ const REFUSALS = {
     client.savePreferences([]),
   "a withdrawal": (client: OpenCookie) => client.withdrawConsent(),
 } as const;
+
+async function storedAcceptance() {
+  const shared = new Map<string, string>();
+  const earlier = openTab("earlier", shared);
+  await earlier.mount.ready;
+  await earlier.client.acceptAll();
+  earlier.mount.destroy();
+  earlier.window.close();
+  return shared;
+}
 
 describe("a refusal made before the site's ports answered the start", () => {
   it.each(
@@ -187,6 +214,220 @@ describe("a refusal made before the site's ports answered the start", () => {
       other.mount.destroy();
       page.window.close();
       other.window.close();
+    },
+  );
+
+  // `opencookie:change` starts a site's own vendors. The first event names what
+  // the page restored. Once the visitor has refused, that is the refusal.
+  it.each(
+    Object.entries(REFUSALS).flatMap(([name, refuse]) =>
+      (["broadcast", "reconcile"] as const).flatMap((holds) =>
+        (["never", "late", "at once"] as const).map(
+          (answers) => [name, holds, answers, refuse] as const,
+        ),
+      ),
+    ),
+  )(
+    "%s is the first thing the page announces while %s answers %s",
+    async (_name, holds, answers, refuse) => {
+      const shared = await storedAcceptance();
+      let answer!: () => void;
+      const until = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      const page = openTab("page", shared, { holds, until });
+      await sleep(40);
+      expect(page.announced).toEqual([]);
+
+      const refused = refuse(page.client);
+      if (answers === "at once") answer();
+      await refused;
+      await page.mount.ready;
+      if (answers === "late") answer();
+      await sleep(50);
+
+      expect(page.announced).toEqual([
+        { permitted: [], restored: true, revoked: [] },
+      ]);
+
+      page.mount.destroy();
+      page.window.close();
+    },
+  );
+
+  it("never announces what a narrower save turned off while reconcile has not answered", async () => {
+    const page = openTab("page", await storedAcceptance(), {
+      holds: "reconcile",
+      until: new Promise<void>(() => undefined),
+    });
+    await sleep(40);
+
+    void page.client.savePreferences(["advertising"]);
+    await page.mount.ready;
+    await sleep(50);
+
+    expect(page.announced[0]?.restored).toBe(true);
+    expect(page.announced.flatMap(({ permitted }) => permitted)).not.toContain(
+      "analytics",
+    );
+
+    page.mount.destroy();
+    page.window.close();
+  });
+
+  it("holds the restored purposes back when the settings open while a narrower save is written", async () => {
+    let write!: () => void;
+    const page = openTab("page", await storedAcceptance(), {
+      holds: "reconcile",
+      until: new Promise<void>(() => undefined),
+      writes: new Promise<void>((resolve) => {
+        write = resolve;
+      }),
+    });
+    await sleep(40);
+
+    void page.client.savePreferences(["advertising"]);
+    await page.mount.ready;
+    page.client.openPreferences();
+    page.client.closePreferences();
+    await sleep(20);
+    expect(page.announced).toEqual([]);
+
+    write();
+    await sleep(50);
+    expect(page.announced[0]?.restored).toBe(true);
+    expect(page.announced.flatMap(({ permitted }) => permitted)).not.toContain(
+      "analytics",
+    );
+
+    page.mount.destroy();
+    page.window.close();
+  });
+
+  it.each(["before", "after"] as const)(
+    "holds the restored purposes back when the client rejects a save made %s a narrower one",
+    async (order) => {
+      let write!: () => void;
+      const page = openTab("page", await storedAcceptance(), {
+        holds: "reconcile",
+        until: new Promise<void>(() => undefined),
+        writes: new Promise<void>((resolve) => {
+          write = resolve;
+        }),
+      });
+      await sleep(40);
+
+      const saves = [["unknown-purpose"], ["advertising"]];
+      if (order === "after") saves.reverse();
+      for (const save of saves) void page.client.savePreferences(save);
+      await page.mount.ready;
+      await sleep(30);
+      expect(page.announced).toEqual([]);
+
+      write();
+      await sleep(50);
+      expect(page.announced[0]?.restored).toBe(true);
+      expect(
+        page.announced.flatMap(({ permitted }) => permitted),
+      ).not.toContain("analytics");
+
+      page.mount.destroy();
+      page.window.close();
+    },
+  );
+
+  it("announces a refusal to a banner mounted after another start was asked for while it was written", async () => {
+    let write!: () => void;
+    const page = openTab("page", await storedAcceptance(), {
+      holds: "reconcile",
+      until: new Promise<void>(() => undefined),
+      writes: new Promise<void>((resolve) => {
+        write = resolve;
+      }),
+    });
+    await sleep(40);
+
+    const refused = page.client.rejectAll();
+    await page.mount.ready;
+    await page.client.initialize();
+    write();
+    await refused;
+    page.mount.destroy();
+    page.announced.length = 0;
+    page.window.localStorage.setItem("vendor-id", "1");
+
+    const again = mountOpenCookie({
+      client: page.client,
+      document: page.window.document as unknown as Document,
+      purposeStores: { analytics: ["local:vendor-id"] },
+    });
+    await again.ready;
+
+    expect(page.announced).toEqual([
+      { permitted: [], restored: true, revoked: [] },
+    ]);
+    expect(page.window.localStorage.getItem("vendor-id")).toBeNull();
+
+    again.destroy();
+    page.window.close();
+  });
+
+  it("still announces the restored purposes after a save the client rejected", async () => {
+    const page = openTab("page", await storedAcceptance(), {
+      holds: "reconcile",
+      until: new Promise<void>(() => undefined),
+    });
+    await sleep(40);
+
+    await expect(
+      page.client.savePreferences(["unknown-purpose"]),
+    ).resolves.toMatchObject({ outcome: "rejected" });
+    await page.mount.ready;
+    await sleep(20);
+
+    expect(page.announced).toEqual([
+      {
+        permitted: ["advertising", "analytics"],
+        restored: true,
+        revoked: [],
+      },
+    ]);
+
+    page.mount.destroy();
+    page.window.close();
+  });
+
+  it.each(["refused", "rejected"] as const)(
+    "announces to a banner mounted again on the same client after a choice was %s",
+    async (choice) => {
+      const page = openTab("page", await storedAcceptance(), {
+        holds: "reconcile",
+        until: new Promise<void>(() => undefined),
+      });
+      await sleep(40);
+      await (choice === "refused"
+        ? page.client.rejectAll()
+        : page.client.savePreferences(["unknown-purpose"]));
+      await page.mount.ready;
+      page.mount.destroy();
+      page.announced.length = 0;
+
+      const again = mountOpenCookie({
+        client: page.client,
+        document: page.window.document as unknown as Document,
+      });
+      await again.ready;
+
+      expect(page.announced).toEqual([
+        {
+          permitted: choice === "refused" ? [] : ["advertising", "analytics"],
+          restored: true,
+          revoked: [],
+        },
+      ]);
+
+      again.destroy();
+      page.window.close();
     },
   );
 

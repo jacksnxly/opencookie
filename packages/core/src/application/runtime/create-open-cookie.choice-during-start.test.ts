@@ -156,9 +156,12 @@ function page(memory: ReturnType<typeof memoryStore>, holds?: Port) {
     fail = reject;
   });
   let clockFails = false;
+  let time = 3_000;
+  const statuses: string[] = [];
   let generated = 0;
   const port = (name: Port) => (effect: ConsentRuntimeTransitionEffect) => {
     calls.push({ permits: permitted(effect), port: name });
+    statuses.push(effect.persistenceStatus);
     if (name !== holds || permitted(effect).length === 0) {
       return Promise.resolve();
     }
@@ -171,7 +174,7 @@ function page(memory: ReturnType<typeof memoryStore>, holds?: Port) {
     idGenerator: (kind) => `${kind}-${String(++generated)}`,
     now: () => {
       if (clockFails) throw new Error("clock unavailable");
-      return 3_000;
+      return time;
     },
     reconcile: port("reconcile"),
     ...runtimePolicy(),
@@ -189,7 +192,11 @@ function page(memory: ReturnType<typeof memoryStore>, holds?: Port) {
       clockFails = false;
     },
     held,
+    passExpiry: () => {
+      time = 90_000_000;
+    },
     permits: () => client.getSnapshot().runtime.permittedPurposeIds,
+    statuses,
   };
 }
 
@@ -248,6 +255,131 @@ describe("a choice made while the start announces the stored grant", () => {
       });
     },
   );
+
+  it.each(Object.entries(REFUSALS))(
+    "stores %s over a newer choice another tab saved before broadcast answered",
+    async (_name, refusal) => {
+      const memory = memoryStore(activeState());
+      const { answer, calls, client, held, permits } = page(
+        memory,
+        "broadcast",
+      );
+      void client.initialize();
+      await settles(held);
+      await memory.store.compareAndSet(memory.stored(), {
+        record: {
+          ...accepted(2),
+          decisions: { analytics: "granted", personalization: "denied" },
+          method: "granular",
+        },
+      });
+
+      await settles<unknown>(refusal.run(client));
+
+      expect(permits()).toEqual([]);
+      expect(memory.stored()).not.toHaveProperty("pendingGrant");
+      expect(memory.stored()?.record?.decisions).toEqual({
+        analytics: "denied",
+        personalization: "denied",
+      });
+
+      answer();
+      await idle();
+
+      expect(permits()).toEqual([]);
+      for (const name of ["broadcast", "reconcile"] as const) {
+        expect(calls.filter((call) => call.port === name).at(-1)).toEqual({
+          permits: [],
+          port: name,
+        });
+      }
+      expect(await nextLoad(memory)).toEqual([]);
+    },
+  );
+
+  it.each(Object.entries(REFUSALS))(
+    "never publishes the grant again after %s, while reconcile has not answered",
+    async (_name, refusal) => {
+      const { answer, client, held, permits } = page(
+        memoryStore(activeState()),
+        "reconcile",
+      );
+      void client.initialize();
+      await settles(held);
+      const published: (readonly string[])[] = [];
+      client.subscribe(() => published.push(permits()));
+
+      await settles<unknown>(refusal.run(client));
+      answer();
+      await idle();
+
+      expect(published.length).toBeGreaterThan(0);
+      expect(published.flat()).toEqual([]);
+    },
+  );
+
+  it("counts the grant as not activated until the client rejects the choice", async () => {
+    const { client, held, permits } = page(
+      memoryStore(activeState()),
+      "reconcile",
+    );
+    const start = client.initialize();
+    await settles(held);
+
+    const save = client.savePreferences(["unknown-purpose"]);
+    await settles(start);
+    expect(client.getSnapshot()).toMatchObject({
+      grantActivation: "pending",
+      lastPersistenceStatus: "confirmed",
+    });
+
+    await expect(settles(save)).resolves.toMatchObject({ outcome: "rejected" });
+    expect(client.getSnapshot()).toMatchObject({
+      grantActivation: "active",
+      lastPersistenceStatus: "confirmed",
+    });
+    expect(permits()).toEqual(["analytics", "personalization"]);
+  });
+
+  it("reports an expired grant as saved and not activated after a rejected choice", async () => {
+    const { answer, client, held, passExpiry, permits, statuses } = page(
+      memoryStore(activeState()),
+      "reconcile",
+    );
+    void client.initialize();
+    await settles(held);
+
+    passExpiry();
+    statuses.length = 0;
+    const refreshed = client.refresh();
+    const save = client.savePreferences(["unknown-purpose"]);
+    await expect(settles(save)).resolves.toMatchObject({ outcome: "rejected" });
+    answer();
+    await settles(refreshed);
+    await idle();
+
+    expect(permits()).toEqual([]);
+    expect(client.getSnapshot()).toMatchObject({
+      grantActivation: "not-applicable",
+      lastPersistenceStatus: "confirmed",
+    });
+    expect(new Set(statuses)).toEqual(new Set(["confirmed"]));
+  });
+
+  it("keeps the grant activated on a loaded page while the client rejects a choice", async () => {
+    const { client } = page(memoryStore(activeState()));
+    await settles(client.initialize());
+
+    const save = client.savePreferences(["unknown-purpose"]);
+    const seen: (string | undefined)[] = [];
+    for (let turn = 0; turn < 50; turn += 1) {
+      seen.push(client.getSnapshot().grantActivation);
+      await Promise.resolve();
+    }
+    await expect(settles(save)).resolves.toMatchObject({ outcome: "rejected" });
+
+    expect(new Set(seen)).toEqual(new Set(["active"]));
+  });
 
   it.each(Object.entries(REFUSALS))(
     "stores %s over a grant the last page left staged",
