@@ -528,6 +528,32 @@ describe("a choice made while the start announces the stored grant", () => {
     expect(memory.stored()).toEqual(activeState());
   });
 
+  it("starts again after a save it rejects and a start that failed", async () => {
+    const memory = memoryStore(activeState());
+    const { answer, breakClock, client, fixClock, held, permits } = page(
+      memory,
+      "broadcast",
+    );
+    const start = client.initialize().catch(() => undefined);
+    await settles(held);
+    const saving = client
+      .savePreferences(["unknown-purpose"])
+      .catch(() => undefined);
+    await idle();
+
+    breakClock();
+    answer();
+    await settles(start);
+    await settles(saving);
+    await idle();
+    expect(permits()).toEqual([]);
+
+    fixClock();
+    await settles(client.initialize());
+    expect(permits()).toEqual([...PURPOSES]);
+    expect(memory.stored()).toEqual(activeState());
+  });
+
   it("joins the start when the visitor accepts what it is already announcing", async () => {
     const memory = memoryStore(activeState());
     const { answer, calls, client, held, permits } = page(memory, "broadcast");
