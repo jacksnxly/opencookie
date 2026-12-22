@@ -287,6 +287,22 @@ describe("a choice made while the start announces the stored grant", () => {
     expect(await nextLoad(memory)).toEqual(["analytics"]);
   });
 
+  it("stages a save made before the page has read the store", async () => {
+    const memory = memoryStore(activeState());
+    const { client, permits } = page(memory, "broadcast");
+
+    void client.savePreferences(["analytics"]);
+    await idle();
+
+    expect(permits()).toEqual([]);
+    expect(memory.stored()?.pendingGrant).toMatchObject({
+      candidate: {
+        decisions: { analytics: "granted", personalization: "denied" },
+      },
+    });
+    expect(await nextLoad(memory)).toEqual(["analytics"]);
+  });
+
   it.each(["answers", "fails"] as const)(
     "keeps the refusal when the port %s later",
     async (how) => {
@@ -305,8 +321,8 @@ describe("a choice made while the start announces the stored grant", () => {
       const snapshot = await settles(start);
       await idle();
 
-      expect(snapshot.record?.method).toBe("reject-all");
       expect(snapshot.runtime.permittedPurposeIds).toEqual([]);
+      expect(client.getSnapshot().record?.method).toBe("reject-all");
       expect(permits()).toEqual([]);
       expect(memory.stored()).not.toHaveProperty("pendingGrant");
       expect(memory.stored()?.record?.method).toBe("reject-all");
@@ -425,6 +441,49 @@ describe("a choice made while the start announces the stored grant", () => {
       ).toHaveLength(1);
     },
   );
+
+  it.each(["before", "after"] as const)(
+    "retries the newer choice when asked %s it is staged",
+    async (when) => {
+      const memory = memoryStore(activeState());
+      const { answer, client, held, permits } = page(memory, "broadcast");
+      void client.initialize();
+      await settles(held);
+
+      const early = when === "before" ? client.retryPendingGrant() : undefined;
+      const saving = client.savePreferences(["analytics"]);
+      await idle();
+      const retrying = client.retryPendingGrant();
+      answer();
+
+      expect((await settles(saving)).outcome).toBe("committed");
+      expect((await settles(retrying)).outcome).toBe("committed");
+      // Asked before the save, it reports the grant the save replaced.
+      if (early) expect((await settles(early)).outcome).toBe("invalidated");
+      expect(permits()).toEqual(["analytics"]);
+    },
+  );
+
+  it("recovers when a repeated acceptance joined a start whose clock failed", async () => {
+    const memory = memoryStore(activeState());
+    const { answer, breakClock, client, fixClock, held, permits } = page(
+      memory,
+      "broadcast",
+    );
+    void client.initialize();
+    await settles(held);
+    const accepting = client.acceptAll();
+    await idle();
+    breakClock();
+    answer();
+    await expect(settles(accepting)).rejects.toThrow("clock unavailable");
+    expect(permits()).toEqual([]);
+
+    fixClock();
+    await settles(client.acceptAll());
+    expect(permits()).toEqual([...PURPOSES]);
+    expect(memory.stored()).toEqual(activeState());
+  });
 
   it("joins the start when the visitor accepts what it is already announcing", async () => {
     const memory = memoryStore(activeState());
