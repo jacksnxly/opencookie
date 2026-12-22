@@ -2429,6 +2429,9 @@ export function createOpenCookieKernel(
     return correction(attempt).then(() =>
       queue(0, () => {
         if (pending === attempt) pending = undefined;
+        // A newer choice staged its own grant meanwhile. It is this page's, so
+        // a second attempt resumed from the store would only take its signal.
+        if (pending) return;
         const adoptedState = currentState;
         const terminalAuthority =
           authorityIntent?.d === true && ownsCommand(authorityIntent)
