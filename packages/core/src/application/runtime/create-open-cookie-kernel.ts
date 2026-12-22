@@ -807,6 +807,8 @@ export function createOpenCookieKernel(
   // The grant the start resumed, and what ends the start's wait for its ports.
   let started: Attempt | undefined;
   let endStart: ((value?: undefined) => void) | undefined;
+  // That grant, once a choice that refuses part of it has ended the start.
+  let ended: Attempt | undefined;
   // How many choices are under way.
   let choices = 0;
   // A start that could not read the store has not seen a staged choice. Until
@@ -880,8 +882,6 @@ export function createOpenCookieKernel(
     runtimeFor(currentRecord, highWater),
   );
   let snapshot = serverSnapshot;
-  const writeFailed = () =>
-    snapshot.lastPersistenceStatus?.startsWith("failed");
   const publish = () => {
     for (const listener of listeners) {
       try {
@@ -2224,7 +2224,10 @@ export function createOpenCookieKernel(
     void terminalCompletion(intent);
     void terminalHandoff(intent);
     initializingTerminal ??= intent;
-    if (snapshot.pendingGrant || writeFailed()) {
+    if (
+      snapshot.pendingGrant ||
+      snapshot.lastPersistenceStatus?.startsWith("failed")
+    ) {
       intent.r = true;
     }
     const active = preactivation();
@@ -2342,7 +2345,11 @@ export function createOpenCookieKernel(
   ): Promise<PersistedBase> => {
     const fallbackRecord = currentRecord;
     const fallbackState = currentState;
-    if (!force && !snapshot.pendingGrant && !writeFailed()) {
+    if (
+      !force &&
+      !snapshot.pendingGrant &&
+      !snapshot.lastPersistenceStatus?.startsWith("failed")
+    ) {
       return {
         adopted: false,
         record: fallbackRecord,
@@ -2423,11 +2430,7 @@ export function createOpenCookieKernel(
     attempt.x = true;
     blockAttempt(attempt);
     publish();
-    const corrected = correction(attempt);
-    // A refusal never waits for the start's port, as in `terminalCommand`.
-    return (
-      attempt === started && authorityIntent?.d ? stateTail : corrected
-    ).then(() =>
+    return correction(attempt).then(() =>
       queue(0, () => {
         if (pending === attempt) pending = undefined;
         // A newer choice staged its own grant meanwhile. It is this page's, so
@@ -3128,6 +3131,7 @@ export function createOpenCookieKernel(
                 grantActivation: "pending",
               });
             }
+            ended = started;
             endStart?.();
           }
         });
@@ -3189,7 +3193,9 @@ export function createOpenCookieKernel(
             throw error;
           }
         }
-        const failed = decisionCommand && writeFailed();
+        const failed =
+          decisionCommand &&
+          snapshot.lastPersistenceStatus?.startsWith("failed");
         const conservativeEffective = decisionCommand
           ? pending
             ? effectivePersistedRecord(pending.b.record, pending.b.runtime)
@@ -3273,7 +3279,12 @@ export function createOpenCookieKernel(
         // what the page assumed: the store holds that stage or what the read
         // found, and from here on that grant counts both as known.
         if (unread && observedAttempt) observedAttempt.C = undefined;
-        const adoption = adoptedBarrier(observedAttempt, known);
+        // A choice that ended the start does not wait for the start's port
+        // here either. It goes by what the store holds now.
+        const adoption =
+          observedAttempt === (terminal ? started : ended)
+            ? undefined
+            : adoptedBarrier(observedAttempt, known);
         if (adoption) {
           return {
             completion:
@@ -4105,7 +4116,8 @@ export function createOpenCookieKernel(
     adoptStoredDecision,
     closePreferences() {
       const persistenceFailure =
-        snapshot.pendingGrant?.phase === "persistence" || writeFailed();
+        snapshot.pendingGrant?.phase === "persistence" ||
+        snapshot.lastPersistenceStatus?.startsWith("failed");
       if (
         !snapshot.preferencesOpen ||
         (prompt(snapshot.runtime) && !persistenceFailure)
