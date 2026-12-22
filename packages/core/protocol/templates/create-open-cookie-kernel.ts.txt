@@ -789,8 +789,8 @@ export function createOpenCookieKernel(
   let optOut = context.optOut;
   let regionRuntime: ConsentRuntimeProjection | undefined;
   let initialization: Promise<OpenCookieSnapshot> | undefined;
-  // The start's read of the store and what it installed, without its ports.
-  let started: Promise<unknown> | undefined;
+  // Ends the start's wait for its ports.
+  let endStart: ((value?: undefined) => void) | undefined;
   // A start that could not read the store has not seen a staged choice. Until
   // a later read succeeds or this page decides, adoption finishes that start's
   // work instead of treating the stored choice as another tab's live commit.
@@ -2640,7 +2640,7 @@ export function createOpenCookieKernel(
 
   function initialize(): Promise<OpenCookieSnapshot> {
     initialization ??= (async () => {
-      const reading = queue<
+      const completion = await queue<
         Readonly<{ completion?: Promise<ConsentRuntimeDecisionResult> }>
       >(0, async () => {
         const result = await initializeConsent(options.store);
@@ -2817,17 +2817,13 @@ export function createOpenCookieKernel(
         }
         return Object.freeze({});
       });
-      started = reading;
-      const completion = await reading;
       if (completion.completion) {
-        initializationPending = await completion.completion.catch(
-          (error: unknown) => {
-            // A choice made meanwhile ended this start. Failing here would
-            // read the store again, which can still hold what it replaces.
-            if (!authorityIntent) throw error;
-            return undefined;
-          },
-        );
+        initializationPending = await Promise.race([
+          completion.completion,
+          new Promise<undefined>((resolve) => {
+            endStart = resolve;
+          }),
+        ]);
       }
       initialized = true;
       return snapshot;
@@ -3079,11 +3075,14 @@ export function createOpenCookieKernel(
           return await repeat(reentrant);
         }
       }
-      // A choice never waits for the ports the start announces a grant to: one
-      // that never answers would keep a refusal from being stored.
+      // A choice ends the start instead of waiting for its ports: one that
+      // never answers would keep a refusal from being stored. The state lane
+      // holds the start's read and an activation under way; both finish first,
+      // so the start settles on what it permits.
       if (!reentrant) {
-        void initialize();
-        await started;
+        const start = initialize();
+        void stateTail.then(() => endStart?.());
+        await start;
       }
       const initializationDiagnostic = snapshot.diagnostics[0];
       if (
@@ -3690,7 +3689,7 @@ export function createOpenCookieKernel(
   const retryPending = async () => {
     if (!initialized) {
       await initialize();
-      return initializationPending ?? noPending();
+      if (initializationPending) return initializationPending;
     }
     return pending ? retry(pending) : noPending();
   };
