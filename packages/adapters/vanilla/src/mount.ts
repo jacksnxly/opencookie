@@ -688,19 +688,20 @@ export function mountOpenCookieHost(
     if (!destroyed && settingsOpener?.isConnected) settingsOpener.focus();
   };
 
+  const permittedNow = (): readonly string[] =>
+    client.getSnapshot().runtime.permittedPurposeIds;
+  const withoutPermitted = (purposeIds: readonly string[]): readonly string[] =>
+    purposeIds.filter((purposeId) => !permittedNow().includes(purposeId));
   // After a failed start, until a read succeeds, the page does not prompt.
   const promptHeldBack = (): boolean =>
     awaitingRead && client.getSnapshot().readiness === "uninitialized";
   const closeDialog = (notifyClient: boolean): void => {
     settingsVisible = false;
     draftDirty = false;
-    if (dialog.open) dialog.close();
-    dialog.replaceChildren();
-    restoreOpenerFocus();
     // Core refuses to close its choices while it prompts and publishes
-    // nothing, so a page that holds the prompt back renders itself.
+    // nothing, so the page renders itself, which closes the dialog.
     if (notifyClient) client.closePreferences();
-    if (!notifyClient || promptHeldBack()) render();
+    render();
   };
 
   const barLinkRow = (): HTMLElement | undefined => {
@@ -984,9 +985,7 @@ export function mountOpenCookieHost(
     }
     surface.querySelector(".oc-notice")?.remove();
     // A purpose a later choice turned on is no longer off.
-    keptOff = keptOff.filter(
-      (purposeId) => !runtime.permittedPurposeIds.includes(purposeId),
-    );
+    keptOff = withoutPermitted(keptOff);
     if (persistenceFailure || keptOff.length > 0) {
       const notice = element("div", { className: "oc-notice" });
       if (persistenceFailure) {
@@ -1243,29 +1242,22 @@ export function mountOpenCookieHost(
     dialog.append(purposes, actions);
     actions.append(
       button(copy.save, "save", "oc-btn--save", () => {
-        settingsVisible = false;
-        draftDirty = false;
-        if (dialog.open) dialog.close();
-        dialog.replaceChildren();
-        restoreOpenerFocus();
+        // Read before the dialog closes: a closed one starts from what is stored.
+        const chosen = [...selectedPurposes].sort();
+        closeDialog(false);
         // Under the opt-out default, switches that equal what it permits are
         // no choice: nothing is stored and the default stays.
-        const current = client.getSnapshot().runtime;
-        if (
-          current.consentEvaluation.status === "first-visit" &&
-          !current.consentEvaluation.prompt
-        ) {
-          const permitted = supported(current.permittedPurposeIds);
+        if (optOutDefault) {
+          const permitted = supported(permittedNow());
           if (
-            permitted.size === selectedPurposes.size &&
-            [...selectedPurposes].every((purposeId) => permitted.has(purposeId))
+            permitted.size === chosen.length &&
+            chosen.every((purposeId) => permitted.has(purposeId))
           ) {
             // Close, in the same state: tell the client the settings are shut.
             if (client.getSnapshot().preferencesOpen) client.closePreferences();
             return;
           }
         }
-        const chosen = [...selectedPurposes].sort();
         runDecision(() =>
           client.savePreferences(chosen).then((result) => {
             // On a page whose start could not read the stored choice, a save
@@ -1526,12 +1518,8 @@ export function mountOpenCookieHost(
   const reviewKept = (): void => {
     if (destroyed) return;
     const kept = keptByStoredGrant();
-    const { permittedPurposeIds } = client.getSnapshot().runtime;
     if (
-      lastKept.some(
-        (purposeId) =>
-          !kept.includes(purposeId) && !permittedPurposeIds.includes(purposeId),
-      )
+      withoutPermitted(lastKept).some((purposeId) => !kept.includes(purposeId))
     ) {
       deleteUnpermittedStores();
       return;
@@ -1576,21 +1564,25 @@ export function mountOpenCookieHost(
       granted.includes(purposeId),
     );
   };
+  // While a choice that refuses part of what the start restored applies, the
+  // client counts the restored grant as not activated, with none pending.
+  const choiceApplying = (): boolean => {
+    const { grantActivation, pendingGrant } = client.getSnapshot();
+    return grantActivation === "pending" && !pendingGrant;
+  };
   const announcePermitted = (): void => {
     // A client that has not read the store announces nothing, whatever it
     // started from.
-    if (awaitingRead && client.getSnapshot().readiness === "uninitialized") {
-      return;
-    }
-    const { runtime } = client.getSnapshot();
+    if (promptHeldBack()) return;
+    // Nor does one that is applying a choice: what it still permits is no
+    // longer what the visitor wants.
+    if (choiceApplying()) return;
     const previous = announcedPermitted;
-    const kept = keptPurposes().filter(
-      (purposeId) => !runtime.permittedPurposeIds.includes(purposeId),
-    );
+    const kept = withoutPermitted(keptPurposes());
     const permittedPurposeIds =
       kept.length === 0
-        ? runtime.permittedPurposeIds
-        : Object.freeze([...runtime.permittedPurposeIds, ...kept].sort());
+        ? permittedNow()
+        : Object.freeze([...permittedNow(), ...kept].sort());
     if (
       previous?.length === permittedPurposeIds.length &&
       previous.every(
@@ -1766,9 +1758,13 @@ export function mountOpenCookieHost(
       .map((resource) => resource.resourceId);
   let allowedWhenStored: readonly string[] = [];
   let permittedWhenStored: readonly string[] = [];
+  const noteStored = (): void => {
+    allowedWhenStored = allowedResources();
+    permittedWhenStored = permittedNow();
+  };
   // What the page permits and allows before its first read: what a client
   // created with an initial record starts from, and nothing otherwise.
-  const startPermitted = client.getSnapshot().runtime.permittedPurposeIds;
+  const startPermitted = permittedNow();
   const startAllowed = allowedResources();
   const reloadIfRevoked = (revokedPurposeIds: readonly string[]): void => {
     const allowed = allowedResources();
@@ -1818,10 +1814,7 @@ export function mountOpenCookieHost(
   };
   registerReloadGate?.(reloadAllowed);
   const noticeNarrowedStart = (): void => {
-    const { permittedPurposeIds } = client.getSnapshot().runtime;
-    const revoked = startPermitted.filter(
-      (purposeId) => !permittedPurposeIds.includes(purposeId),
-    );
+    const revoked = withoutPermitted(startPermitted);
     if (revoked.length === 0) return;
     allowedWhenStored = startAllowed;
     permittedWhenStored = startPermitted;
@@ -1848,8 +1841,7 @@ export function mountOpenCookieHost(
     narrowedStartJudged = true;
     if (choiceMade) return;
     noticeNarrowedStart();
-    allowedWhenStored = allowedResources();
-    permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
+    noteStored();
   };
   // A grant that is stored is reconciled once it is no longer pending, so an
   // effect for the pending grant's own transition is the client's correction.
@@ -1864,7 +1856,7 @@ export function mountOpenCookieHost(
     if (restored) announcePermitted();
   });
   const unsubscribe = client.subscribe(() => {
-    if (awaitingRead && client.getSnapshot().readiness !== "uninitialized") {
+    if (awaitingRead && !promptHeldBack()) {
       // The late read settles like a start. It is announced as a change but
       // not sent to other tabs, which hold the record already, and it is no
       // choice made here, so no hook runs. That holds for a grant it resumes
@@ -1892,14 +1884,16 @@ export function mountOpenCookieHost(
         settlingRead = false;
         // A grant the late read resumed has activated. As at a start, its
         // activation is neither sent to other tabs nor handed to a hook.
-        if (client.getSnapshot().grantActivation === "active") {
+        if (
+          client.getSnapshot().grantActivation === "active" ||
+          choiceApplying()
+        ) {
           announcedDecision = decisionIdentity();
         }
         // The late read is judged on what it settled to, not on the grant it
         // restores while that is pending.
         judgeNarrowedStart();
-        allowedWhenStored = allowedResources();
-        permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
+        noteStored();
         if (!destroyed) deleteUnpermittedStores();
       }
     }
@@ -1922,11 +1916,8 @@ export function mountOpenCookieHost(
     // An identity another tab announced is not posted again. Any other
     // identity, including a decision made here during that adoption, is.
     if (!heardDecisions.has(identity)) decisionChannel?.postMessage(identity);
-    const { permittedPurposeIds } = client.getSnapshot().runtime;
-    const revoked = permittedWhenStored.filter(
-      (purposeId) => !permittedPurposeIds.includes(purposeId),
-    );
-    permittedWhenStored = permittedPurposeIds;
+    const revoked = withoutPermitted(permittedWhenStored);
+    permittedWhenStored = permittedNow();
     // Once the decision is stored, the purposes it leaves out lose what
     // their vendors wrote while they stopped, and what a refusal that left
     // the announced list as it was never deleted.
@@ -1939,8 +1930,7 @@ export function mountOpenCookieHost(
       restored = true;
       firstReadDone = true;
       judgeNarrowedStart();
-      allowedWhenStored = allowedResources();
-      permittedWhenStored = client.getSnapshot().runtime.permittedPurposeIds;
+      noteStored();
       if (renderedPrompt === undefined) render();
       focusFirstVisitBar();
       if (!destroyed) announcePermitted();

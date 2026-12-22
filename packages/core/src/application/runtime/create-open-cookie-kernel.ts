@@ -807,6 +807,8 @@ export function createOpenCookieKernel(
   // The grant the start resumed, and what ends the start's wait for its ports.
   let started: Attempt | undefined;
   let endStart: ((value?: undefined) => void) | undefined;
+  // How many choices are under way.
+  let choices = 0;
   // A start that could not read the store has not seen a staged choice. Until
   // a later read succeeds or this page decides, adoption finishes that start's
   // work instead of treating the stored choice as another tab's live commit.
@@ -830,6 +832,14 @@ export function createOpenCookieKernel(
   let signalTail = Promise.resolve();
   const prompt = (runtime: ConsentRuntimeProjection) =>
     runtime.policyReconciliation?.prompt ?? runtime.consentEvaluation.prompt;
+  // Whether a grant the page holds still counts under the installed policy.
+  const grantApplies = (runtime: ConsentRuntimeProjection) => {
+    const status = runtime.policyReconciliation?.status;
+    return (
+      (status === "current" || status === "requires-reconsent") &&
+      grantsAccess({ runtime })
+    );
+  };
   const makeSnapshot = (
     readiness: OpenCookieReadiness,
     runtime: ConsentRuntimeProjection,
@@ -844,9 +854,7 @@ export function createOpenCookieKernel(
         ? "pending"
         : currentRecord &&
             currentRecord.method !== "withdrawal" &&
-            (runtime.policyReconciliation?.status === "current" ||
-              runtime.policyReconciliation?.status === "requires-reconsent") &&
-            grantsAccess({ runtime })
+            grantApplies(runtime)
           ? "active"
           : "not-applicable",
       ...(persistence === undefined
@@ -872,6 +880,8 @@ export function createOpenCookieKernel(
     runtimeFor(currentRecord, highWater),
   );
   let snapshot = serverSnapshot;
+  const writeFailed = () =>
+    snapshot.lastPersistenceStatus?.startsWith("failed");
   const publish = () => {
     for (const listener of listeners) {
       try {
@@ -880,6 +890,10 @@ export function createOpenCookieKernel(
         options.onListenerError?.(error);
       }
     }
+  };
+  const amend = (change: Partial<OpenCookieSnapshot>) => {
+    snapshot = Object.freeze({ ...snapshot, ...change });
+    publish();
   };
   const queue = <Result>(
     lane: 0 | 1,
@@ -1622,11 +1636,7 @@ export function createOpenCookieKernel(
     const publishRuntime = () =>
       queue(0, () => {
         if (pending === attempt) {
-          snapshot = Object.freeze({
-            ...snapshot,
-            runtime: attempt.b.runtime,
-          });
-          publish();
+          amend({ runtime: attempt.b.runtime });
         }
       });
     const refresh = () => {
@@ -1835,11 +1845,7 @@ export function createOpenCookieKernel(
         ? unconfirmed("grant-expired-before-activation")
         : { code: "grant-expired-before-activation" as const };
     }
-    const status = runtime.policyReconciliation?.status;
-    if (
-      (status !== "current" && status !== "requires-reconsent") ||
-      !grantsAccess({ runtime })
-    ) {
+    if (!grantApplies(runtime)) {
       return already
         ? unconfirmed("grant-policy-mismatch-before-activation")
         : { code: "grant-policy-mismatch-before-activation" as const };
@@ -2218,11 +2224,7 @@ export function createOpenCookieKernel(
     void terminalCompletion(intent);
     void terminalHandoff(intent);
     initializingTerminal ??= intent;
-    if (
-      snapshot.pendingGrant ||
-      snapshot.lastPersistenceStatus === "failed" ||
-      snapshot.lastPersistenceStatus === "failed-conservative"
-    ) {
+    if (snapshot.pendingGrant || writeFailed()) {
       intent.r = true;
     }
     const active = preactivation();
@@ -2340,12 +2342,7 @@ export function createOpenCookieKernel(
   ): Promise<PersistedBase> => {
     const fallbackRecord = currentRecord;
     const fallbackState = currentState;
-    if (
-      !force &&
-      !snapshot.pendingGrant &&
-      snapshot.lastPersistenceStatus !== "failed" &&
-      snapshot.lastPersistenceStatus !== "failed-conservative"
-    ) {
+    if (!force && !snapshot.pendingGrant && !writeFailed()) {
       return {
         adopted: false,
         record: fallbackRecord,
@@ -2426,7 +2423,11 @@ export function createOpenCookieKernel(
     attempt.x = true;
     blockAttempt(attempt);
     publish();
-    return correction(attempt).then(() =>
+    const corrected = correction(attempt);
+    // A refusal never waits for the start's port, as in `terminalCommand`.
+    return (
+      attempt === started && authorityIntent?.d ? stateTail : corrected
+    ).then(() =>
       queue(0, () => {
         if (pending === attempt) pending = undefined;
         // A newer choice staged its own grant meanwhile. It is this page's, so
@@ -2738,10 +2739,7 @@ export function createOpenCookieKernel(
           const at = now();
           const runtime = runtimeFor(currentRecord, at);
           const hasGrant =
-            result.record.method !== "withdrawal" &&
-            (runtime.policyReconciliation?.status === "current" ||
-              runtime.policyReconciliation?.status === "requires-reconsent") &&
-            grantsAccess({ runtime });
+            result.record.method !== "withdrawal" && grantApplies(runtime);
           if (hasGrant) {
             const transitionId = nextTransition();
             const staged = frozenState({
@@ -3066,6 +3064,7 @@ export function createOpenCookieKernel(
   ): Promise<ConsentRuntimeDecisionResult | OpenCookieWithdrawalResult> {
     // A choice or withdrawal ends the unread-start window, even if it fails.
     startStoreUnread = false;
+    choices += 1;
     const decisionCommand = method !== undefined;
     const terminal =
       method === undefined ||
@@ -3119,6 +3118,16 @@ export function createOpenCookieKernel(
             started &&
             grantedPurposeIds(started.c).some((id) => !granted.includes(id))
           ) {
+            // Until the choice applies, the grant counts as not activated, so
+            // a page does not announce what the choice replaces. The grant
+            // itself is not published once more, and every new state works its
+            // activation out again.
+            if (!initialized && snapshot.grantActivation === "active") {
+              snapshot = Object.freeze({
+                ...snapshot,
+                grantActivation: "pending",
+              });
+            }
             endStart?.();
           }
         });
@@ -3180,10 +3189,7 @@ export function createOpenCookieKernel(
             throw error;
           }
         }
-        const failed =
-          decisionCommand &&
-          (snapshot.lastPersistenceStatus === "failed" ||
-            snapshot.lastPersistenceStatus === "failed-conservative");
+        const failed = decisionCommand && writeFailed();
         const conservativeEffective = decisionCommand
           ? pending
             ? effectivePersistedRecord(pending.b.record, pending.b.runtime)
@@ -3582,6 +3588,15 @@ export function createOpenCookieKernel(
         : queue(0, operation));
       return await scheduled.completion;
     } finally {
+      choices -= 1;
+      // No choice applied anything, so the grant stands.
+      if (
+        !choices &&
+        snapshot.grantActivation === "pending" &&
+        !snapshot.pendingGrant
+      ) {
+        amend({ grantActivation: "active" });
+      }
       if (terminal) {
         await rollbackTerminalReservation(intent);
         if (!decisionCommand && reserved === intent.p) reserved = undefined;
@@ -4090,24 +4105,21 @@ export function createOpenCookieKernel(
     adoptStoredDecision,
     closePreferences() {
       const persistenceFailure =
-        snapshot.pendingGrant?.phase === "persistence" ||
-        snapshot.lastPersistenceStatus?.startsWith("failed") === true;
+        snapshot.pendingGrant?.phase === "persistence" || writeFailed();
       if (
         !snapshot.preferencesOpen ||
         (prompt(snapshot.runtime) && !persistenceFailure)
       ) {
         return;
       }
-      snapshot = Object.freeze({ ...snapshot, preferencesOpen: false });
-      publish();
+      amend({ preferencesOpen: false });
     },
     getServerSnapshot: () => serverSnapshot,
     getSnapshot: () => snapshot,
     initialize,
     openPreferences() {
       if (snapshot.preferencesOpen) return;
-      snapshot = Object.freeze({ ...snapshot, preferencesOpen: true });
-      publish();
+      amend({ preferencesOpen: true });
     },
     refresh,
     rejectAll: () =>
