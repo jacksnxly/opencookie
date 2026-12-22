@@ -1620,7 +1620,7 @@ describe("mountOpenCookie", () => {
     await mount.ready;
 
     document
-      .querySelector<HTMLButtonElement>('[data-oc-action="settings"]')
+      .querySelector<HTMLButtonElement>('[data-oc-action="open"]')
       ?.click();
 
     expect(
