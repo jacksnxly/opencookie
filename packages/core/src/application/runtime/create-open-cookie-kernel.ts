@@ -218,6 +218,9 @@ interface CommandIntent {
   x?: boolean;
   y?: number;
   z?: CommandIntent;
+  // The start's grant, once this choice has ended the start by refusing part
+  // of it. Kept per choice: one the domain rejects leaves nothing behind.
+  S?: Attempt;
   readonly n: number;
 }
 
@@ -670,8 +673,7 @@ function storedRecord(
   if (record === undefined) return null;
   const pending = captured.state.pendingGrant;
   if (pending?.kind === "decision") {
-    return projectConservativePersistenceFailure(record, pending.candidate)
-      .effectiveRecord;
+    return narrowest(record, pending.candidate);
   }
   return record;
 }
@@ -764,10 +766,10 @@ export function createOpenCookieKernel(
       optOut,
     );
   const reproject = (attempt: Attempt, at = Math.max(now(), attempt.h)) => {
-    const safe = projectConservativePersistenceFailure(
+    const safe = narrowest(
       effectivePersistedRecord(attempt.b.record, attempt.b.runtime),
       toPersistedDecisionRecord(attempt.b.record),
-    ).effectiveRecord;
+    );
     attempt.b = Object.freeze({
       ...attempt.b,
       runtime: projectRuntimeFor(attempt.d, toConsentRecord(safe), at),
@@ -807,8 +809,6 @@ export function createOpenCookieKernel(
   // The grant the start resumed, and what ends the start's wait for its ports.
   let started: Attempt | undefined;
   let endStart: ((value?: undefined) => void) | undefined;
-  // That grant, once a choice that refuses part of it has ended the start.
-  let ended: Attempt | undefined;
   // How many choices are under way.
   let choices = 0;
   // A start that could not read the store has not seen a staged choice. Until
@@ -1291,9 +1291,7 @@ export function createOpenCookieKernel(
       : Object.freeze({ effect: attempt.b, outcome, transition });
   };
   const blockAttempt = (attempt: Attempt) => {
-    const record = toConsentRecord(
-      projectConservativePersistenceFailure(null, attempt.c).effectiveRecord,
-    );
+    const record = toConsentRecord(narrowest(null, attempt.c));
     attempt.b = effect(
       Object.freeze({
         events: EMPTY,
@@ -1425,8 +1423,7 @@ export function createOpenCookieKernel(
     if (failure.code === "grant-write-conflict" && stored !== undefined) {
       conservativePrevious =
         stored !== null && previous !== null
-          ? projectConservativePersistenceFailure(stored, previous)
-              .effectiveRecord
+          ? narrowest(stored, previous)
           : null;
       attempt.K = conservativePrevious !== null;
     }
@@ -2444,10 +2441,7 @@ export function createOpenCookieKernel(
         if (terminalAuthority) {
           const conservativeRecord = currentRecord
             ? toConsentRecord(
-                projectConservativePersistenceFailure(
-                  null,
-                  toPersistedDecisionRecord(currentRecord),
-                ).effectiveRecord,
+                narrowest(null, toPersistedDecisionRecord(currentRecord)),
               )
             : undefined;
           const runtime = runtimeFor(conservativeRecord, highWater);
@@ -3121,6 +3115,7 @@ export function createOpenCookieKernel(
             started &&
             grantedPurposeIds(started.c).some((id) => !granted.includes(id))
           ) {
+            intent.S = started;
             // Until the choice applies, the grant counts as not activated, so
             // a page does not announce what the choice replaces. The grant
             // itself is not published once more, and every new state works its
@@ -3131,7 +3126,6 @@ export function createOpenCookieKernel(
                 grantActivation: "pending",
               });
             }
-            ended = started;
             endStart?.();
           }
         });
@@ -3282,7 +3276,7 @@ export function createOpenCookieKernel(
         // A choice that ended the start does not wait for the start's port
         // here either. It goes by what the store holds now.
         const adoption =
-          observedAttempt === (terminal ? started : ended)
+          observedAttempt === started && (terminal || intent.S)
             ? undefined
             : adoptedBarrier(observedAttempt, known);
         if (adoption) {
@@ -3311,20 +3305,20 @@ export function createOpenCookieKernel(
             ? effectivePersistedRecord(durable, runtimeFor(durable, at))
             : null;
           if (conservativeEffective) {
-            previousEffective = projectConservativePersistenceFailure(
+            previousEffective = narrowest(
               previousEffective,
               conservativeEffective,
-            ).effectiveRecord;
+            );
           }
           // A failed write keeps only what the page already permits. A
           // denial's reservation clears the pending attempt and leaves the
           // status pending, so the limit above does not see it.
           const shown = snapshot.record ?? durable;
           if (shown) {
-            previousEffective = projectConservativePersistenceFailure(
+            previousEffective = narrowest(
               previousEffective,
               effectivePersistedRecord(shown, snapshot.runtime),
-            ).effectiveRecord;
+            );
           }
           const base = terminal
             ? currentRecord
@@ -3391,9 +3385,9 @@ export function createOpenCookieKernel(
             // place, unless this choice ended it.
             if (
               !terminal &&
-              active !== ended &&
               active.k === "restore" &&
-              active.B === undefined
+              !active.B &&
+              active !== intent.S
             ) {
               return {
                 completion: publicGrantCompletion(active, retry(active)),
@@ -4152,4 +4146,11 @@ export function createOpenCookieKernel(
     withdrawConsent: () =>
       invoking ? portContext(invoking).withdrawConsent() : withdraw(),
   });
+}
+
+/** The record that permits only what both decisions permit. */
+function narrowest(
+  ...decisions: Parameters<typeof projectConservativePersistenceFailure>
+) {
+  return projectConservativePersistenceFailure(...decisions).effectiveRecord;
 }
