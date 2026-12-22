@@ -69,8 +69,13 @@ interface Options {
   readonly initialRecord?: "analytics";
   /** A decision another tab stored before this page loaded. */
   readonly stored?: "grant" | "pending" | "refusal";
-  /** Holds the page's reconcile port until `release` is called. */
+  /** Holds the page's broadcast port until `release` is called. */
   readonly hold?: boolean;
+  /**
+   * Holds the page's reconcile port until `release` is called, and each write
+   * the page makes once that port heard a grant until this promise resolves.
+   */
+  readonly writes?: Promise<void>;
 }
 
 /** A page whose client cannot read its stored decision once, then can. */
@@ -124,6 +129,7 @@ function failedStart(options: Options = {}) {
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
+  let heard = false;
   const create = (
     name: string,
     read: typeof inner.read,
@@ -139,9 +145,26 @@ function failedStart(options: Options = {}) {
       policySnapshot: snapshot,
       broadcast: () =>
         name === "page" && options.hold === true ? held : Promise.resolve(),
-      reconcile: () => Promise.resolve(),
+      reconcile: (effect) => {
+        if (
+          name !== "page" ||
+          options.writes === undefined ||
+          effect.runtime.permittedPurposeIds.length === 0
+        ) {
+          return Promise.resolve();
+        }
+        heard = true;
+        return held;
+      },
       resourcePolicy: resourcePolicy.resourcePolicy,
-      store: { ...store, read },
+      store: {
+        ...store,
+        compareAndSet: async (...args) => {
+          if (name === "page" && heard) await options.writes;
+          return store.compareAndSet(...args);
+        },
+        read,
+      },
     });
   // The decision is stored just before the page's first read fails, as if
   // another tab had stored it while this page loaded.
@@ -566,6 +589,39 @@ describe("a page whose start failed, guards for the late read", () => {
     mounted.destroy();
     window.close();
   });
+
+  it.each(["grant", "pending"] as const)(
+    "posts only the choice made while the late read's %s is announced",
+    async (stored) => {
+      let write = (): void => undefined;
+      const { client, mounted, posts, release, reload, window } = failedStart({
+        stored,
+        writes: new Promise((resolve) => {
+          write = resolve;
+        }),
+      });
+      await expect(mounted.ready).rejects.toThrow();
+      await settle();
+
+      void client.refresh();
+      await settle();
+      const saved = client.savePreferences(["advertising"]);
+      await settle();
+      // The settings open while the choice is still being written.
+      client.openPreferences();
+      await settle();
+      expect(posts).toEqual([]);
+      expect(reload).not.toHaveBeenCalled();
+
+      release();
+      write();
+      await saved;
+      await settle();
+      expect(posts).toHaveLength(1);
+      mounted.destroy();
+      window.close();
+    },
+  );
 
   it("deletes what a refusal does not permit after a late restore", async () => {
     const { client, mounted, window } = failedStart({ stored: "grant" });
