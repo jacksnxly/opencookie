@@ -98,6 +98,7 @@ a changeset in your pull request is all a release needs from you.
   `released-candidate-<C>`. Keep it with the tarballs: it is the only record
   of what was published.
 - [ ] Set `RELEASED_SIZES` in `scripts/verify-core-consumer-sizes-lib.mjs` to
-  the published sizes.
+  the published sizes. `node scripts/verify-released-sizes.mjs <vanilla version>
+  <core version>` measures the npm tarballs, and passes once they match.
 
 OpenCookie is a technical tool, not legal advice.

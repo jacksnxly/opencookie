@@ -101,27 +101,29 @@ test("each budget axis reports its size against the budget and the last release"
     Object.keys(RELEASED_SIZES).sort(),
     [...SIZE_BUDGET_AXES].sort(),
   );
-  // The published 0.6.0 measurements, from CI's pinned container.
-  assert.deepEqual(RELEASED_SIZES, {
-    "vanilla auto IIFE": 43_162,
-    "vanilla auto IIFE raw": 141_450,
-    "vanilla programmatic route": 48_441,
-    "vanilla programmatic route raw": 164_727,
-  });
+  // Growth is measured from the baseline, whatever release it holds;
+  // `verify-released-sizes.mjs` checks the baseline against npm.
+  const released = RELEASED_SIZES["vanilla auto IIFE"];
+  const line = (measuredBytes) =>
+    describeBudgetGrowth({
+      limitBytes: measuredBytes + 5_300,
+      measuredBytes,
+      name: "vanilla auto IIFE",
+    });
+  assert.match(
+    line(released + 1_234),
+    /\(5,300 left\), \+1,234 since the last release$/u,
+  );
+  assert.match(
+    line(released - 3_462),
+    /\(5,300 left\), -3,462 since the last release$/u,
+  );
   assert.equal(
     describeBudgetGrowth({
       limitBytes: 45_000,
       measuredBytes: 39_700,
       name: "vanilla auto IIFE",
-    }),
-    "vanilla auto IIFE: 39,700 of 45,000 bytes (5,300 left), -3,462 since the last release",
-  );
-  assert.equal(
-    describeBudgetGrowth({
-      limitBytes: 45_000,
-      measuredBytes: 39_465,
-      name: "vanilla auto IIFE",
-    }),
-    "vanilla auto IIFE: 39,465 of 45,000 bytes (5,535 left), -3,697 since the last release",
+    }).split(", ")[0],
+    "vanilla auto IIFE: 39,700 of 45,000 bytes (5,300 left)",
   );
 });

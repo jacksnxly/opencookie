@@ -629,12 +629,12 @@ test("measures each graph with the comment options the published minified builds
       config.outputOptions?.comments,
     );
   }
-  const verifier = readFileSync(
-    new URL("./verify-core-consumer-sizes.mjs", import.meta.url),
+  const bundler = readFileSync(
+    new URL("./consumer-bundle.mjs", import.meta.url),
     "utf8",
   );
   assert.match(
-    verifier,
+    bundler,
     /outputOptions: structuredClone\(consumerBundleOutputOptions\)/u,
   );
 });
