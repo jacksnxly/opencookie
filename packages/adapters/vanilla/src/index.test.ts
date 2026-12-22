@@ -1618,6 +1618,8 @@ describe("mountOpenCookie", () => {
     );
     const mount = mountOpenCookie({ client, document });
     await mount.ready;
+    // The page draws nothing yet: it waits up to half a second first.
+    await new Promise((resolve) => setTimeout(resolve, 600));
 
     document
       .querySelector<HTMLButtonElement>('[data-oc-action="settings"]')

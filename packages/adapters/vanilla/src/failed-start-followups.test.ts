@@ -882,7 +882,8 @@ describe("what judges a narrowed start, once per mount", () => {
       stored: "advertising",
     });
     await page.begin();
-    await settle();
+    // The bar comes after the wait of up to half a second.
+    await new Promise((resolve) => setTimeout(resolve, 600));
     page.document
       .querySelector<HTMLElement>('[data-oc-action="accept-all"]')
       ?.click();
