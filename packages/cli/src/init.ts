@@ -285,7 +285,7 @@ function demoScriptAssetPath(framework: SupportedFramework): string {
 }
 
 const plainCdnBootstrapScript =
-  '<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.0/dist/auto.iife.js" integrity="sha384-94vpL8Cn0SXMaoIlrar2w7+qjvBEOd5MVTyeipcudvf74H00yM4P5Qb8YwRXKcrx" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>';
+  '<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.0/dist/auto.iife.js" integrity="sha384-fyeef3E48jTZU4jYg81j+razl5TkC8MNMQw3IxF91uakXpc67ti1wFr+spR7tb3S" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>';
 
 const plainDemoResource =
   '<script type="text/plain" data-src="/opencookie-demo.js" data-oc-resource="opencookie-demo-script" data-oc-category="analytics"></script>';
@@ -305,7 +305,7 @@ async function plainHtmlAssets(
   if (options.selfHost !== true) {
     return {
       bootstrapIntegrity:
-        "sha384-94vpL8Cn0SXMaoIlrar2w7+qjvBEOd5MVTyeipcudvf74H00yM4P5Qb8YwRXKcrx",
+        "sha384-fyeef3E48jTZU4jYg81j+razl5TkC8MNMQw3IxF91uakXpc67ti1wFr+spR7tb3S",
       bootstrapSource:
         "https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.0/dist/auto.iife.js",
       files: [{ content: demoScriptAsset, path: "opencookie-demo.js" }],
