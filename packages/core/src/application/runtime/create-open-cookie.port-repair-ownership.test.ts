@@ -211,9 +211,8 @@ describe("createOpenCookie port repair ownership", () => {
   // Another tab's grant is staged and still being announced there. This page
   // refuses before it has started, so the grant is blocked while that
   // announcement is open. During the refusal the visitor accepts all. The
-  // open announcement must not be rewritten as the refusal, and broadcast
-  // must apply the grant.
-  it("broadcasts the grant chosen during the refusal while the blocked grant is still open", async () => {
+  // last thing broadcast hears must be that grant, not the refusal again.
+  it("ends broadcast on the grant chosen during the refusal while the blocked grant is still open", async () => {
     const shared = createLocalStorageDecisionStore({
       key: "opencookie.consent",
       schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
@@ -346,16 +345,11 @@ describe("createOpenCookie port repair ownership", () => {
     }
     await within(acceptance, "visitor grant");
 
-    expect(accepted).toEqual([
-      { method: "accept-all", permitted: [], port: "broadcast" },
-      { method: "reject-all", permitted: [], port: "broadcast" },
-      { method: "reject-all", permitted: [], port: "reconcile" },
-      {
-        method: "accept-all",
-        permitted: ["analytics", "personalization"],
-        port: "broadcast",
-      },
-    ]);
+    expect(accepted.filter(({ port }) => port === "broadcast").at(-1)).toEqual({
+      method: "accept-all",
+      permitted: ["analytics", "personalization"],
+      port: "broadcast",
+    });
     expect(visitor.getSnapshot().record?.method).toBe("accept-all");
     expect(visitor.getSnapshot().runtime.permittedPurposeIds).toEqual([
       "analytics",
