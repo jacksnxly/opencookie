@@ -5,6 +5,7 @@ import {
   createPolicySnapshot,
   definePolicy,
   defineResourcePolicy,
+  type ConsentRecord,
   type OpenCookie,
   type PolicyPurposeDefinition,
 } from "@opencookie-dev/core";
@@ -28,6 +29,7 @@ function openTab(
   shared: Map<string, string>,
   port?: { readonly holds: Port; readonly until: Promise<void> },
   activationMs = 0,
+  initialRecord?: ConsentRecord,
 ) {
   const started: (readonly string[])[] = [];
   const window = new Window({ url: "https://shop.example.test/" });
@@ -97,6 +99,7 @@ function openTab(
   let tick = 0;
   const client = createOpenCookie({
     consentDurationMs: 86_400_000,
+    ...(initialRecord ? { initialRecord } : {}),
     idGenerator: (kind) => `${kind}-${name}-${String((sequence += 1))}`,
     now: () => 1_700_000_000_000 + (tick += 10),
     policySnapshot: createPolicySnapshot({
@@ -207,6 +210,46 @@ describe("a refusal made before the site's ports answered the start", () => {
     expect(page.started).toEqual([]);
     expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
     expect(page.window.localStorage.getItem("vendor-id")).toBeNull();
+
+    page.mount.destroy();
+    page.window.close();
+  });
+
+  it("lets a later withdrawal reload the page when the bar's Accept all repeated the stored choice during the start", async () => {
+    const shared = new Map<string, string>();
+    const earlier = openTab("earlier", shared);
+    await earlier.mount.ready;
+    await earlier.client.acceptAll();
+    const record = earlier.client.getSnapshot().record;
+    earlier.mount.destroy();
+    earlier.window.close();
+
+    let answer!: () => void;
+    const until = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const holds = "broadcast" as const;
+    const page = openTab("page", shared, { holds, until }, 0, record);
+    const accept = () =>
+      (page.window.document as unknown as Document).querySelector<HTMLElement>(
+        '[data-oc-action="accept-all"]',
+      );
+    await vi.waitFor(() => {
+      expect(accept()).not.toBeNull();
+    }, 2_000);
+    accept()?.click();
+    await sleep(30);
+    answer();
+    await page.mount.ready;
+    await vi.waitFor(() => {
+      expect(page.started).toEqual([["advertising", "analytics"]]);
+    });
+    await sleep(30);
+    expect(page.reload).not.toHaveBeenCalled();
+
+    await page.client.withdrawConsent();
+    await sleep(30);
+    expect(page.reload).toHaveBeenCalledTimes(1);
 
     page.mount.destroy();
     page.window.close();
