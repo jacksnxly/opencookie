@@ -330,6 +330,58 @@ describe("a choice made while the start announces the stored grant", () => {
     expect(published).not.toContain("personalization");
   });
 
+  const narrowed: ActiveRecord = {
+    ...accepted(2),
+    decisions: { analytics: "granted", personalization: "denied" },
+    method: "granular",
+  };
+
+  it.each<[string, PersistedConsentState]>([
+    ["already saved", { record: narrowed }],
+    [
+      "already saved, with a wider one staged over it",
+      {
+        pendingGrant: {
+          candidate: accepted(3),
+          kind: "decision",
+          receiptOccurredAt: 3_000,
+          transitionId: "transition-other-tab",
+        },
+        record: narrowed,
+      },
+    ],
+  ])(
+    "applies a save another tab %s before broadcast answered",
+    async (_name, other) => {
+      const memory = memoryStore(activeState());
+      const { answer, client, held, permits } = page(memory, "broadcast");
+      void client.initialize();
+      await settles(held);
+      await memory.store.compareAndSet(memory.stored(), other);
+      const published: string[] = [];
+      client.subscribe(() => published.push(...permits()));
+
+      const saved = client.savePreferences(["analytics"]);
+      await idle();
+      expect(memory.stored()?.record?.decisions).toEqual(narrowed.decisions);
+      expect(memory.stored()?.pendingGrant).not.toHaveProperty("candidate");
+      expect(await nextLoad(memory)).toEqual(["analytics"]);
+
+      answer();
+      await expect(settles(saved)).resolves.toMatchObject({
+        effect: {
+          events: [],
+          persistenceStatus: "confirmed",
+          record: { recordId: "record-accepted", revision: 2 },
+        },
+        outcome: "committed",
+      });
+      expect(memory.stored()).toEqual({ record: narrowed });
+      expect(permits()).toEqual(["analytics"]);
+      expect(published).not.toContain("personalization");
+    },
+  );
+
   it("leaves the page as it was when the client rejects a save made over another tab's newer choice", async () => {
     const { answer, client, memory, permits } = await besideNewerAcceptance();
     const before = client.getSnapshot();
