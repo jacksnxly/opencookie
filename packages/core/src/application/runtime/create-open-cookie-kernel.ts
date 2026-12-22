@@ -425,88 +425,41 @@ function resumed(
   at: number,
 ): Attempt {
   const pending = state.pendingGrant;
-  if (!pending) throw new TypeError("Invalid runtime state.");
-  if (pending.kind === "decision") {
-    const candidate = pending.candidate;
-    const record = toConsentRecord(candidate);
-    const runtime = projectRuntimeFor(context, record, at);
-    const attempt = descriptor(
-      {
-        b: projectRuntimeFor(context, undefined, at),
-        c: candidate,
-        d: context,
-        e: effect(
-          Object.freeze({ events: EMPTY, record, runtime }),
-          "pending",
-          pending.transitionId,
-        ),
-        k: "grant",
-      },
-      state,
-      pending.receiptOccurredAt,
-      pending.transitionId,
-    );
-    attempt.g =
-      candidate.method === "granular" ? grantedPurposeIds(candidate) : EMPTY;
-    attempt.m = candidate.method === "granular" ? "granular" : "accept-all";
-    return attempt;
+  const staged = pending?.kind === "decision";
+  const candidate = staged ? pending.candidate : state.record;
+  if (!pending || !candidate) throw new TypeError("Invalid runtime state.");
+  const record = toConsentRecord(candidate);
+  const attempt = descriptor(
+    {
+      b: projectRuntimeFor(context, undefined, at),
+      c: candidate,
+      d: context,
+      e: effect(
+        Object.freeze({
+          events: EMPTY,
+          record,
+          runtime: projectRuntimeFor(context, record, at),
+        }),
+        "pending",
+        pending.transitionId,
+      ),
+      k: "grant",
+    },
+    state,
+    staged ? pending.receiptOccurredAt : Math.max(at, recordTime(candidate)),
+    pending.transitionId,
+  );
+  if (!staged) {
+    // The visitor decided this before, so it sends no receipt.
+    attempt.k = "restore";
+    attempt.r = undefined;
+  } else if (candidate.method === "granular") {
+    attempt.g = grantedPurposeIds(candidate);
+    attempt.m = "granular";
+  } else {
+    attempt.m = "accept-all";
   }
-  if (!state.record) throw new TypeError("Invalid runtime state.");
-  const record = toConsentRecord(state.record);
-  const runtime = projectRuntimeFor(context, record, at);
-  return {
-    _: undefined,
-    A: undefined,
-    B: undefined,
-    C: undefined,
-    D: undefined,
-    E: false,
-    F: undefined,
-    G: undefined,
-    H: false,
-    a: frozenState({ record: state.record }),
-    b: effect(
-      Object.freeze({
-        events: EMPTY,
-        record,
-        runtime: projectRuntimeFor(context, undefined, at),
-      }),
-      "pending",
-      pending.transitionId,
-    ),
-    c: state.record,
-    d: context,
-    e: effect(
-      Object.freeze({ events: EMPTY, record, runtime }),
-      "pending",
-      pending.transitionId,
-    ),
-    f: effect(
-      Object.freeze({ events: EMPTY, record, runtime }),
-      "confirmed",
-      pending.transitionId,
-    ),
-    g: EMPTY,
-    h: Math.max(at, recordTime(state.record)),
-    i: undefined,
-    j: false,
-    k: "restore",
-    l: Object.freeze([state]),
-    m: undefined,
-    n: 0,
-    o: false,
-    p: undefined as unknown as CapturedConsentRuntimeKernelPorts,
-    q: undefined,
-    r: undefined,
-    s: state,
-    t: pending.transitionId,
-    u: false,
-    v: undefined,
-    w: false,
-    x: false,
-    y: 0,
-    z: undefined,
-  };
+  return attempt;
 }
 
 type StageWriteGuard = (expected: PersistedConsentState | null) => boolean;
