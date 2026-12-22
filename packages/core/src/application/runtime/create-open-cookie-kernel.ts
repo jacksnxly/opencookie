@@ -798,6 +798,8 @@ export function createOpenCookieKernel(
   let optOut = context.optOut;
   let regionRuntime: ConsentRuntimeProjection | undefined;
   let initialization: Promise<OpenCookieSnapshot> | undefined;
+  // The start's read of the store and what it installed, without its ports.
+  let started: Promise<unknown> | undefined;
   // A start that could not read the store has not seen a staged choice. Until
   // a later read succeeds or this page decides, adoption finishes that start's
   // work instead of treating the stored choice as another tab's live commit.
@@ -2671,7 +2673,7 @@ export function createOpenCookieKernel(
 
   function initialize(): Promise<OpenCookieSnapshot> {
     initialization ??= (async () => {
-      const completion = await queue<
+      const reading = queue<
         Readonly<{ completion?: Promise<ConsentRuntimeDecisionResult> }>
       >(0, async () => {
         const result = await initializeConsent(options.store);
@@ -2850,8 +2852,17 @@ export function createOpenCookieKernel(
         }
         return Object.freeze({});
       });
+      started = reading;
+      const completion = await reading;
       if (completion.completion) {
-        initializationPending = await completion.completion;
+        initializationPending = await completion.completion.catch(
+          (error: unknown) => {
+            // A choice made meanwhile ended this start. Failing here would
+            // read the store again, which can still hold what it replaces.
+            if (!authorityIntent) throw error;
+            return undefined;
+          },
+        );
       }
       initialized = true;
       return snapshot;
@@ -3101,7 +3112,12 @@ export function createOpenCookieKernel(
           return await repeat(reentrant);
         }
       }
-      if (!reentrant) await initialize();
+      // A choice never waits for the ports the start announces a grant to: one
+      // that never answers would keep a refusal from being stored.
+      if (!reentrant) {
+        void initialize();
+        await started;
+      }
       const initializationDiagnostic = snapshot.diagnostics[0];
       if (
         snapshot.readiness === "invalid" &&

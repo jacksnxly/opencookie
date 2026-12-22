@@ -99,6 +99,7 @@ function memoryStore(initial: PersistedConsentState) {
     durable === null || expected === null
       ? durable === expected
       : persistedConsentStatesEqual(durable, expected);
+  let gate: Promise<void> | undefined;
   const store: DecisionStore = {
     clear: () => {
       durable = null;
@@ -109,12 +110,11 @@ function memoryStore(initial: PersistedConsentState) {
       durable = null;
       return Promise.resolve("cleared" as const);
     },
-    compareAndSet: (expected, candidate) => {
-      if (!equal(expected)) {
-        return Promise.resolve({ status: "conflict" as const });
-      }
+    compareAndSet: async (expected, candidate) => {
+      if (gate) await gate;
+      if (!equal(expected)) return { status: "conflict" as const };
       durable = candidate;
-      return Promise.resolve({ status: "written" as const });
+      return { status: "written" as const };
     },
     read: () =>
       Promise.resolve(
@@ -123,7 +123,15 @@ function memoryStore(initial: PersistedConsentState) {
           : { state: durable, status: "stored" as const },
       ),
   };
-  return { store, stored: () => durable };
+  /** Holds every write until the returned function runs. */
+  const holdWrites = () => {
+    let open!: () => void;
+    gate = new Promise((resolve) => {
+      open = resolve;
+    });
+    return open;
+  };
+  return { holdWrites, store, stored: () => durable };
 }
 
 const permitted = (effect: ConsentRuntimeTransitionEffect) =>
@@ -321,6 +329,36 @@ describe("a choice made while the start announces the stored grant", () => {
     expect(permits()).toEqual([]);
     expect(client.getSnapshot().record?.method).toBe("reject-all");
     expect(memory.stored()?.record?.method).toBe("reject-all");
+  });
+
+  it("does not start again from the old grant while the refusal is being written", async () => {
+    const memory = memoryStore(activeState());
+    const { answer, breakClock, calls, client, fixClock, held, permits } = page(
+      memory,
+      "broadcast",
+    );
+    const start = client.initialize();
+    await settles(held);
+    const openWrites = memory.holdWrites();
+    const refusing = client.rejectAll();
+    await idle();
+    const heard = calls.length;
+
+    breakClock();
+    answer();
+    await idle();
+    fixClock();
+    const again = client.initialize();
+    await idle();
+    openWrites();
+
+    expect((await settles(refusing)).outcome).toBe("committed");
+    await settles(start);
+    await settles(again);
+    expect(permits()).toEqual([]);
+    expect(client.getSnapshot().record?.method).toBe("reject-all");
+    expect(memory.stored()?.record?.method).toBe("reject-all");
+    for (const call of calls.slice(heard)) expect(call.permits).toEqual([]);
   });
 
   it("joins the start when the visitor accepts what it is already announcing", async () => {
