@@ -25,7 +25,7 @@ function tab(
   clock: { now: number },
 ) {
   const held = new Map<Port, Promise<void>>();
-  const disk = { full: false, writeMs: 0 };
+  const disk = { full: false, taken: false, writeMs: 0 };
   const port = (id: Port) => () => held.get(id) ?? Promise.resolve();
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
@@ -90,6 +90,7 @@ function tab(
       ...store,
       compareAndSet: async (expected, next) => {
         if (disk.writeMs) await wait(disk.writeMs);
+        if (disk.taken) return { status: "conflict" };
         return store.compareAndSet(expected, next);
       },
     },
@@ -410,6 +411,35 @@ describe("a choice another tab's load overlaps", () => {
 
     await expect(saved).resolves.toMatchObject({ outcome: "invalidated" });
     expect(storage.get(KEY)).toBe(refused);
+  });
+
+  it("ends as not saved when the store refuses every write", async () => {
+    const { older, page, storage } = await accepted();
+    storage.set(KEY, COPIES[1][1](older));
+    page.disk.taken = true;
+
+    await expect(
+      page.client.savePreferences(["analytics"]),
+    ).resolves.toMatchObject({ outcome: "pending" });
+    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+  });
+
+  it("does not add a purpose over a restore another load has staged", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const page = tab("page", storage, clock);
+    await page.client.initialize();
+    await page.client.savePreferences(["analytics"]);
+    const restoring = COPIES[1][1](storage.get(KEY) ?? "");
+    clock.now += 1_000;
+    storage.set(KEY, restoring);
+
+    await expect(page.client.acceptAll()).resolves.toMatchObject({
+      outcome: "pending",
+    });
+    expect(storage.get(KEY)).toBe(restoring);
   });
 
   it("does not replace a choice another tab is saving", async () => {
