@@ -1,0 +1,327 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  CONSENT_RECORD_SCHEMA_VERSION,
+  createLocalStorageDecisionStore,
+  createOpenCookie,
+  createPolicySnapshot,
+  definePolicy,
+  defineResourcePolicy,
+} from "../../index.js";
+
+// A saved refusal still has to run its broadcast, cleanup and receipt. A tab
+// that loads in that time can write the older acceptance back over it. The
+// refusing tab then puts its refusal back, however long those ports take.
+
+const KEY = "opencookie.consent";
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+type Port = "broadcast" | "receipt" | "reconcile";
+
+function tab(
+  name: string,
+  storage: Map<string, string>,
+  clock: { now: number },
+) {
+  const held = new Map<Port, Promise<void>>();
+  const port = (id: Port) => () => held.get(id) ?? Promise.resolve();
+  const policy = definePolicy({
+    dataCategories: [{ id: "usage-event" }],
+    operations: [{ id: "aggregate-measurement" }],
+    providers: [{ id: "site-operator" }],
+    purposes: ["analytics", "marketing"].map((id) => ({
+      dataCategoryIds: ["usage-event"],
+      disclosure: "Understand aggregate site usage.",
+      id,
+      label: id,
+      operationIds: ["aggregate-measurement"],
+      providerIds: ["site-operator"],
+      recipientIds: ["site-operator"],
+      retentionIds: ["session"],
+    })),
+    recipients: [{ id: "site-operator" }],
+    retentions: [{ id: "session" }],
+  });
+  if (!policy.ok) throw new Error("Test policy must be valid.");
+  const resourcePolicy = defineResourcePolicy({
+    policy: policy.policy,
+    resources: ["analytics", "marketing"].map((id) => ({
+      access: "optional" as const,
+      id: `${id}-script`,
+      purposeIds: [id],
+      serviceId: "measurement-service",
+    })),
+    services: [{ id: "measurement-service" }],
+  });
+  if (!resourcePolicy.ok) {
+    throw new Error("Test resource policy must be valid.");
+  }
+  let sequence = 0;
+  const client = createOpenCookie({
+    broadcast: port("broadcast"),
+    consentDurationMs: 86_400_000,
+    idGenerator: (kind) => `${kind}-${name}-${String((sequence += 1))}`,
+    now: () => clock.now,
+    policySnapshot: createPolicySnapshot({
+      catalogueRevision: "catalogue-1",
+      policy: policy.policy,
+      policyVersion: "policy-1",
+    }),
+    receipt: port("receipt"),
+    reconcile: port("reconcile"),
+    resourcePolicy: resourcePolicy.resourcePolicy,
+    store: createLocalStorageDecisionStore({
+      key: KEY,
+      schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+      storage: {
+        getItem: (key) => storage.get(key) ?? null,
+        removeItem: (key) => {
+          storage.delete(key);
+        },
+        setItem: (key, value) => {
+          storage.set(key, value);
+        },
+      },
+    }),
+  });
+  return {
+    client,
+    hold: (id: Port) => {
+      let release: () => void = () => undefined;
+      held.set(
+        id,
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      );
+      return () => {
+        held.delete(id);
+        release();
+      };
+    },
+  };
+}
+
+type Client = ReturnType<typeof tab>["client"];
+
+const REFUSALS = [
+  ["reject all", (client: Client) => client.rejectAll()],
+  ["withdrawal", (client: Client) => client.withdrawConsent()],
+  ["empty save", (client: Client) => client.savePreferences([])],
+] as const;
+const PORTS = ["broadcast", "reconcile", "receipt"] as const;
+
+async function expectRefusalStays(
+  { client }: { client: Client },
+  storage: Map<string, string>,
+  clock: { now: number },
+  refused: string | undefined,
+) {
+  expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+  expect(storage.get(KEY)).toBe(refused);
+  const next = tab("next", storage, clock);
+  await next.client.initialize();
+  expect(next.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+}
+
+describe("a refusal overwritten while its own ports still run", () => {
+  it.each(
+    REFUSALS.flatMap(([name, refuse]) =>
+      PORTS.flatMap((port) =>
+        [false, true].map((staged) => [name, port, staged, refuse] as const),
+      ),
+    ),
+  )(
+    "puts back a %s during its %s (grant still staged: %s)",
+    async (_name, port, staged, refuse) => {
+      const storage = new Map<string, string>();
+      const clock = { now: 1_700_000_000_000 };
+      const page = tab("page", storage, clock);
+      await page.client.initialize();
+      await page.client.acceptAll();
+      const old = storage.get(KEY) ?? "";
+      clock.now += 1_000;
+      const release = page.hold(port);
+      const refusal = refuse(page.client);
+      await wait(20);
+      const refused = storage.get(KEY);
+      expect(refused).not.toBe(old);
+      storage.set(
+        KEY,
+        staged
+          ? JSON.stringify({
+              ...(JSON.parse(old) as object),
+              pendingGrant: {
+                kind: "restore",
+                transitionId: "transition-start",
+              },
+            })
+          : old,
+      );
+
+      await expect(page.client.adoptStoredDecision()).resolves.toBe(
+        "unchanged",
+      );
+      await expectRefusalStays(page, storage, clock, refused);
+      release();
+      await refusal;
+      await expectRefusalStays(page, storage, clock, refused);
+    },
+  );
+});
+
+async function saving(
+  refuse: (client: Client) => Promise<unknown>,
+  port: Port,
+) {
+  const storage = new Map<string, string>();
+  const clock = { now: 1_700_000_000_000 };
+  const page = tab("page", storage, clock);
+  await page.client.initialize();
+  await page.client.acceptAll();
+  const old = storage.get(KEY) ?? "";
+  clock.now += 1_000;
+  const release = page.hold(port);
+  const saved = refuse(page.client);
+  await wait(20);
+  return { clock, old, page, release, saved, storage };
+}
+
+describe("a narrower choice overwritten while its own ports still run", () => {
+  it.each(["reconcile", "receipt"] as const)(
+    "is put back during its %s",
+    async (port) => {
+      const { clock, old, page, release, saved, storage } = await saving(
+        (client) => client.savePreferences(["analytics"]),
+        port,
+      );
+      const narrower = storage.get(KEY);
+      expect(narrower).not.toContain("pendingGrant");
+      storage.set(KEY, old);
+
+      await expect(page.client.adoptStoredDecision()).resolves.toBe(
+        "unchanged",
+      );
+      release();
+      await saved;
+      expect(storage.get(KEY)).toBe(narrower);
+      expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+        "analytics",
+      ]);
+      const next = tab("next", storage, clock);
+      await next.client.initialize();
+      expect(next.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+        "analytics",
+      ]);
+    },
+  );
+});
+
+describe("what a page does not do while its refusal's ports still run", () => {
+  it("does not take over a newer acceptance", async () => {
+    const { clock, page, release, saved, storage } = await saving(
+      (client) => client.rejectAll(),
+      "broadcast",
+    );
+    const other = tab("other", storage, clock);
+    await other.client.initialize();
+    clock.now += 1_000;
+    await other.client.acceptAll();
+    const accepted = storage.get(KEY);
+
+    await expect(page.client.adoptStoredDecision()).resolves.toBe(
+      "unavailable",
+    );
+    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    release();
+    await saved;
+    expect(storage.get(KEY)).toBe(accepted);
+  });
+
+  it("does not take an emptied store for its own refusal", async () => {
+    const { page, release, saved, storage } = await saving(
+      (client) => client.rejectAll(),
+      "broadcast",
+    );
+    storage.delete(KEY);
+
+    await expect(page.client.adoptStoredDecision()).resolves.toBe(
+      "unavailable",
+    );
+    release();
+    await saved;
+    expect(storage.has(KEY)).toBe(false);
+  });
+});
+
+describe("a refusal made while the first acceptance is still being sent", () => {
+  it.each(REFUSALS)(
+    "puts back a %s over that acceptance",
+    async (_name, refuse) => {
+      const storage = new Map<string, string>();
+      const clock = { now: 1_700_000_000_000 };
+      const page = tab("page", storage, clock);
+      await page.client.initialize();
+      const release = page.hold("broadcast");
+      const acceptance = page.client.acceptAll();
+      await wait(20);
+      const staged = storage.get(KEY) ?? "";
+      expect(staged).toContain("pendingGrant");
+      // Another tab that loads now finishes that acceptance, but later.
+      const loading = new Map([[KEY, staged]]);
+      const other = tab("other", loading, clock);
+      await other.client.initialize();
+      const accepted = loading.get(KEY) ?? "";
+      expect(accepted).not.toContain("pendingGrant");
+
+      clock.now += 1_000;
+      const refusal = refuse(page.client);
+      await wait(20);
+      release();
+      await Promise.allSettled([acceptance, refusal]);
+      const refused = storage.get(KEY);
+      expect(page.client.getSnapshot().record).not.toBeNull();
+      storage.set(KEY, accepted);
+
+      await expect(page.client.adoptStoredDecision()).resolves.toBe(
+        "unchanged",
+      );
+      await expectRefusalStays(page, storage, clock, refused);
+    },
+  );
+});
+
+describe("a later choice that builds on an older copy", () => {
+  // Another tab that still reads the old decision saves a choice of its own.
+  // It has the refusal's revision or an older one, but the visitor made it last.
+  it.each([
+    ["the refusal's own revision", 1],
+    ["an older revision", 2],
+  ] as const)("is taken over when it has %s", async (_name, refusals) => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const page = tab("page", storage, clock);
+    await page.client.initialize();
+    await page.client.acceptAll();
+    const old = storage.get(KEY) ?? "";
+    clock.now += 1_000;
+    if (refusals === 2) await page.client.savePreferences(["marketing"]);
+    clock.now += 1_000;
+    await page.client.rejectAll();
+    const elsewhere = new Map([[KEY, old]]);
+    const other = tab("other", elsewhere, clock);
+    await other.client.initialize();
+    clock.now += 1_000;
+    await other.client.savePreferences(["analytics"]);
+    const later = elsewhere.get(KEY) ?? "";
+    storage.set(KEY, later);
+
+    await expect(page.client.adoptStoredDecision()).resolves.toBe("adopted");
+    await wait(20);
+    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+    expect(storage.get(KEY)).toBe(later);
+  });
+});
