@@ -15,6 +15,7 @@ import type { ProcessingRestrictionSet } from "../../domain/privacy-preference-r
 import type { ServicePreferenceRecord } from "../../domain/terminal-enforcement/index.js";
 import {
   executeDenialTransitionProgram,
+  ordinaryDenialProgram,
   type DenialTransition,
   type DenialTransitionDiagnostic,
 } from "../transitions/execute-denial-transition.js";
@@ -119,16 +120,17 @@ export async function executeConsentRuntimeWithdrawalKernel(
   );
 
   const result = await (
-    await executeDenialTransitionProgram({
-      command: {
-        expectedRecord: toPersistedDecisionRecord(previousRecord),
-        rejection: toPersistedDecisionRecord(withdrawal.record),
-        transitionId,
-      },
-      degradeReceiptFailure: true,
-      kind: "ordinary",
-      ports: transitionPorts,
-    })
+    await executeDenialTransitionProgram(
+      ordinaryDenialProgram(
+        transitionPorts,
+        {
+          expectedRecord: toPersistedDecisionRecord(previousRecord),
+          rejection: toPersistedDecisionRecord(withdrawal.record),
+          transitionId,
+        },
+        true,
+      ),
+    )
   ).completion;
 
   return projectRuntimeTransitionResult(result, effectFor);

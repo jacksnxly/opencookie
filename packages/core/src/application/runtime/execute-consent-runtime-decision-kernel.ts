@@ -17,6 +17,7 @@ import type { GrantPersistenceDiagnostic } from "../persistence/persist-grant.js
 import { projectConservativePersistenceFailure } from "../persistence/conservative-projection.js";
 import {
   executeDenialTransitionProgram,
+  ordinaryDenialProgram,
   type DenialTransition,
   type DenialTransitionDiagnostic,
   type PendingDenialTransition,
@@ -226,19 +227,20 @@ export async function executeConsentRuntimeDecisionKernel(
 
   if (isCompleteDenial) {
     const result = await (
-      await executeDenialTransitionProgram({
-        command: {
-          expectedRecord:
-            persistedBase === null
-              ? null
-              : toPersistedDecisionRecord(persistedBase),
-          rejection: persisted,
-          transitionId,
-        },
-        degradeReceiptFailure: true,
-        kind: "ordinary",
-        ports: transitionPorts,
-      })
+      await executeDenialTransitionProgram(
+        ordinaryDenialProgram(
+          transitionPorts,
+          {
+            expectedRecord:
+              persistedBase === null
+                ? null
+                : toPersistedDecisionRecord(persistedBase),
+            rejection: persisted,
+            transitionId,
+          },
+          true,
+        ),
+      )
     ).completion;
     return projectRuntimeTransitionResult(result, effectFor);
   }
