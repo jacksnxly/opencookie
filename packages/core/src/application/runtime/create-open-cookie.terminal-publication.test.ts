@@ -207,9 +207,10 @@ describe("createOpenCookie superseding terminal publication", () => {
         .toEqual([{ method: "reject-all", persistence: "pending" }]);
       expect.soft(client.getSnapshot().lastPersistenceStatus).toBe("pending");
 
+      // The grant settles once its port has applied the refusal after it.
       releaseGrantBroadcast.resolve();
-      await grant;
       await terminalBroadcastStarted.promise;
+      await allowQueuedContinuations();
       expect
         .soft(terminalPublications(publications))
         .toEqual([{ method: "reject-all", persistence: "pending" }]);

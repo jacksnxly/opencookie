@@ -2008,11 +2008,14 @@ describe("createOpenCookie live expiry", () => {
           ([effect]) => effect.record?.method === terminalMethod,
         ),
       ).toHaveLength(1);
+      // A reconcile that applies the grant late hears the choice once more.
       expect(
         fixture.reconcile.mock.calls.filter(
           ([effect]) => effect.record?.method === terminalMethod,
         ),
-      ).toHaveLength(1);
+      ).toHaveLength(
+        aftercarePort === "reconcile" && timing === "while parked" ? 2 : 1,
+      );
       expect(
         fixture.receipt.mock.calls.filter(
           ([received]) => received.method === terminalMethod,
@@ -2125,9 +2128,16 @@ describe("createOpenCookie live expiry", () => {
             entry === `${port}:withdrawal` ||
             entry === `${port}:${secondMethod}`,
         );
+        // A broadcast that applies the grant late hears the last choice once
+        // more, and reconcile after it.
+        const again =
+          grantTiming === "parked broadcast" && port !== "receipt"
+            ? [`${port}:${secondMethod}`]
+            : [];
         expect(terminalEffects).toEqual([
           `${port}:withdrawal`,
           `${port}:${secondMethod}`,
+          ...again,
         ]);
       }
       await expect(
