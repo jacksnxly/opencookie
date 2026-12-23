@@ -177,7 +177,8 @@ describe.each([
           });
           await client.initialize();
           const choices = [choose[grant](client), choose[first](client)];
-          await heard.promise;
+          // An acceptance withdrawn at once never goes out, so no port hears it.
+          await Promise.race([heard.promise, Promise.allSettled(choices)]);
           choices.push(choose[second](client), choose[third](client));
           await new Promise((resolve) => setTimeout(resolve, 5));
           release.resolve();
