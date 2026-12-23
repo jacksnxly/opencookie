@@ -15,7 +15,7 @@ import {
 // committed, because the page that chose it was left first) is resumed and
 // completes, and a record from a policy version it has no history for is
 // held, so a new choice saves over it. Once it has read the store, another
-// tab's half-saved grant is left to that tab, as before.
+// tab's half-saved grant is left to that tab and changes nothing here.
 
 const KEY = "opencookie.consent";
 
@@ -241,7 +241,7 @@ describe("adopting after a start that read the store", () => {
     await stageHalfSavedAccept(storage);
 
     await expect(reader.client.adoptStoredDecision()).resolves.toBe(
-      "unavailable",
+      "unchanged",
     );
     await flush();
 
@@ -260,9 +260,7 @@ describe("adopting after a start that read the store", () => {
     expect(later.client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
     await stageHalfSavedAccept(storage);
 
-    await expect(later.client.adoptStoredDecision()).resolves.toBe(
-      "unavailable",
-    );
+    await expect(later.client.adoptStoredDecision()).resolves.toBe("unchanged");
     await flush();
 
     const snapshot = later.client.getSnapshot();
@@ -278,9 +276,7 @@ describe("adopting after a start that read the store", () => {
     await expect(later.client.adoptStoredDecision()).resolves.toBe("unchanged");
     await stageHalfSavedAccept(storage);
 
-    await expect(later.client.adoptStoredDecision()).resolves.toBe(
-      "unavailable",
-    );
+    await expect(later.client.adoptStoredDecision()).resolves.toBe("unchanged");
     await flush();
 
     const snapshot = later.client.getSnapshot();
@@ -361,9 +357,7 @@ describe("adopting after a start that could not read the store, in its other cas
     expect(later.client.getSnapshot().record?.method).toBe("reject-all");
     await stageHalfSavedAccept(storage);
 
-    await expect(later.client.adoptStoredDecision()).resolves.toBe(
-      "unavailable",
-    );
+    await expect(later.client.adoptStoredDecision()).resolves.toBe("unchanged");
     await flush();
 
     const snapshot = later.client.getSnapshot();
