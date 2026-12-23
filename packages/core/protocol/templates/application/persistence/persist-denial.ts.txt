@@ -41,6 +41,13 @@ export interface DenialStatePersistenceCommand<State> {
   readonly continueCleanupAfterError?: boolean;
   readonly equals?: (left: State, right: State) => boolean;
   readonly predecessors: readonly (State | null)[];
+  /**
+   * Runs once every known predecessor conflicts. Reads what the store holds and
+   * answers with it and the candidate to save over it, or with nothing.
+   */
+  readonly rebase?: () => Promise<
+    readonly [found: State, candidate: State] | undefined
+  >;
 }
 
 export interface DenialStatePersistenceResult {
@@ -74,9 +81,14 @@ export async function persistDenialState<State>(
 ): Promise<DenialStatePersistenceResult> {
   const predecessors = uniqueStates(command.predecessors, command.equals);
   const diagnostics: DenialPersistenceDiagnostic[] = [];
-  for (const expected of predecessors) {
+  const attempts = predecessors.map(
+    (expected) => [expected, command.candidate] as const,
+  );
+  for (let index = 0; index <= attempts.length; index += 1) {
     try {
-      const result = await store.compareAndSet(expected, command.candidate);
+      const attempt = attempts[index] ?? (await command.rebase?.());
+      if (attempt === undefined) break;
+      const result = await store.compareAndSet(...attempt);
       if (result.status === "written") {
         return { diagnostics: Object.freeze(diagnostics), status: "confirmed" };
       }

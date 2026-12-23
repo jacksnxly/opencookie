@@ -192,7 +192,7 @@ function isTerminalState(state: PersistedConsentState): boolean {
 }
 
 describe("createOpenCookie terminal storage authority", () => {
-  it("rebases a later rejection after an older terminal CAS loses to an activated grant", async () => {
+  it("saves a rejection over a grant that was activated while its CAS was out", async () => {
     const completed = completedAnalyticsRecord();
     const activated = competingGrant(completed);
     const firstTerminalStarted = deferred();
@@ -244,19 +244,7 @@ describe("createOpenCookie terminal storage authority", () => {
 
     releaseFirstTerminal.resolve();
     await expect(
-      within(firstTerminal, "conflicted first terminal"),
-    ).resolves.toMatchObject({
-      diagnostics: [
-        { code: "denial-persistence-conflict" },
-        { code: "denial-clear-failed" },
-      ],
-      outcome: "degraded",
-    });
-    expect(memory.stored()).toEqual({ record: activated });
-
-    now = 4_000;
-    await expect(
-      within(client.rejectAll(), "rebased terminal"),
+      within(firstTerminal, "rebased terminal"),
     ).resolves.toMatchObject({
       outcome: "committed",
       transition: {

@@ -243,7 +243,7 @@ interface PersistedBase {
 }
 
 interface TerminalTask extends SignalOwner {
-  readonly c: PersistedConsentState;
+  c: PersistedConsentState;
   readonly i: CommandIntent;
   readonly p: CapturedConsentRuntimeKernelPorts;
   readonly r: number | undefined;
@@ -2497,7 +2497,7 @@ export function createOpenCookieKernel(
       active._ ? [active._] : [],
     );
     const captured = ports();
-    const candidate = frozenState({ record: prepared.c });
+    let candidate = frozenState({ record: prepared.c });
     const previousTerminal = terminalPending;
     const predecessors = frontier([
       ...(previousTerminal ? [previousTerminal.c] : EMPTY),
@@ -2559,7 +2559,7 @@ export function createOpenCookieKernel(
       TerminalDecisionResult,
       SupersedingTerminalProgram
     >({
-      broadcast: (value) => terminalPort("broadcast", value),
+      broadcast: () => terminalPort("broadcast", task.e),
       candidate,
       ...(intent.j === undefined ? {} : { cleanupStates: intent.j }),
       commit: (status) => {
@@ -2633,7 +2633,40 @@ export function createOpenCookieKernel(
                 }),
               ),
           }),
-      reconcile: (value) => terminalPort("reconcile", value),
+      // Another tab stored a choice this one has not heard of. This refusal is
+      // the visitor's later act, so it is saved over what the store holds, as
+      // the next revision of it. Nothing has gone out yet, so the signals and
+      // the receipt name the record that is stored.
+      rebase: async () => {
+        const observed = await captured.store.read();
+        if (observed.status !== "stored") return undefined;
+        const found = frozenState(observed.state);
+        const last = stagedCandidate(found) ?? found.record;
+        if (last) {
+          const named = {
+            recordId: last.recordId,
+            revision: Math.max(prepared.c.revision, last.revision + 1),
+          };
+          const c = Object.freeze({ ...prepared.c, ...named });
+          const e = Object.freeze({
+            ...prepared.e,
+            events: Object.freeze(
+              prepared.e.events.map((event) =>
+                Object.freeze({ ...event, ...named }),
+              ),
+            ),
+            record: toConsentRecord(c),
+          });
+          prepared = { c, e, k: "terminal" };
+          task.c = candidate = frozenState({ record: c });
+          updateSignal(
+            task,
+            Object.freeze({ ...e, persistenceStatus: "pending" }),
+          );
+        }
+        return [found, candidate];
+      },
+      reconcile: () => terminalPort("reconcile", task.e),
       schedule: (operation) =>
         directAftercare || !intent.d
           ? Promise.resolve().then(operation)
