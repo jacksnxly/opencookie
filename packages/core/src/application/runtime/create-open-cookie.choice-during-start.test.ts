@@ -98,7 +98,7 @@ const stagedState = (): PersistedConsentState => ({
   },
 });
 
-function memoryStore(initial: PersistedConsentState) {
+function memoryStore(initial: PersistedConsentState | null) {
   let durable: PersistedConsentState | null = initial;
   const equal = (expected: PersistedConsentState | null) =>
     durable === null || expected === null
@@ -596,6 +596,31 @@ describe("a choice made while the start announces the stored grant", () => {
     },
   );
 
+  it.each(Object.entries(REFUSALS))(
+    "lets the start finish the write it has begun before %s ends it",
+    async (_name, refusal) => {
+      const memory = memoryStore(activeState());
+      const { answer, client, held } = page(memory, "broadcast");
+      let ended = false;
+      const start = client.initialize().then(() => {
+        ended = true;
+      });
+      await settles(held);
+      const write = memory.holdWrites();
+      answer();
+      await idle();
+
+      const choice = refusal.run(client);
+      await idle();
+      expect(ended).toBe(false);
+
+      write();
+      await settles<unknown>(choice);
+      await settles(start);
+      expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    },
+  );
+
   it("counts the grant as not activated until the client rejects the choice", async () => {
     const { client, held, permits } = page(
       memoryStore(activeState()),
@@ -1023,6 +1048,7 @@ describe("a refusal whose own read finds what an unread start missed", () => {
     "a withdrawal": activeState,
     "an expired grant": activeState,
     "a grant Global Privacy Control restricts": activeState,
+    nothing: () => null,
   };
 
   it.each(
@@ -1033,7 +1059,7 @@ describe("a refusal whose own read finds what an unread start missed", () => {
       ),
     ),
   )(
-    "shows the choice as not stored only while a write is due (%s, %s)",
+    "shows a choice under way until it is stored or ends (%s, %s)",
     async (found, name) => {
       const memory = memoryStore(FOUND[found]());
       if (found === "a withdrawal") {
@@ -1060,17 +1086,41 @@ describe("a refusal whose own read finds what an unread start missed", () => {
       await expect(settles(client.initialize())).rejects.toThrow();
       if (found === "an expired grant") passExpiry();
       const seen: (string | undefined)[] = [];
-      client.subscribe(() =>
-        seen.push(client.getSnapshot().lastPersistenceStatus),
-      );
+      client.subscribe(() => seen.push(client.getSnapshot().grantActivation));
 
       await settles<unknown>(REFUSALS[name].run(client));
       await idle();
 
-      if (found === "a grant" || found === "a staged grant") {
-        expect(seen[0]).toBe("pending");
-        expect(seen.at(-1)).toBe("confirmed");
-      }
+      expect(seen[0]).toBe("pending");
+      expect(seen.at(-1)).toBe("not-applicable");
+      expect(client.getSnapshot().lastPersistenceStatus).not.toBe("pending");
+      expect(permits()).toEqual([]);
+    },
+  );
+
+  it.each(Object.keys(REFUSALS) as (keyof typeof REFUSALS)[])(
+    "ends with the choice when the clock fails before it is stored (%s)",
+    async (name) => {
+      const memory = memoryStore(activeState());
+      const { read } = memory.store;
+      let reads = 0;
+      const { breakClock, client, permits } = page({
+        ...memory,
+        store: {
+          ...memory.store,
+          read: () =>
+            (reads += 1) === 1 ? Promise.reject(new Error("offline")) : read(),
+        },
+      });
+      await expect(settles(client.initialize())).rejects.toThrow();
+      breakClock();
+
+      await expect(
+        settles<unknown>(REFUSALS[name].run(client)),
+      ).rejects.toThrow();
+      await idle();
+
+      expect(client.getSnapshot().grantActivation).toBe("not-applicable");
       expect(client.getSnapshot().lastPersistenceStatus).not.toBe("pending");
       expect(permits()).toEqual([]);
     },
