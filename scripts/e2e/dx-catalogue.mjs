@@ -82,7 +82,7 @@ export const DX_CASES = Object.freeze([
     packageManager: "pnpm",
     scaffold: command("pnpm", [
       "dlx",
-      "create-next-app@16.4.6",
+      "create-next-app@16.5.3",
       ".",
       "--ts",
       "--no-linter",
@@ -113,7 +113,7 @@ export const DX_CASES = Object.freeze([
     packageManager: "pnpm",
     scaffold: command("pnpm", [
       "dlx",
-      "create-next-app@16.4.6",
+      "create-next-app@16.5.3",
       ".",
       "--ts",
       "--no-linter",
@@ -564,7 +564,7 @@ export function passCInnerCommand(
           "-D",
           "--save-exact",
           "--ignore-scripts",
-          "@playwright/test@1.65.1",
+          "@playwright/test@1.66.1",
         ])
       : command("npm", [
           "install",
@@ -573,7 +573,7 @@ export function passCInnerCommand(
           "--ignore-scripts",
           "--no-audit",
           "--no-fund",
-          "@playwright/test@1.65.1",
+          "@playwright/test@1.66.1",
         ]);
   }
   if (id === "browser-setup") {

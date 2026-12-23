@@ -69,9 +69,9 @@ it.each([
 ] as const)("rejects an unsafe %s receipt timestamp", (field, value) => {
   const invalid = { ...transition, [field]: value };
 
-  expect(() =>
-    projectConsentReceipt(invalid as unknown as ConsentReceiptTransition),
-  ).toThrow(new TypeError(`${field} must be a finite safe integer.`));
+  expect(() => projectConsentReceipt(invalid)).toThrow(
+    new TypeError(`${field} must be a finite safe integer.`),
+  );
 });
 
 it("rejects a receipt occurrence before its decision and accepts equality or later", () => {
@@ -121,11 +121,7 @@ it("projects the same receipt timestamps that passed validation", () => {
     },
   );
 
-  expect(
-    projectConsentReceipt(
-      changingTransition as unknown as ConsentReceiptTransition,
-    ),
-  ).toMatchObject({
+  expect(projectConsentReceipt(changingTransition)).toMatchObject({
     decidedAt: transition.decidedAt,
     occurredAt: transition.occurredAt,
   });
