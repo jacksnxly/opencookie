@@ -43,7 +43,8 @@ export interface DenialStatePersistenceCommand<State> {
   readonly predecessors: readonly (State | null)[];
   /**
    * Runs once every known predecessor conflicts. Reads what the store holds and
-   * answers with the candidate to save and what it goes over, or nothing.
+   * answers with the candidate to save and what it goes over, or nothing. It
+   * may add to `cleanupStates`, which is read once every write has failed.
    */
   readonly rebase?:
     | (() => Promise<readonly [candidate: State, found: State] | undefined>)
@@ -81,7 +82,7 @@ export async function persistDenialState<State>(
 ): Promise<DenialStatePersistenceResult> {
   const predecessors = uniqueStates(command.predecessors, command.equals);
   const diagnostics: DenialPersistenceDiagnostic[] = [];
-  // Every state this denial may leave behind or replace: cleaned up on failure.
+  // What this denial may leave behind or replace is cleaned up when it fails.
   const states: (State | null)[] = [command.candidate, ...predecessors];
   for (let index = 0; index <= predecessors.length; index += 1) {
     try {
@@ -90,8 +91,8 @@ export async function persistDenialState<State>(
       if (expected === undefined) {
         const rebased = await command.rebase?.();
         if (rebased === undefined) break;
-        states.push(...rebased);
         [candidate, expected] = rebased;
+        states.push(candidate);
       }
       const result = await store.compareAndSet(expected, candidate);
       if (result.status === "written") {
