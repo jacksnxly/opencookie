@@ -39,6 +39,7 @@ function tab(
 ) {
   const policyVersion = "policy-1";
   const reads = { slow: false };
+  const disk = { full: false };
   const calls: string[] = [];
   let writes = 0;
   const policy = definePolicy({
@@ -111,6 +112,7 @@ function tab(
             storage.delete(key);
           },
           setItem: (key, value) => {
+            if (disk.full) throw new Error("quota exceeded");
             writes += 1;
             storage.set(key, value);
           },
@@ -118,7 +120,7 @@ function tab(
       }),
     ),
   });
-  return { calls, client, reads, writes: () => writes };
+  return { calls, client, disk, reads, writes: () => writes };
 }
 
 describe("adoption against a slow read and the clock", () => {
@@ -222,6 +224,21 @@ describe("a refusal another tab's start overwrote with an older copy", () => {
       expect(next.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
     },
   );
+
+  it("keeps the page refused when the refusal cannot be written back", async () => {
+    const { refusing } = await overwritten(
+      (client) => client.rejectAll(),
+      false,
+    );
+    refusing.disk.full = true;
+
+    await expect(refusing.client.adoptStoredDecision()).resolves.toBe(
+      "unchanged",
+    );
+    expect(refusing.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+      [],
+    );
+  });
 
   it("still adopts a newer acceptance", async () => {
     const { clock, refusing, refused, storage } = await overwritten(
