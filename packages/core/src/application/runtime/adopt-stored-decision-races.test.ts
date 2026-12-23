@@ -269,3 +269,40 @@ describe("a refusal another tab's start overwrote with an older copy", () => {
     ]);
   });
 });
+
+// The visitor chooses in one tab and refuses in another before that tab has
+// heard of the choice. The refusal is the last thing the visitor did.
+describe("a refusal in a tab that has not heard of another tab's choice", () => {
+  it.each([
+    ["reject all", (client) => client.rejectAll()],
+    ["withdrawal", (client) => client.withdrawConsent()],
+    ["empty save", (client) => client.savePreferences([])],
+  ] as const satisfies readonly (readonly [
+    string,
+    (client: ReturnType<typeof tab>["client"]) => Promise<unknown>,
+  ])[])("is never undone (%s)", async (_name, refuse) => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    const choosing = tab("choosing", storage, clock);
+    await refusing.client.initialize();
+    await refusing.client.acceptAll();
+    await choosing.client.initialize();
+    clock.now += 1_000;
+    await choosing.client.rejectAll();
+    clock.now += 1_000;
+    await choosing.client.acceptAll();
+    clock.now += 1_000;
+    await refuse(refusing.client);
+
+    await refusing.client.adoptStoredDecision();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(refusing.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+      [],
+    );
+    const next = tab("next", storage, clock);
+    await next.client.initialize();
+    expect(next.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+  });
+});
