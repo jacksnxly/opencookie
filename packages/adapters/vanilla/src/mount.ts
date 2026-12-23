@@ -1752,16 +1752,23 @@ export function mountOpenCookieHost(
         (resource) => resource.access === "allowed",
       )
       .map((resource) => resource.resourceId);
-  let allowedWhenStored: readonly string[] = [];
-  let permittedWhenStored: readonly string[] = [];
-  const noteStored = (): void => {
-    allowedWhenStored = allowedResources();
-    permittedWhenStored = permittedNow();
-  };
   // What the page permits and allows before its first read: what a client
   // created with an initial record starts from, and nothing otherwise.
   const startPermitted = permittedNow();
-  const startAllowed = allowedResources();
+  let allowedWhenStored = allowedResources();
+  let permittedWhenStored = startPermitted;
+  // A decision shown as read back from the store has no persistence status:
+  // an adopted grant that could not activate settles to what the store
+  // holds, as a fresh read shows it. A pending or failed write waits.
+  const unstored = (): boolean =>
+    (client.getSnapshot().lastPersistenceStatus ?? "confirmed") !== "confirmed";
+  // While a choice is not stored, what the page allowed before stays part of
+  // what the next stored decision is compared against.
+  const noteStored = (): void => {
+    if (!unstored()) allowedWhenStored = permittedWhenStored = [];
+    allowedWhenStored = allowedWhenStored.concat(allowedResources());
+    permittedWhenStored = permittedWhenStored.concat(permittedNow());
+  };
   const reloadIfRevoked = (revokedPurposeIds: readonly string[]): void => {
     const allowed = allowedResources();
     const { resources } = client.getSnapshot().runtime.accessPolicy;
@@ -1809,27 +1816,24 @@ export function mountOpenCookieHost(
     }
   };
   registerReloadGate?.(reloadAllowed);
-  const noticeNarrowedStart = (): void => {
-    const revoked = withoutPermitted(startPermitted);
-    if (revoked.length === 0) return;
-    allowedWhenStored = startAllowed;
-    permittedWhenStored = startPermitted;
-    narrowing = `${decisionIdentity()}|${[...revoked].sort().join(",")}`;
-    try {
-      (onDecisionStored ?? reloadIfRevoked)(revoked);
-    } finally {
-      narrowing = undefined;
-    }
-  };
   // The narrowed start is judged once per mount: after the first successful
   // read, once no grant that read loaded is pending. A choice made through the
-  // mount before that is a stored decision, and nothing is noticed.
+  // mount before that is a stored decision, and nothing is noticed. Nor is
+  // anything while a choice is not stored: a reload would lose it.
   const judgeNarrowedStart = (): void => {
     if (narrowedStartJudged || !firstReadDone || destroyed) return;
     if (choicesRunning > 0 || loadedGrantPending()) return;
     narrowedStartJudged = true;
     if (choiceMade) return;
-    noticeNarrowedStart();
+    const revoked = unstored() ? [] : withoutPermitted(startPermitted);
+    if (revoked.length > 0) {
+      narrowing = `${decisionIdentity()}|${[...revoked].sort().join(",")}`;
+      try {
+        (onDecisionStored ?? reloadIfRevoked)(revoked);
+      } finally {
+        narrowing = undefined;
+      }
+    }
     noteStored();
   };
   // A grant that is stored is reconciled once it is no longer pending, so an
@@ -1859,8 +1863,6 @@ export function mountOpenCookieHost(
       noteLoadedGrant();
       if (!destroyed) deleteUnpermittedStores();
     }
-    // A start whose restore was still pending is judged once it settles.
-    if (!settlingRead) judgeNarrowedStart();
     if (settlingRead) {
       const applying = choiceApplying();
       // A grant the late read resumed has activated. As at a start, its
@@ -1880,6 +1882,9 @@ export function mountOpenCookieHost(
         noteStored();
         if (!destroyed) deleteUnpermittedStores();
       }
+    } else {
+      // A start whose restore was still pending is judged once it settles.
+      judgeNarrowedStart();
     }
     // Until the page has loaded, a pending grant is one it loaded with.
     if (!restored) noteLoadedGrant();
@@ -1888,11 +1893,7 @@ export function mountOpenCookieHost(
       announcePermitted();
       reviewKept();
     }
-    // A decision shown as read back from the store has no persistence status:
-    // an adopted grant that could not activate settles to what the store
-    // holds, as a fresh read shows it. A pending or failed write waits.
-    const persistence = client.getSnapshot().lastPersistenceStatus;
-    if (persistence !== "confirmed" && persistence !== undefined) return;
+    if (unstored()) return;
     const identity = decisionIdentity();
     if (identity === announcedDecision) return;
     announcedDecision = identity;
