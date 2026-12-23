@@ -81,8 +81,6 @@ export async function persistDenialState<State>(
 ): Promise<DenialStatePersistenceResult> {
   const predecessors = uniqueStates(command.predecessors, command.equals);
   const diagnostics: DenialPersistenceDiagnostic[] = [];
-  // What this denial may leave behind or replace is cleaned up when it fails.
-  const states: (State | null)[] = [command.candidate, ...predecessors];
   for (let index = 0; index <= predecessors.length; index += 1) {
     try {
       let candidate = command.candidate;
@@ -91,7 +89,6 @@ export async function persistDenialState<State>(
         const rebased = await command.rebase?.();
         if (rebased === undefined) break;
         [candidate, expected] = rebased;
-        states.push(candidate);
       }
       const result = await store.compareAndSet(expected, candidate);
       if (result.status === "written") {
@@ -115,7 +112,7 @@ export async function persistDenialState<State>(
   let unavailable = typeof clear !== "function";
   if (typeof clear === "function") {
     const cleanup = uniqueStates(
-      [...states, ...(command.cleanupStates ?? [])],
+      [command.candidate, ...predecessors, ...(command.cleanupStates ?? [])],
       command.equals,
     );
     for (const state of cleanup) {
