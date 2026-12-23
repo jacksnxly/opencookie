@@ -19,7 +19,7 @@ import {
 // A store whose read takes what is stored when it is called and answers later,
 // as a slow or remote store would.
 function slowReads<Store extends DecisionStore>(
-  reads: { slow: boolean },
+  reads: { fail?: number; slow: boolean; throws?: boolean },
   store: Store,
   disk = { full: false, throws: false },
 ): Store {
@@ -30,12 +30,19 @@ function slowReads<Store extends DecisionStore>(
       if (disk.throws) throw new Error("store unavailable");
       return store.compareAndSet(expected, next);
     },
-    read: async () => {
-      const result = await store.read();
-      if (reads.slow) await new Promise((resolve) => setTimeout(resolve, 50));
-      return result;
+    read: () => {
+      if (reads.throws) throw new Error("store unavailable");
+      return answer();
     },
   };
+  async function answer() {
+    if (reads.fail !== undefined && (reads.fail -= 1) < 0) {
+      throw new Error("read failed");
+    }
+    const result = await store.read();
+    if (reads.slow) await new Promise((resolve) => setTimeout(resolve, 50));
+    return result;
+  }
 }
 
 function tab(
@@ -45,7 +52,9 @@ function tab(
   consentDurationMs = 86_400_000,
 ) {
   const policyVersion = "policy-1";
-  const reads = { slow: false };
+  const reads: { fail?: number; slow: boolean; throws?: boolean } = {
+    slow: false,
+  };
   const disk = { full: false, throws: false };
   const calls: string[] = [];
   // The record each signal and receipt named, by its place in the history.
@@ -489,4 +498,71 @@ describe("a refusal in a tab that has not heard of another tab's choice", () => 
     expect(refusing.client.getSnapshot().lastPersistenceStatus).toBe("failed");
     expect(storage.size).toBe(0);
   });
+
+  it("needs only one read to find that choice from a tab that shows a refusal", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    const choosing = tab("choosing", storage, clock);
+    await refusing.client.initialize();
+    await refusing.client.rejectAll();
+    await choosing.client.initialize();
+    await choosing.client.acceptAll();
+    refusing.reads.fail = 1;
+
+    const result = await refusing.client.rejectAll();
+
+    expect(result.outcome).toBe("committed");
+    const next = tab("next", storage, clock);
+    await next.client.initialize();
+    expect(next.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+  });
+
+  it("leaves a refusal unchanged when the store throws on that look", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    await refusing.client.initialize();
+    await refusing.client.rejectAll();
+    refusing.reads.throws = true;
+
+    await expect(refusing.client.rejectAll()).resolves.toMatchObject({
+      outcome: "unchanged",
+    });
+  });
+
+  it.each([
+    ["ConsentChanged", (client) => client.rejectAll()],
+    ["ConsentWithdrawn", (client) => client.withdrawConsent()],
+  ] as const satisfies readonly (readonly [
+    string,
+    (client: ReturnType<typeof tab>["client"]) => Promise<unknown>,
+  ])[])(
+    "tells what changed when that choice carries a later time (%s)",
+    async (type, refuse) => {
+      const storage = new Map<string, string>();
+      const clock = { now: 1_700_000_000_000 };
+      const later = { now: clock.now + 20_000 };
+      const refusing = tab("refusing", storage, clock);
+      await refusing.client.initialize();
+      await refusing.client.acceptAll();
+      const choosing = tab("choosing", storage, later);
+      await choosing.client.initialize();
+      await choosing.client.rejectAll();
+      await choosing.client.acceptAll();
+      refusing.told.length = 0;
+
+      await refuse(refusing.client);
+
+      expect(refusing.told).toMatchObject([
+        {
+          changes: [{ from: "granted", purposeId: "analytics", to: "denied" }],
+          occurredAt: later.now,
+          revision: 4,
+          type,
+        },
+      ]);
+      expect(refusing.named.at(-1)).toBe("receipt 4 confirmed");
+    },
+  );
 });

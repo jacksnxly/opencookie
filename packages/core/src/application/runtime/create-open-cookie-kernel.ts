@@ -221,8 +221,9 @@ interface CommandIntent {
   // The start's grant, once this choice has ended the start by refusing part
   // of it. Kept per choice: one the domain rejects leaves nothing behind.
   S?: Attempt;
-  // A refusal that changed nothing here runs again on what the store holds.
-  R?: true;
+  // What the store held when a refusal had changed nothing here. The refusal
+  // runs again on it.
+  R?: ReturnType<CapturedConsentRuntimeKernelPorts["store"]["read"]>;
   readonly n: number;
 }
 
@@ -2355,7 +2356,7 @@ export function createOpenCookieKernel(
       return kept;
     }
     try {
-      const read = options.store.read();
+      const read = intent.R ?? options.store.read();
       let settled = false;
       void read.then(
         () => {
@@ -2563,7 +2564,7 @@ export function createOpenCookieKernel(
     >({
       broadcast: () => terminalPort("broadcast", task.e),
       candidate,
-      ...(intent.j === undefined ? {} : { cleanupStates: intent.j }),
+      cleanupStates: intent.j,
       commit: (status) => {
         if (terminalPending === task) {
           if (status === "confirmed") intent.k = retiredStates;
@@ -2628,7 +2629,7 @@ export function createOpenCookieKernel(
             receipt: (status: "confirmed" | "failed") =>
               captured.aftercare(
                 Object.freeze({
-                  occurredAt,
+                  occurredAt: Math.max(occurredAt, recordTime(prepared.c)),
                   persistenceStatus: status,
                   record: prepared.c,
                   transitionId: prepared.e.transitionId,
@@ -2641,13 +2642,9 @@ export function createOpenCookieKernel(
       // the receipt name the record that is stored. A choice that keeps
       // something on never replaces what this tab has not seen.
       rebase: async () => {
+        if (grantedPurposeIds(prepared.c).length) return undefined;
         const observed = await captured.store.read();
-        if (
-          observed.status !== "stored" ||
-          grantedPurposeIds(prepared.c).length
-        ) {
-          return undefined;
-        }
+        if (observed.status !== "stored") return undefined;
         const found = frozenState(observed.state);
         const last = found.record;
         if (
@@ -2655,29 +2652,34 @@ export function createOpenCookieKernel(
           (last.recordId !== prepared.c.recordId ||
             last.revision >= prepared.c.revision)
         ) {
-          const c = Object.freeze({
-            ...prepared.c,
-            recordId: last.recordId,
-            revision: last.revision + 1,
+          // As for any choice, its time is never before the one it answers.
+          task.c = candidate = frozenState({
+            record: {
+              ...prepared.c,
+              [prepared.c.method === "withdrawal"
+                ? "withdrawnAt"
+                : "decidedAt"]: Math.max(
+                recordTime(prepared.c),
+                recordTime(last),
+              ),
+              recordId: last.recordId,
+              revision: last.revision + 1,
+            },
           });
+          const c = candidate.record as PersistedDecisionRecord;
           const record = toConsentRecord(c);
-          const e = Object.freeze({
-            ...prepared.e,
-            events: createConsentEventBatch({
-              committed: true,
-              previousRecord: toConsentRecord(last),
-              record,
-            }),
+          const events = createConsentEventBatch({
+            committed: true,
+            previousRecord: toConsentRecord(last),
             record,
           });
-          prepared = { c, e, k: "terminal" };
-          task.c = candidate = frozenState({ record: c });
+          prepared = { c, e: { ...prepared.e, events, record }, k: "terminal" };
           updateSignal(
             task,
-            Object.freeze({ ...e, persistenceStatus: "pending" }),
+            Object.freeze({ ...prepared.e, persistenceStatus: "pending" }),
           );
         }
-        return [found, candidate];
+        return [candidate, found];
       },
       reconcile: () => terminalPort("reconcile", task.e),
       schedule: (operation) =>
@@ -3257,7 +3259,7 @@ export function createOpenCookieKernel(
           (terminal || method === "granular");
         if (unread && terminal) unreadTerminal = intent;
         const persisted = await persistedBase(
-          intent.r === true || intent.R === true || unread,
+          unread || !!(intent.r ?? intent.R),
           intent,
           unread,
         );
@@ -3278,7 +3280,7 @@ export function createOpenCookieKernel(
             : undefined;
         };
         const foundRecord =
-          unread || intent.R
+          unread || intent.R !== undefined
             ? (live(stagedCandidate(persisted.state)) ??
               live(persisted.state?.record))
             : undefined;
@@ -3644,11 +3646,19 @@ export function createOpenCookieKernel(
         !intent.R &&
         (result.outcome === "unchanged" || result.outcome === "not-applicable")
       ) {
-        const observed = await options.store.read().catch(() => undefined);
-        if (observed?.status === "stored" && !matches(observed, currentState)) {
-          intent.R = true;
-          return await repeat();
+        try {
+          const read = options.store.read();
+          const observed = await read;
+          if (
+            observed.status === "stored" &&
+            !matches(observed, currentState)
+          ) {
+            intent.R = read;
+          }
+        } catch {
+          // What the store holds stays unknown, as before this look.
         }
+        if (intent.R) return await repeat();
       }
       return result;
     } finally {
