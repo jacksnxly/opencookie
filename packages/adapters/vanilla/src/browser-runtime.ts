@@ -965,14 +965,18 @@ export function createVanillaBrowserRuntime(
     // pending, when another tab's commit ended at that value. Refreshing
     // settles it and leaves a grant whose broadcast is in flight alone.
     if (destroyed || baseline !== knownDecision) return;
-    if (stored === known) {
-      if (client.getSnapshot().pendingGrant !== undefined) {
-        void client.refresh().catch(reportError);
-      }
+    // The value this tab already knows can still be one another tab wrote back
+    // over a choice made here, so the client judges it as well. Only a value
+    // that is new to this tab can reload the page.
+    const news = stored !== known;
+    if (!news) {
       // A choice another tab is still saving is looked at again, because a
       // cookie shared with another subdomain sends no event once it is stored.
       if (stored?.includes("pendingGrant")) checkStoredDecision();
-      return;
+      if (client.getSnapshot().pendingGrant !== undefined) {
+        void client.refresh().catch(reportError);
+        return;
+      }
     }
     // A comparison that started earlier can reload while this read is in flight.
     if (reloadedFor === stored) return;
@@ -986,7 +990,7 @@ export function createVanillaBrowserRuntime(
       if (destroyed) return;
       if (result === undefined || result === "unavailable") {
         // This tab's own change can start while the adoption reads.
-        if (baseline === knownDecision) requestReload(stored);
+        if (news && baseline === knownDecision) requestReload(stored);
         return;
       }
       knownDecision = Promise.resolve(stored);
@@ -1000,14 +1004,14 @@ export function createVanillaBrowserRuntime(
           if (sharedFailure?.error !== error) reportError(error);
           requestReload(stored);
         });
-      } else {
+      } else if (news) {
         // The client can have put its own decision back over an older copy.
         // Reading once more remembers that one, so the same older copy counts
         // as news again. An unchanged store ends here.
         void compareStoredDecision();
       }
     } catch {
-      requestReload(stored);
+      if (news) requestReload(stored);
     }
   };
   const checkStoredDecision = (): void => {
@@ -1030,9 +1034,6 @@ export function createVanillaBrowserRuntime(
       }
       knownRecord = record;
       knownStatus = lastPersistenceStatus;
-      // The read below covers what a waiting comparison was to look at, and
-      // one that ran during this tab's own change could only reload the page.
-      browserWindow.clearTimeout(decisionTimer);
       knownDecision = readDecision();
     });
     browserWindow.addEventListener("storage", checkStoredDecision);
