@@ -623,6 +623,67 @@ describe("a page whose start failed, guards for the late read", () => {
     },
   );
 
+  it.each([
+    [
+      "a refusal",
+      (page: ReturnType<typeof failedStart>) => page.client.rejectAll(),
+      [],
+    ],
+    [
+      "a withdrawal",
+      (page: ReturnType<typeof failedStart>) => page.client.withdrawConsent(),
+      [],
+    ],
+    [
+      "another choice",
+      (page: ReturnType<typeof failedStart>) =>
+        page.client.savePreferences(["advertising"]),
+      ["advertising"],
+    ],
+  ] as const)(
+    "does not announce the restored grant when %s and opening the settings fall in one turn",
+    async (_name, choose, permitted) => {
+      const page = failedStart({ stored: "grant", writes: Promise.resolve() });
+      await expect(page.mounted.ready).rejects.toThrow();
+      await settle();
+      // The restored grant applies, and its cleanup port has not answered.
+      void page.client.refresh();
+      await settle();
+
+      const choice = choose(page);
+      page.client.openPreferences();
+      await settle();
+      page.release();
+      await choice;
+      await settle();
+
+      expect(page.changes.map((change) => change.permitted)).toEqual(
+        permitted.length ? [permitted] : [],
+      );
+      expect(page.reload).not.toHaveBeenCalled();
+      page.mounted.destroy();
+      page.window.close();
+    },
+  );
+
+  it("announces the restored grant once it applied when the settings open without a choice", async () => {
+    const page = failedStart({ stored: "grant", writes: Promise.resolve() });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+    void page.client.refresh();
+    await settle();
+
+    page.client.openPreferences();
+    await settle();
+
+    expect(page.changes.map((change) => change.permitted)).toEqual([
+      ["analytics"],
+    ]);
+    page.release();
+    page.mounted.destroy();
+    page.window.close();
+  });
+
   it("deletes what a refusal does not permit after a late restore", async () => {
     const { client, mounted, window } = failedStart({ stored: "grant" });
     await expect(mounted.ready).rejects.toThrow();
