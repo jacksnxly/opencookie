@@ -256,4 +256,67 @@ describe("adopting while another tab's choice is only staged", () => {
 
     expect(await other.client.adoptStoredDecision()).toBe("unavailable");
   });
+
+  it("is unavailable when the staged choice was made under a policy this tab does not know", async () => {
+    const storage = new Map<string, string>();
+    const other = await opened("other", storage, ["analytics"]);
+    await other.client.acceptAll();
+    const newer = tab("newer", storage, "policy-2");
+    await newer.client.initialize();
+    await flush();
+    newer.holds.broadcast = new Promise<void>(() => undefined);
+    void newer.client.acceptAll();
+    await flush();
+    expect(storage.get(KEY)).toContain('"kind":"decision"');
+
+    expect(await other.client.adoptStoredDecision()).toBe("unavailable");
+  });
+
+  it("is unavailable when the staged choice was made after this tab's decision ended", async () => {
+    const storage = new Map<string, string>();
+    const other = await opened("other", storage, ["analytics"]);
+    await other.client.acceptAll();
+    const later = tab("later", storage);
+    later.setClock(1_700_000_000_000 + 2 * 86_400_000);
+    await later.client.initialize();
+    await flush();
+    later.holds.broadcast = new Promise<void>(() => undefined);
+    void later.client.acceptAll();
+    await flush();
+    expect(storage.get(KEY)).toContain('"kind":"decision"');
+
+    expect(await other.client.adoptStoredDecision()).toBe("unavailable");
+  });
+
+  it("is unchanged for a tab whose own decision ended and was removed by another tab", async () => {
+    const storage = new Map<string, string>();
+    const other = await opened("other", storage, ["analytics"]);
+    await other.client.acceptAll();
+    const at = 1_700_000_000_000 + 2 * 86_400_000;
+    other.setClock(at);
+    storage.delete(KEY);
+    await other.client.refresh();
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    const deciding = tab("deciding", storage);
+    deciding.setClock(at);
+    await deciding.client.initialize();
+    deciding.holds.broadcast = new Promise<void>(() => undefined);
+    void deciding.client.acceptAll();
+    await flush();
+    expect(storage.get(KEY)).toContain('"kind":"decision"');
+
+    expect(await other.client.adoptStoredDecision()).toBe("unchanged");
+  });
+
+  it("remembers the time it looked, so a clock set back cannot keep an ended decision", async () => {
+    const storage = new Map<string, string>();
+    const page = await opened("page", storage, ["analytics"]);
+    await page.client.acceptAll();
+    page.setClock(1_700_000_000_000 + 2 * 86_400_000);
+    expect(await page.client.adoptStoredDecision()).toBe("unchanged");
+    page.setClock(1_700_000_000_000 + 1);
+
+    await page.client.refresh();
+    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+  });
 });
