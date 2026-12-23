@@ -296,32 +296,37 @@ describe("a later choice that builds on an older copy", () => {
   // Another tab that still reads the old decision saves a choice of its own.
   // It has the refusal's revision or an older one, but the visitor made it last.
   it.each([
-    ["the refusal's own revision", 1],
-    ["an older revision", 2],
-  ] as const)("is taken over when it has %s", async (_name, refusals) => {
-    const storage = new Map<string, string>();
-    const clock = { now: 1_700_000_000_000 };
-    const page = tab("page", storage, clock);
-    await page.client.initialize();
-    await page.client.acceptAll();
-    const old = storage.get(KEY) ?? "";
-    clock.now += 1_000;
-    if (refusals === 2) await page.client.savePreferences(["marketing"]);
-    clock.now += 1_000;
-    await page.client.rejectAll();
-    const elsewhere = new Map([[KEY, old]]);
-    const other = tab("other", elsewhere, clock);
-    await other.client.initialize();
-    clock.now += 1_000;
-    await other.client.savePreferences(["analytics"]);
-    const later = elsewhere.get(KEY) ?? "";
-    storage.set(KEY, later);
+    ["the refusal's own revision", 1, 1_000],
+    // Some browsers round the clock, so both choices can get the same time.
+    ["the refusal's own revision and time", 1, 0],
+    ["an older revision", 2, 1_000],
+  ] as const)(
+    "is taken over when it has %s",
+    async (_name, refusals, later) => {
+      const storage = new Map<string, string>();
+      const clock = { now: 1_700_000_000_000 };
+      const page = tab("page", storage, clock);
+      await page.client.initialize();
+      await page.client.acceptAll();
+      const old = storage.get(KEY) ?? "";
+      clock.now += 1_000;
+      if (refusals === 2) await page.client.savePreferences(["marketing"]);
+      clock.now += 1_000;
+      await page.client.rejectAll();
+      const elsewhere = new Map([[KEY, old]]);
+      const other = tab("other", elsewhere, clock);
+      await other.client.initialize();
+      clock.now += later;
+      await other.client.savePreferences(["analytics"]);
+      const chosen = elsewhere.get(KEY) ?? "";
+      storage.set(KEY, chosen);
 
-    await expect(page.client.adoptStoredDecision()).resolves.toBe("adopted");
-    await wait(20);
-    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
-      "analytics",
-    ]);
-    expect(storage.get(KEY)).toBe(later);
-  });
+      await expect(page.client.adoptStoredDecision()).resolves.toBe("adopted");
+      await wait(20);
+      expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+        "analytics",
+      ]);
+      expect(storage.get(KEY)).toBe(chosen);
+    },
+  );
 });
