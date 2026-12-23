@@ -1269,6 +1269,12 @@ export function createOpenCookieKernel(
       snapshot = Object.freeze({ ...snapshot, runtime: attempt.b.runtime });
     }
   };
+  // Takes what the store holds as what this page has.
+  const holdState = (state: PersistedConsentState | null) => {
+    currentState = state;
+    currentRecord = state?.record ? toConsentRecord(state.record) : undefined;
+    highWater = Math.max(highWater, stateTime(state));
+  };
   const settleCurrentState = (
     attempt: Attempt,
     state: PersistedConsentState | null,
@@ -1276,13 +1282,8 @@ export function createOpenCookieKernel(
   ) =>
     queue(0, () => {
       if (pending === attempt) {
-        currentState = state;
-        if (adopt) {
-          currentRecord = state?.record
-            ? toConsentRecord(state.record)
-            : undefined;
-          highWater = Math.max(highWater, stateTime(state));
-        }
+        if (adopt) holdState(state);
+        else currentState = state;
       }
     });
   const rollbackActivation = async (attempt: Attempt) => {
@@ -2361,9 +2362,9 @@ export function createOpenCookieKernel(
   };
   const adoptPersistedBase = (base: PersistedBase) => {
     if (base.adopted) {
-      currentState = base.state;
+      holdState(base.state);
+      // An empty store is not the page's record.
       currentRecord = base.record;
-      highWater = Math.max(highWater, stateTime(base.state));
     }
     return base.record;
   };
@@ -2657,14 +2658,9 @@ export function createOpenCookieKernel(
       >(0, async () => {
         const result = await initializeConsent(options.store);
         startStoreUnread ??= result.status === "invalid";
-        currentState =
-          result.status === "restored" || result.status === "pending" ? result.state : null;
-        currentRecord = currentState?.record
-          ? toConsentRecord(currentState.record)
-          : undefined;
-        if (currentState) {
-          highWater = Math.max(highWater, stateTime(currentState));
-        }
+        holdState(
+          result.status === "restored" || result.status === "pending" ? result.state : null,
+        );
         const terminalAuthority =
           initializingTerminal?.d === true && ownsCommand(initializingTerminal)
             ? initializingTerminal
@@ -3993,9 +3989,7 @@ export function createOpenCookieKernel(
       pending = undefined;
       expiry = undefined;
       expiryPreparing = false;
-      currentState = state;
-      currentRecord = state?.record ? toConsentRecord(state.record) : undefined;
-      highWater = Math.max(highWater, stateTime(state));
+      holdState(state);
       const runtime = runtimeFor(currentRecord, now());
       if (state && runtime.permittedPurposeIds.length > 0) {
         pendAdopted(state, attempt.b.runtime);
@@ -4035,26 +4029,27 @@ export function createOpenCookieKernel(
       const intent = command();
       const seenCommand = commandGeneration;
       const base = await persistedBase(true, intent);
-      const record = base.record;
-      const state = base.state;
+      const { record, state } = base;
       const takeOverUnreadStart = startStoreUnread;
-      if (base.adopted && (base.missing || state !== null)) {
+      if (base.adopted && (base.missing || state)) {
         // This adoption has now read the store. Whether it adopts, finds the
         // store unchanged or refuses what it read, later adoptions are outside
         // the unread-start window.
         startStoreUnread = false;
+      }
+      if (
+        commandGeneration !== seenCommand ||
+        currentState !== seenState ||
+        highWater !== seenWater
+      ) {
+        return;
       }
       // An empty store is unchanged for a tab that holds nothing of it, or
       // only what it read as expired, which any page may have removed. A tab
       // whose choice kept a purpose of the stored decision after another
       // tab's write beat its own holds no stored state, yet must not keep
       // that purpose with nothing stored.
-      const moved =
-        commandGeneration !== seenCommand ||
-        currentState !== seenState ||
-        highWater !== seenWater;
       if (
-        !moved &&
         base.missing &&
         ((currentState === null &&
           (!pending?.K || !snapshot.runtime.permittedPurposeIds.length)) ||
@@ -4062,26 +4057,33 @@ export function createOpenCookieKernel(
       ) {
         return "unchanged" as const;
       }
-      if (
-        adoptionBusy() ||
-        moved ||
-        !base.adopted
-      ) {
-        return;
-      }
-      if (takeOverUnreadStart && state?.pendingGrant) {
+      if (adoptionBusy() || !base.adopted || !state) return;
+      if (takeOverUnreadStart && state.pendingGrant) {
         // The start missed this staged grant, so finish it exactly as that
         // start would have. Installing it pending keeps everything it permits
         // blocked until its broadcast. Scheduling is not awaited: a site port
         // must not hold up the adoption answer.
-        adoptPersistedBase(base);
+        holdState(state);
         const attempt = resumed(state, context, now());
         attempt.p = ports();
         install(attempt, state);
         void schedule(attempt);
         return "adopted" as const;
       }
-      if (!state?.record || !record) return;
+      // The stored decision is the one this page has. Another tab's choice that
+      // is only staged over it is no decision yet, so it changes nothing here
+      // until it is stored, unless it refuses something this page permits.
+      const candidate = stagedCandidate(state);
+      if (
+        (currentState || !state.record) &&
+        same({ ...state, ...currentState }, state) &&
+        snapshot.runtime.permittedPurposeIds.every(
+          (id) => !candidate || candidate.decisions[id] === "granted",
+        )
+      ) {
+        return "unchanged" as const;
+      }
+      if (!record) return;
       const runtime = runtimeFor(record, now());
       const reconciliation = runtime.policyReconciliation;
       if (
@@ -4103,18 +4105,17 @@ export function createOpenCookieKernel(
       // than the page does: what this tab last stored goes back. When that
       // write fails, the page still keeps what the visitor chose.
       if (
-        same(state, currentState) ||
-        (widens &&
-          !stagedCandidate(state) &&
-          snapshot.record?.recordId === record.recordId &&
-          record.revision < snapshot.record.revision &&
-          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the write answers even when it fails, and either answer keeps the refusal
-          (await write(options.store, [state], seenState ?? state)))
+        widens &&
+        !candidate &&
+        snapshot.record?.recordId === record.recordId &&
+        record.revision < snapshot.record.revision &&
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the write answers even when it fails, and either answer keeps the refusal
+        (await write(options.store, [state], seenState ?? state))
       ) {
         return "unchanged" as const;
       }
       if (state.pendingGrant) return;
-      adoptPersistedBase(base);
+      holdState(state);
       // A grant that permits something new waits for its broadcast as a
       // restored one does: it is installed pending, so nothing it permits
       // starts first, and its steps run on the signal lane without holding the
