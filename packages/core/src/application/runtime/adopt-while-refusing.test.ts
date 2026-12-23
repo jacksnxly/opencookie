@@ -25,11 +25,14 @@ function tab(
   clock: { now: number },
 ) {
   const held = new Map<Port, Promise<void>>();
+  const announced: (readonly string[])[] = [];
   const disk = {
+    afterWrite: () => undefined as unknown,
     beforeWrite: () => undefined as unknown,
     full: false,
     reads: undefined as Promise<void> | undefined,
     taken: false,
+    unsure: false,
     writeMs: 0,
   };
   const port = (id: Port) => () => held.get(id) ?? Promise.resolve();
@@ -80,7 +83,10 @@ function tab(
   });
   let sequence = 0;
   const client = createOpenCookie({
-    broadcast: port("broadcast"),
+    broadcast: ({ runtime }) => {
+      announced.push(runtime.permittedPurposeIds);
+      return port("broadcast")();
+    },
     consentDurationMs: 86_400_000,
     idGenerator: (kind) => `${kind}-${name}-${String((sequence += 1))}`,
     now: () => clock.now,
@@ -98,7 +104,9 @@ function tab(
         if (disk.writeMs) await wait(disk.writeMs);
         disk.beforeWrite();
         if (disk.taken) return { status: "conflict" };
-        return store.compareAndSet(expected, next);
+        const answer = await store.compareAndSet(expected, next);
+        disk.afterWrite();
+        return disk.unsure ? { status: "readback-mismatch" } : answer;
       },
       read: async () => {
         const held = disk.reads;
@@ -109,6 +117,7 @@ function tab(
     },
   });
   return {
+    announced,
     client,
     disk,
     hold: (id: Port) => {
@@ -440,6 +449,73 @@ describe("a choice another tab's load overlaps", () => {
 
     await expect(saved).resolves.toMatchObject({ outcome: "committed" });
     await expectOnlyAnalytics(storage, clock, page.client);
+  });
+
+  it.each([
+    ["staged", 1],
+    ["activated", 2],
+  ] as const)(
+    "is stored when that load overwrites it right after it is %s",
+    async (_name, write) => {
+      const { clock, older, page, storage } = await accepted();
+      let writes = 0;
+      page.disk.afterWrite = () => {
+        writes += 1;
+        if (writes === write) storage.set(KEY, COPIES[1][1](older));
+      };
+
+      await expect(
+        page.client.savePreferences(["analytics"]),
+      ).resolves.toMatchObject({ outcome: "committed" });
+      await expectOnlyAnalytics(storage, clock, page.client);
+    },
+  );
+
+  it("counts as known to a look made while it is activated", async () => {
+    const { page } = await accepted();
+    const release = page.hold("broadcast");
+    const saved = page.client.savePreferences(["analytics"]);
+    await wait(20);
+    let look: Promise<unknown> = Promise.resolve();
+    page.disk.afterWrite = () => {
+      page.disk.reads = wait(50) as Promise<void>;
+      look = wait(10).then(() => page.client.adoptStoredDecision());
+    };
+    release();
+
+    await expect(saved).resolves.toMatchObject({ outcome: "committed" });
+    await expect(look).resolves.toBe("unchanged");
+  });
+
+  it("does not make a look wait for a read when it adds a purpose", async () => {
+    const storage = new Map<string, string>();
+    const page = tab("page", storage, { now: 1_700_000_000_000 });
+    await page.client.initialize();
+    await page.client.savePreferences(["analytics"]);
+    page.hold("broadcast");
+    void page.client.acceptAll();
+    await wait(20);
+    page.disk.reads = new Promise(() => undefined);
+
+    await expect(
+      Promise.race([page.client.adoptStoredDecision(), wait(300)]),
+    ).resolves.toBe("unavailable");
+  });
+
+  it("is taken back at once when its activation is uncertain", async () => {
+    const page = tab("page", new Map(), { now: 1_700_000_000_000 });
+    await page.client.initialize();
+    const release = page.hold("broadcast");
+    void page.client.acceptAll();
+    await wait(20);
+    page.disk.unsure = true;
+    page.disk.afterWrite = () => {
+      page.disk.reads = new Promise(() => undefined);
+    };
+    release();
+    await wait(50);
+
+    expect(page.announced.at(-1)).toEqual([]);
   });
 
   it("ends when loads keep staging the older choice", async () => {
