@@ -666,6 +666,61 @@ describe("a page whose start failed, guards for the late read", () => {
     },
   );
 
+  it("announces the restored grant, and compares the next refusal with it, after a choice the client rejects", async () => {
+    const page = failedStart({ stored: "grant", writes: Promise.resolve() });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+    void page.client.refresh();
+    await settle();
+
+    const choice = page.client.savePreferences(["unknown-purpose"]);
+    page.client.openPreferences();
+    await expect(choice).resolves.toMatchObject({ outcome: "rejected" });
+    page.release();
+    await settle();
+    expect(page.changes).toEqual([
+      { permitted: ["analytics"], restored: false, revoked: [] },
+    ]);
+    expect(page.posts).toEqual([]);
+
+    await page.client.rejectAll();
+    await settle();
+
+    expect(page.changes.at(-1)).toEqual({
+      permitted: [],
+      restored: false,
+      revoked: ["analytics"],
+    });
+    expect(page.posts).toHaveLength(1);
+    page.mounted.destroy();
+    page.window.close();
+  });
+
+  it.each([
+    [
+      "Accept all",
+      (page: ReturnType<typeof failedStart>) => page.client.acceptAll(),
+    ],
+    [
+      "Reject all",
+      (page: ReturnType<typeof failedStart>) => page.client.rejectAll(),
+    ],
+  ] as const)(
+    "sends only the choice to other tabs when %s itself triggers the late read",
+    async (_name, choose) => {
+      const page = failedStart({ stored: "grant" });
+      await expect(page.mounted.ready).rejects.toThrow();
+      await settle();
+
+      await choose(page);
+      await settle();
+
+      expect(page.posts).toEqual(["record-other-1:2"]);
+      page.mounted.destroy();
+      page.window.close();
+    },
+  );
+
   it("announces the restored grant once it applied when the settings open without a choice", async () => {
     const page = failedStart({ stored: "grant", writes: Promise.resolve() });
     await expect(page.mounted.ready).rejects.toThrow();
