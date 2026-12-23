@@ -529,6 +529,20 @@ describe("a choice another tab's load overlaps", () => {
     await expect(look).resolves.toBe("unchanged");
   });
 
+  it("counts as known to a slow look that ends after it is stored", async () => {
+    const { page } = await accepted();
+    const release = page.hold("broadcast");
+    const saved = page.client.savePreferences(["analytics"]);
+    await wait(20);
+    page.disk.reads = wait(50) as Promise<void>;
+    const look = page.client.adoptStoredDecision();
+    await wait(10);
+    release();
+
+    await expect(saved).resolves.toMatchObject({ outcome: "committed" });
+    await expect(look).resolves.toBe("unchanged");
+  });
+
   it("does not make a look wait for a read when it adds a purpose", async () => {
     const storage = new Map<string, string>();
     const page = tab("page", storage, { now: 1_700_000_000_000 });
