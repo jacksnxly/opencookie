@@ -25,6 +25,12 @@ overrides:
   # @vercel/nft, its one dependent here, never runs them. Drop the line once
   # node-pre-gyp asks for tar 8.
   "@mapbox/node-pre-gyp>tar": 8.0.5
+  # css-what 8.1 and domutils 4.1 fix the advisories published in December 2026.
+  # svgo, which still asks for the majors before them, only calls parse() and
+  # stringify() of css-what and is(), selectAll() and selectOne() of css-select,
+  # which kept their signatures. Drop both lines once svgo asks for them itself.
+  "svgo>css-select": 7.0.0
+  "svgo>css-what": 8.1.0
 minimumReleaseAgeExclude:
   - "@vue/language-core@3.3.11"
   - vue-tsc@3.3.11
