@@ -25,7 +25,7 @@ function tab(
   clock: { now: number },
 ) {
   const held = new Map<Port, Promise<void>>();
-  const disk = { writeMs: 0 };
+  const disk = { full: false, writeMs: 0 };
   const port = (id: Port) => () => held.get(id) ?? Promise.resolve();
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
@@ -67,6 +67,7 @@ function tab(
         storage.delete(key);
       },
       setItem: (key, value) => {
+        if (disk.full) throw new Error("quota exceeded");
         storage.set(key, value);
       },
     },
@@ -324,6 +325,60 @@ describe("a refusal that is not stored yet", () => {
     expect(storage.get(KEY)).toBe(narrower);
     await refusal;
     await expectRefusalStays(page, storage, clock, storage.get(KEY));
+  });
+});
+
+describe("a page whose own choice is not settled", () => {
+  it("does not put a wider choice back after a save that failed", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const page = tab("page", storage, clock);
+    await page.client.initialize();
+    await page.client.savePreferences(["analytics"]);
+    const older = storage.get(KEY) ?? "";
+    clock.now += 1_000;
+    await page.client.acceptAll();
+    clock.now += 1_000;
+    page.disk.full = true;
+    await page.client.savePreferences(["marketing"]);
+    page.disk.full = false;
+    storage.set(KEY, older);
+
+    await expect(page.client.adoptStoredDecision()).resolves.toBe(
+      "unavailable",
+    );
+    expect(storage.get(KEY)).toBe(older);
+  });
+
+  it("does not put back a grant it is still taking over", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const page = tab("page", storage, clock);
+    await page.client.initialize();
+    await page.client.rejectAll();
+    const refused = storage.get(KEY) ?? "";
+    const other = tab("other", storage, clock);
+    await other.client.initialize();
+    clock.now += 1_000;
+    await other.client.savePreferences(["marketing"]);
+    await other.client.acceptAll();
+    const release = page.hold("broadcast");
+    await expect(page.client.adoptStoredDecision()).resolves.toBe("adopted");
+    // A tab that still reads the refusal saves a narrower choice in that tick.
+    const elsewhere = new Map([[KEY, refused]]);
+    const stale = tab("stale", elsewhere, clock);
+    await stale.client.initialize();
+    await stale.client.savePreferences(["analytics"]);
+    const narrower = elsewhere.get(KEY) ?? "";
+    storage.set(KEY, narrower);
+
+    await page.client.adoptStoredDecision();
+    expect(storage.get(KEY)).toBe(narrower);
+    release();
+    await wait(50);
+    expect(page.client.getSnapshot().runtime.permittedPurposeIds).not.toContain(
+      "marketing",
+    );
   });
 });
 

@@ -691,6 +691,24 @@ describe("the same decision stored again in another spelling", () => {
     },
   );
 
+  it("looks no further at a value it knows once its own choice is settled", async () => {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    const mount = page.binding.mount({ document: page.document });
+    await mount.ready;
+    await page.client.savePreferences(["analytics"]);
+    await settle();
+    const look = vi.fn(page.adoption.own);
+    page.adoption.override = look;
+    for (let event = 0; event < 3; event += 1) {
+      page.window.dispatchEvent(new page.window.Event("storage"));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    }
+
+    expect(look).toHaveBeenCalledTimes(1);
+    mount.destroy();
+  });
+
   it("keeps nothing when the store is emptied right after the page has looked", async () => {
     const shared = new Map<string, string>();
     const page = openTab("page", shared);
