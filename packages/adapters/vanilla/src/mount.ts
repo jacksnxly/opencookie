@@ -633,12 +633,7 @@ export function mountOpenCookieHost(
   ): void => {
     keptOff = [];
     let pending: Promise<unknown>;
-    const { pendingGrant } = client.getSnapshot();
-    const counted = !(
-      retryOfLoaded &&
-      pendingGrant !== undefined &&
-      loadedTransitions.has(pendingGrant.transitionId)
-    );
+    const counted = !(retryOfLoaded && loadedGrantPending());
     if (counted) choicesRunning += 1;
     const settled = (result: unknown): void => {
       if (!counted) return;
@@ -1401,6 +1396,10 @@ export function mountOpenCookieHost(
   // seen pending until the start settles, or still pending when it resolves,
   // is one of these.
   const loadedTransitions = new Set<string>();
+  const loadedGrantPending = (): boolean =>
+    loadedTransitions.has(
+      client.getSnapshot().pendingGrant?.transitionId ?? "",
+    );
   const noteLoadedGrant = (): void => {
     const { pendingGrant } = client.getSnapshot();
     if (pendingGrant !== undefined) {
@@ -1464,10 +1463,7 @@ export function mountOpenCookieHost(
           (requiredId) => !restricted.has(requiredId),
         ),
     );
-    if (
-      pendingGrant.phase !== "broadcast" &&
-      !loadedTransitions.has(pendingGrant.transitionId)
-    ) {
+    if (pendingGrant.phase !== "broadcast" && !loadedGrantPending()) {
       return kept.filter((purposeId) => lastKept.includes(purposeId));
     }
     return kept;
@@ -1830,14 +1826,7 @@ export function mountOpenCookieHost(
   // mount before that is a stored decision, and nothing is noticed.
   const judgeNarrowedStart = (): void => {
     if (narrowedStartJudged || !firstReadDone || destroyed) return;
-    if (choicesRunning > 0) return;
-    const { pendingGrant } = client.getSnapshot();
-    if (
-      pendingGrant !== undefined &&
-      loadedTransitions.has(pendingGrant.transitionId)
-    ) {
-      return;
-    }
+    if (choicesRunning > 0 || loadedGrantPending()) return;
     narrowedStartJudged = true;
     if (choiceMade) return;
     noticeNarrowedStart();
@@ -1873,23 +1862,18 @@ export function mountOpenCookieHost(
     // A start whose restore was still pending is judged once it settles.
     if (!settlingRead) judgeNarrowedStart();
     if (settlingRead) {
-      const { pendingGrant } = client.getSnapshot();
-      if (
-        pendingGrant === undefined ||
-        !loadedTransitions.has(pendingGrant.transitionId)
-      ) {
+      const applying = choiceApplying();
+      // A grant the late read resumed has activated. As at a start, its
+      // activation is neither sent to other tabs nor handed to a hook.
+      if (applying || client.getSnapshot().grantActivation === "active") {
+        announcedDecision = decisionIdentity();
+      }
+      if (!applying && !loadedGrantPending()) {
         // The restored grant has activated, or failed and been replaced, or
         // the read restored none. What it allows is what the next decision
-        // is compared against.
+        // is compared against. While a choice that replaces it applies, that
+        // choice is what the read settles to.
         settlingRead = false;
-        // A grant the late read resumed has activated. As at a start, its
-        // activation is neither sent to other tabs nor handed to a hook.
-        if (
-          client.getSnapshot().grantActivation === "active" ||
-          choiceApplying()
-        ) {
-          announcedDecision = decisionIdentity();
-        }
         // The late read is judged on what it settled to, not on the grant it
         // restores while that is pending.
         judgeNarrowedStart();

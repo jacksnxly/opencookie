@@ -3107,25 +3107,32 @@ export function createOpenCookieKernel(
       // finish first, so the start settles on what it permits.
       if (!reentrant) {
         const start = initialize();
-        void stateTail.then(() => {
+        // Until the choice applies, a restored grant it replaces counts as not
+        // activated, so a page does not announce what the choice replaces, not
+        // even one that publishes in the same turn. The grant itself is not
+        // published once more, and every new state works its activation out
+        // again.
+        const replaceStart = (last?: true) => {
           if (
             method !== "accept-all" &&
             started &&
             grantedPurposeIds(started.c).some((id) => !granted.includes(id))
           ) {
-            intent.S = started;
-            // Until the choice applies, the grant counts as not activated, so
-            // a page does not announce what the choice replaces. The grant
-            // itself is not published once more, and every new state works its
-            // activation out again.
             if (!initialized && snapshot.grantActivation === "active") {
               snapshot = Object.freeze({
                 ...snapshot,
                 grantActivation: "pending",
               });
             }
-            endStart?.();
+            if (last) {
+              intent.S = started;
+              endStart?.();
+            }
           }
+        };
+        replaceStart();
+        void stateTail.then(() => {
+          replaceStart(true);
         });
         await start;
       }
