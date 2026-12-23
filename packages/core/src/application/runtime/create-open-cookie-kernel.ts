@@ -505,7 +505,7 @@ function onSettled(completion: Promise<unknown>, clear: () => void) {
 
 type StageWriteGuard = (expected: PersistedConsentState | null) => boolean;
 interface StageOutcome {
-  readonly p?: PersistedConsentState | null;
+  readonly p?: PersistedConsentState | null | undefined;
   readonly stored?: PersistedDecisionRecord | null | undefined;
   readonly u?: boolean;
 }
@@ -523,6 +523,7 @@ async function write(
   candidate: PersistedConsentState,
   guard?: StageWriteGuard,
   retries = 2,
+  lost?: PersistedConsentState,
 ): Promise<StageWrite> {
   for (const predecessor of unique(expected)) {
     if (guard && !guard(predecessor)) {
@@ -531,16 +532,20 @@ async function write(
     try {
       const result = await store.compareAndSet(predecessor, candidate);
       if (result.status === "conflict") continue;
-      const written = result.status === "written";
-      const readback = written ? await store.read() : undefined;
+      const readback =
+        result.status === "written" ? await store.read() : undefined;
       const over = readback && stateIn(readback);
       if (over && same(over, candidate)) return {};
-      if (retries && over && holdsBase(over, candidate)) break;
+      if (retries && over && holdsBase(over, candidate)) {
+        // This state was stored, so a failure clears the older copy over it.
+        lost = over;
+        break;
+      }
       return {
         f:
-          !written || readback?.status === "stored"
+          !readback || readback.status === "stored"
             ? "grant-readback-mismatch"
-            : readback?.status === "missing"
+            : over === null
               ? "grant-readback-missing"
               : "grant-readback-invalid",
         p: predecessor,
@@ -560,9 +565,9 @@ async function write(
   }
   const found = await look(store);
   if (retries && found && holdsBase(found, candidate)) {
-    return write(store, [found], candidate, guard, retries - 1);
+    return write(store, [found], candidate, guard, retries - 1, lost);
   }
-  return { f: "grant-write-conflict", stored: storedRecord(found) };
+  return { f: "grant-write-conflict", p: lost, stored: storedRecord(found) };
 }
 
 async function clearFailedStage(
@@ -717,7 +722,8 @@ async function restage(
   ) {
     return { f: "grant-write-conflict", stored: storedRecord(found), u: true };
   }
-  return { p: found, ...(await write(store, [found], candidate, guard)) };
+  const result = await write(store, [found], candidate, guard);
+  return { ...result, p: result.p ?? found };
 }
 
 export function createOpenCookieKernel(
@@ -3685,20 +3691,15 @@ export function createOpenCookieKernel(
       const receipt = attempt.k === "decision" ? at : undefined;
       const staged =
         attempt.k === "decision"
-          ? (() => {
-              if (receipt === undefined) {
-                throw new TypeError("Invalid runtime state.");
-              }
-              return frozenState({
-                ...(attempt.s.record ? { record: attempt.s.record } : {}),
-                pendingGrant: {
-                  candidate: attempt.c,
-                  kind: "decision",
-                  receiptOccurredAt: receipt,
-                  transitionId: attempt.t,
-                },
-              });
-            })()
+          ? frozenState({
+              ...attempt.s,
+              pendingGrant: {
+                candidate: attempt.c,
+                kind: "decision",
+                receiptOccurredAt: at,
+                transitionId: attempt.t,
+              },
+            })
           : attempt.s;
       const next: Attempt = {
         ...attempt,
