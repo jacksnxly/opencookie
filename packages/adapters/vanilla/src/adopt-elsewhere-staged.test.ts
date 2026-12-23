@@ -14,7 +14,7 @@ import { bootstrapOpenCookie } from "./index.js";
 const KEY = "opencookie.consent";
 
 function browserPage(
-  options: Omit<Parameters<typeof bootstrapOpenCookie>[0], "document">,
+  options: NonNullable<Parameters<typeof bootstrapOpenCookie>[0]>,
 ) {
   const window = new Window({ url: "https://shop.example.test/" });
   Object.defineProperty(window, "BroadcastChannel", {

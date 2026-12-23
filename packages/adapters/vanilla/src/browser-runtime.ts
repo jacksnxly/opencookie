@@ -969,6 +969,9 @@ export function createVanillaBrowserRuntime(
       if (client.getSnapshot().pendingGrant !== undefined) {
         void client.refresh().catch(reportError);
       }
+      // A choice another tab is still saving is looked at again, because a
+      // cookie shared with another subdomain sends no event once it is stored.
+      if (stored?.includes("pendingGrant")) checkStoredDecision();
       return;
     }
     // A comparison that started earlier can reload while this read is in flight.
@@ -982,13 +985,8 @@ export function createVanillaBrowserRuntime(
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (destroyed) return;
       if (result === undefined || result === "unavailable") {
-        requestReload(stored);
-        return;
-      }
-      // A choice another tab is still saving is looked at again, because a
-      // cookie shared with another subdomain sends no event once it is stored.
-      if (result === "unchanged" && stored?.includes("pendingGrant")) {
-        checkStoredDecision();
+        // This tab's own change can start while the adoption reads.
+        if (baseline === knownDecision) requestReload(stored);
         return;
       }
       knownDecision = Promise.resolve(stored);
