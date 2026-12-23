@@ -326,11 +326,18 @@ function holdsBase(
   found: PersistedConsentState,
   staged: PersistedConsentState,
 ) {
+  return (
+    narrows(staged) &&
+    !stagedCandidate(found) &&
+    JSON.stringify(found.record) === JSON.stringify(staged.record)
+  );
+}
+
+/** Whether a staged decision keeps only purposes the one it replaces granted. */
+function narrows(staged: PersistedConsentState) {
   const candidate = stagedCandidate(staged);
   return (
     candidate &&
-    !stagedCandidate(found) &&
-    JSON.stringify(found.record) === JSON.stringify(staged.record) &&
     grantedPurposeIds(candidate).every(
       (id) => staged.record?.decisions[id] === "granted",
     )
@@ -498,18 +505,16 @@ function onSettled(completion: Promise<unknown>, clear: () => void) {
   void completion.then(clear, clear);
 }
 
-type FailedWrite = StageWrite & { readonly f: NonNullable<StageWrite["f"]> };
 type StageWriteGuard = (expected: PersistedConsentState | null) => boolean;
-interface StageWrite {
-  readonly f?: Extract<ConsentRuntimeDecisionDiagnostic["code"], `grant-${string}`>;
+interface StageOutcome {
   readonly p?: PersistedConsentState | null;
   readonly stored?: PersistedDecisionRecord | null | undefined;
   readonly u?: boolean;
 }
-
-function failed(result: StageWrite): result is FailedWrite {
-  return result.f !== undefined;
-}
+type FailedWrite = StageOutcome & {
+  readonly f: Extract<ConsentRuntimeDecisionDiagnostic["code"], `grant-${string}`>;
+};
+type StageWrite = FailedWrite | (StageOutcome & { readonly f?: undefined });
 
 async function write(
   store: CapturedConsentRuntimeKernelPorts["store"],
@@ -527,17 +532,18 @@ async function write(
       if (result.status === "conflict") continue;
       const written = result.status === "written";
       const readback = written ? await store.read() : undefined;
-      if (readback && matches(readback, candidate)) return {};
-      const stored = readback?.status === "stored";
+      const over = readback && stateIn(readback);
+      if (over && same(over, candidate)) return {};
+      if (retries && over && holdsBase(over, candidate)) break;
       return {
         f:
-          !written || stored
+          !written || readback?.status === "stored"
             ? "grant-readback-mismatch"
             : readback?.status === "missing"
               ? "grant-readback-missing"
               : "grant-readback-invalid",
         p: predecessor,
-        ...(stored && matches(readback, predecessor) ? {} : { u: true }),
+        u: !over || !same(over, predecessor),
       };
     } catch {
       const found = await look(store);
@@ -683,9 +689,8 @@ function storedRecord(
 ): PersistedDecisionRecord | null | undefined {
   if (!state) return state;
   const { record } = state;
-  if (!record) return null;
   const candidate = stagedCandidate(state);
-  return candidate ? narrowest(record, candidate) : record;
+  return record && candidate ? narrowest(record, candidate) : (record ?? null);
 }
 
 async function restage(
@@ -1789,28 +1794,31 @@ export function createOpenCookieKernel(
     if (!already && !same(found, attempt.s) && !holdsBase(found, attempt.s)) {
       return unconfirmed("grant-activation-conflict");
     }
-    let at: number;
-    let runtime: ConsentRuntimeProjection;
-    try {
-      at = Math.max(now(), attempt.h);
-      runtime = projectRuntimeFor(attempt.d, toConsentRecord(attempt.c), at);
-    } catch (error) {
-      blockAttempt(attempt);
-      return already
-        ? { error, settle: () => rollbackActivation(attempt) }
-        : { error };
-    }
-    if (at >= attempt.c.expiresAt) {
-      blockAttempt(attempt);
-      return already
-        ? unconfirmed("grant-expired-before-activation")
-        : { code: "grant-expired-before-activation" as const };
-    }
-    if (!grantApplies(runtime)) {
-      return already
-        ? unconfirmed("grant-policy-mismatch-before-activation")
-        : { code: "grant-policy-mismatch-before-activation" as const };
-    }
+    let runtime!: ConsentRuntimeProjection;
+    // What ends the activation now, if anything does. A grant that is already
+    // stored as active is rolled back too.
+    const ended = (active: boolean) => {
+      const end = <Failure extends object>(failure: Failure) =>
+        active
+          ? { ...failure, settle: () => rollbackActivation(attempt) }
+          : failure;
+      try {
+        const at = Math.max(now(), attempt.h);
+        runtime = projectRuntimeFor(attempt.d, toConsentRecord(attempt.c), at);
+        if (at >= attempt.c.expiresAt) {
+          blockAttempt(attempt);
+          return end({ code: "grant-expired-before-activation" as const });
+        }
+      } catch (error) {
+        blockAttempt(attempt);
+        return end({ error });
+      }
+      return grantApplies(runtime)
+        ? undefined
+        : end({ code: "grant-policy-mismatch-before-activation" as const });
+    };
+    const early = ended(already);
+    if (early) return early;
     if (!already) {
       try {
         attempt.G = atomicBoundary;
@@ -1820,13 +1828,12 @@ export function createOpenCookieKernel(
             if (attempt.G === atomicBoundary) attempt.G = undefined;
           });
         const conflict = status === "conflict";
+        if (!conflict && status !== "written") {
+          return unconfirmed("grant-activation-unconfirmed");
+        }
         const stored = stateIn(await attempt.p.store.read());
-        if (
-          !stored ||
-          !same(stored, attempt.a) ||
-          (!conflict && status !== "written")
-        ) {
-          return conflict && retries && stored && holdsBase(stored, attempt.s)
+        if (!stored || !same(stored, attempt.a)) {
+          return retries && stored && holdsBase(stored, attempt.s)
             ? await activation(attempt, atomicBoundary, retries - 1)
             : unconfirmed(
                 conflict
@@ -1838,17 +1845,8 @@ export function createOpenCookieKernel(
         return unconfirmed("grant-activation-unconfirmed");
       }
     }
-    try {
-      at = Math.max(now(), attempt.h);
-    } catch (error) {
-      blockAttempt(attempt);
-      return { error, settle: () => rollbackActivation(attempt) };
-    }
-    if (at >= attempt.c.expiresAt) {
-      blockAttempt(attempt);
-      return unconfirmed("grant-expired-before-activation");
-    }
-    runtime = projectRuntimeFor(attempt.d, toConsentRecord(attempt.c), at);
+    const late = ended(true);
+    if (late) return late;
     return {
       effect: Object.freeze({ ...attempt.f, runtime }),
       state: attempt.a,
@@ -2734,7 +2732,7 @@ export function createOpenCookieKernel(
               publish();
               return {};
             }
-            if (written.f !== undefined) {
+            if (written.f) {
               attempt.l =
                 written.p !== undefined
                   ? frontier([written.p, staged])
@@ -3023,7 +3021,7 @@ export function createOpenCookieKernel(
   ): Promise<TerminalPlan<ConsentRuntimeDecisionResult>> => {
     const written = await stage(attempt, predecessors, staged);
     if (attempt.x) return { completion: correction(attempt) };
-    if (failed(written)) {
+    if (written.f) {
       return failedStage(attempt, written, staged, previousEffective);
     }
     install(attempt, staged);
@@ -3703,7 +3701,7 @@ export function createOpenCookieKernel(
         attempts.delete(next);
         return completed(invalidated());
       }
-      if (failed(restaged)) {
+      if (restaged.f) {
         return failedStage(
           next,
           restaged,
@@ -3970,16 +3968,6 @@ export function createOpenCookieKernel(
     // An adopted grant left pending (another tab's commit was in progress)
     // settles to what the store holds now, before a new adoption.
     await settleStuck("I");
-    const announced = pending;
-    if (announced && !announced.z) {
-      // An older copy changes nothing while this page's grant is announced:
-      // activating the grant writes over it. This look stays off the state
-      // lane, so a slow read does not hold that up.
-      const found = await look(announced.p.store);
-      return found && holdsBase(found, announced.s)
-        ? "unchanged"
-        : "unavailable";
-    }
     const ready = await queue(0, async () => {
       // A tab whose own choice is not settled leaves the store alone, unless it
       // holds nothing, or only what it read as expired. While the ports of a
@@ -4099,6 +4087,19 @@ export function createOpenCookieKernel(
       }
       return "adopted" as const;
     });
+    const announced = pending;
+    // An older copy changes nothing while this page announces a choice that
+    // may be saved over it. This look stays off the state lane, so a slow read
+    // does not hold that save up.
+    if (!ready && announced && !announced.z && narrows(announced.s)) {
+      const found = await look(announced.p.store);
+      if (
+        found &&
+        (same(found, announced.a) || holdsBase(found, announced.s))
+      ) {
+        return "unchanged";
+      }
+    }
     return ready ?? "unavailable";
   };
   const withdraw = (
