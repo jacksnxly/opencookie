@@ -161,8 +161,8 @@ describe("another tab's choice that is still being saved", () => {
     page.close();
   });
 
-  it("does not reload for a look that was still reading when the visitor refused here", async () => {
-    const { staged } = await acceptedElsewhere();
+  it("does not reload for a look that is still reading when the visitor refuses here", async () => {
+    const { staged, stored } = await acceptedElsewhere();
     const storage = new Map<string, string>();
     const memory = createLocalStorageDecisionStore({
       key: KEY,
@@ -177,17 +177,22 @@ describe("another tab's choice that is still being saved", () => {
         },
       },
     });
-    let slow = false;
+    // Holds one read: the comparison reads first, and its adoption second.
+    let countdown = 0;
+    let release: (() => void) | undefined;
     const page = browserPage({
-      broadcast: () => wait(slow ? 600 : 0),
       store: {
         ...memory,
         compareAndSet: async (expected, candidate) => {
-          if (slow) await wait(600);
+          await wait(release === undefined ? 0 : 300);
           return memory.compareAndSet(expected, candidate);
         },
         read: async () => {
-          if (slow) await wait(200);
+          if (countdown > 0 && (countdown -= 1) === 0) {
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+          }
           return memory.read();
         },
       },
@@ -196,17 +201,28 @@ describe("another tab's choice that is still being saved", () => {
     await wait(50);
     storage.set(KEY, staged);
     page.window.dispatchEvent(new page.window.Event("storage"));
-    await wait(600);
-    slow = true;
-    // The next look starts about 500 ms after the first and reads for 400 ms.
-    await wait(650);
+    await wait(700);
+    storage.set(KEY, stored);
+    countdown = 2;
+    await vi.waitFor(
+      () => {
+        expect(release).toBeDefined();
+      },
+      { interval: 5, timeout: 2_000 },
+    );
+
     const refused = page.started.client.rejectAll();
-    await wait(500);
+    await wait(50);
+    release?.();
+    await wait(100);
     expect(page.reload).not.toHaveBeenCalled();
     await refused;
-    await wait(1_500);
+    await wait(1_000);
     expect(page.reload).not.toHaveBeenCalled();
-    expect(page.started.client.getSnapshot().record?.method).toBe("reject-all");
+    expect(page.started.client.getSnapshot()).toMatchObject({
+      lastPersistenceStatus: "confirmed",
+      record: { method: "reject-all" },
+    });
     page.close();
   });
 });
