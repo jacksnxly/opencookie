@@ -76,7 +76,7 @@ const wiringCases: readonly WiringCase[] = [
   {
     entryPath: "index.html",
     expected: [
-      '<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.1/dist/auto.iife.js" integrity="sha384-JuGykLjOrShj6DLEfTaMY7uJggRWggMp4miy9drpatbgNHs70YAIf/qhovRXyjPG" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>',
+      '<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.1/dist/auto.iife.js" integrity="sha384-KBg6uLlR2ZxjMluiz0+ykHF76mUzoEZT7KKuQEBxfD/cGKP27kBYLq1S1x8bldSt" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>',
       '<script type="text/plain" data-src="/opencookie-demo.js" data-oc-resource="opencookie-demo-script" data-oc-category="analytics"></script>',
       "</body>",
     ],
@@ -2723,7 +2723,7 @@ describe("browser binding integration", () => {
     await initializeProject(fixture.ports, { projectRoot: "/site", yes: true });
     const html = fixture.files.get("index.html") ?? "";
     expect(html).toContain(
-      '<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.1/dist/auto.iife.js" integrity="sha384-JuGykLjOrShj6DLEfTaMY7uJggRWggMp4miy9drpatbgNHs70YAIf/qhovRXyjPG" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>',
+      '<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.1/dist/auto.iife.js" integrity="sha384-KBg6uLlR2ZxjMluiz0+ykHF76mUzoEZT7KKuQEBxfD/cGKP27kBYLq1S1x8bldSt" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>',
     );
     expect(html).toContain(
       '<script type="text/plain" data-src="/opencookie-demo.js" data-oc-resource="opencookie-demo-script" data-oc-category="analytics"></script>',
