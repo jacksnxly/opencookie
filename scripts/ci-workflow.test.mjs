@@ -54,6 +54,14 @@ test("a push cannot cancel a run started by hand on the same ref", async () => {
   assert.notEqual(group("push", main), group("workflow_dispatch", main));
 });
 
+// The full mutation run has taken from 4 to more than 5 hours. GitHub stops a
+// hosted job at 6 hours; the 5 minutes left are for saving the caches.
+test("the release gates may use nearly all the time GitHub gives a job", async () => {
+  const workflow = await readFile(workflowUrl, "utf8");
+  const job = workflow.slice(workflow.indexOf("\n  release-gates:\n"));
+  assert.equal(/^ {4}timeout-minutes: (\d+)$/mu.exec(job)?.[1], "355");
+});
+
 test("the incremental mutation cache survives between runs", async () => {
   const workflow = await readFile(workflowUrl, "utf8");
   assert.match(
