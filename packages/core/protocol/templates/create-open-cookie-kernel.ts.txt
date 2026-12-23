@@ -317,9 +317,10 @@ function grantedPurposeIds(record: PersistedDecisionRecord) {
 /**
  * Whether the state found in the store holds only the decision a staged one
  * builds on: a tab that loads can stage its restore of that decision, or write
- * it back. This counts only for a choice that permits nothing new. A refusal
- * another tab repeats leaves the refused decision as it was, so a choice that
- * adds a purpose cannot tell the two apart.
+ * it back. This counts only for a choice that keeps nothing but purposes that
+ * decision granted. A refusal then always leaves another record. Where a choice
+ * adds a purpose, a refusal another tab repeats can leave the same one, and the
+ * two cannot be told apart.
  */
 function holdsBase(
   found: PersistedConsentState,
@@ -497,12 +498,17 @@ function onSettled(completion: Promise<unknown>, clear: () => void) {
   void completion.then(clear, clear);
 }
 
+type FailedWrite = StageWrite & { readonly f: NonNullable<StageWrite["f"]> };
 type StageWriteGuard = (expected: PersistedConsentState | null) => boolean;
 interface StageWrite {
   readonly f?: Extract<ConsentRuntimeDecisionDiagnostic["code"], `grant-${string}`>;
   readonly p?: PersistedConsentState | null;
-  readonly stored?: PersistedDecisionRecord | null;
-  readonly u?: true;
+  readonly stored?: PersistedDecisionRecord | null | undefined;
+  readonly u?: boolean;
+}
+
+function failed(result: StageWrite): result is FailedWrite {
+  return result.f !== undefined;
 }
 
 async function write(
@@ -510,6 +516,7 @@ async function write(
   expected: readonly (PersistedConsentState | null)[],
   candidate: PersistedConsentState,
   guard?: StageWriteGuard,
+  retries = 2,
 ): Promise<StageWrite> {
   for (const predecessor of unique(expected)) {
     if (guard && !guard(predecessor)) {
@@ -533,37 +540,22 @@ async function write(
         ...(stored && matches(readback, predecessor) ? {} : { u: true }),
       };
     } catch {
-      let active: PersistedConsentState | null | undefined;
-      try {
-        const observed = await store.read();
-        active = unique([candidate, ...expected]).find((state) =>
-          matches(observed, state),
-        );
-      } catch {
-        // A failed read leaves what the store holds unknown.
-      }
-      return active === undefined
-        ? { f: "grant-write-failed", p: predecessor, u: true }
-        : { f: "grant-write-failed", p: active };
+      const found = await look(store);
+      const known =
+        found !== undefined &&
+        [candidate, ...expected].some((state) => same(state, found));
+      return {
+        f: "grant-write-failed",
+        p: known ? found : predecessor,
+        u: !known,
+      };
     }
   }
-  try {
-    const found = stateIn(await store.read());
-    if (
-      found &&
-      holdsBase(found, candidate) &&
-      !same(found, expected[0] ?? null)
-    ) {
-      return await write(store, [found], candidate, guard);
-    }
-    const stored = storedRecord(found);
-    if (stored !== undefined) {
-      return { f: "grant-write-conflict" as const, stored };
-    }
-  } catch {
-    // A failed read leaves what the store holds unknown.
+  const found = await look(store);
+  if (retries && found && holdsBase(found, candidate)) {
+    return write(store, [found], candidate, guard, retries - 1);
   }
-  return { f: "grant-write-conflict" as const };
+  return { f: "grant-write-conflict", stored: storedRecord(found) };
 }
 
 async function clearFailedStage(
@@ -672,6 +664,15 @@ function stateIn(observed: Observed) {
   return captured.ok ? captured.state : undefined;
 }
 
+/** The state in the store, or undefined when it cannot be read. */
+async function look(store: CapturedConsentRuntimeKernelPorts["store"]) {
+  try {
+    return stateIn(await store.read());
+  } catch {
+    return undefined;
+  }
+}
+
 function matches(observed: Observed, expected: PersistedConsentState | null) {
   const state = stateIn(observed);
   return state !== undefined && same(state, expected);
@@ -693,30 +694,24 @@ async function restage(
   candidate: PersistedConsentState,
   guard?: StageWriteGuard,
   acceptConfirmedMissing = false,
-) {
-  let observed: Awaited<ReturnType<typeof store.read>>;
+): Promise<StageWrite> {
+  let found: PersistedConsentState | null | undefined;
   try {
-    observed = await store.read();
+    found = stateIn(await store.read());
   } catch {
-    return { f: "grant-readback-invalid" as const };
+    return { f: "grant-readback-invalid" };
   }
-  if (matches(observed, candidate)) return {};
-  const predecessor =
-    acceptConfirmedMissing && observed.status === "missing"
-      ? null
-      : unique([candidate, ...expected]).find((state) =>
-          matches(observed, state),
-        );
-  if (predecessor === undefined) {
-    const stored = storedRecord(stateIn(observed));
-    return stored === undefined
-      ? { f: "grant-write-conflict" as const, u: true as const }
-      : { f: "grant-write-conflict" as const, stored, u: true as const };
+  if (found && same(found, candidate)) return {};
+  if (
+    found === undefined ||
+    !(
+      (acceptConfirmedMissing && !found) ||
+      expected.some((state) => same(state, found))
+    )
+  ) {
+    return { f: "grant-write-conflict", stored: storedRecord(found), u: true };
   }
-  const result = await write(store, [predecessor], candidate, guard);
-  return result.f !== undefined && result.p === undefined
-    ? { ...result, p: predecessor }
-    : result;
+  return { p: found, ...(await write(store, [found], candidate, guard)) };
 }
 
 export function createOpenCookieKernel(
@@ -968,6 +963,15 @@ export function createOpenCookieKernel(
     });
     return completion;
   };
+  const stage = (
+    attempt: Attempt,
+    expected: readonly (PersistedConsentState | null)[],
+    staged: PersistedConsentState,
+  ) =>
+    trackStage(
+      attempt,
+      write(attempt.p.store, expected, staged, stageGuard(attempt)),
+    );
   const isTerminalTask = (owner: SignalOwner): owner is TerminalTask =>
     "i" in owner;
   const grantAuthority = (owner: SignalOwner | undefined) =>
@@ -1327,9 +1331,8 @@ export function createOpenCookieKernel(
     };
     const restored = await restage(attempt.p.store, [attempt.a], attempt.s);
     if (
-      restored.f === undefined ||
-      ("p" in restored &&
-        same(restored.p, attempt.s))
+      !restored.f ||
+      same(restored.p ?? null, attempt.s)
     ) {
       attempt.l = Object.freeze([attempt.s]);
       await settleCurrentState(attempt, attempt.s);
@@ -1391,14 +1394,12 @@ export function createOpenCookieKernel(
   };
   const failedStage = (
     attempt: Attempt,
-    failure: ConsentRuntimeDecisionDiagnostic,
+    { f: code, p: expected, stored, u: unsafe }: FailedWrite,
     staged: PersistedConsentState,
     previous: PersistedDecisionRecord | null,
-    expected: PersistedConsentState | null | undefined,
     retain = false,
-    unsafe = false,
-    stored?: PersistedDecisionRecord | null,
   ) => {
+    const failure = { code };
     let conservativePrevious =
       unsafe ||
       (expected === undefined && failure.code === "grant-write-conflict")
@@ -1774,6 +1775,7 @@ export function createOpenCookieKernel(
   const activation = async (
     attempt: Attempt,
     atomicBoundary: Promise<void>,
+    retries = 2,
   ): Promise<GrantActivationResult> => {
     const unconfirmed = (
       code: Extract<GrantActivationResult, { readonly code: string }>["code"],
@@ -1781,12 +1783,7 @@ export function createOpenCookieKernel(
       code,
       settle: () => rollbackActivation(attempt),
     });
-    let found: PersistedConsentState | null | undefined;
-    try {
-      found = stateIn(await attempt.p.store.read());
-    } catch {
-      // Unconfirmed below, as any state that cannot be read.
-    }
+    const found = await look(attempt.p.store);
     if (!found) return unconfirmed("grant-activation-unconfirmed");
     const already = same(found, attempt.a);
     if (!already && !same(found, attempt.s) && !holdsBase(found, attempt.s)) {
@@ -1816,23 +1813,26 @@ export function createOpenCookieKernel(
     }
     if (!already) {
       try {
-        const written = await (async () => {
-          attempt.G = atomicBoundary;
-          try {
-            return await attempt.p.store.compareAndSet(found, attempt.a);
-          } finally {
+        attempt.G = atomicBoundary;
+        const { status } = await attempt.p.store
+          .compareAndSet(found, attempt.a)
+          .finally(() => {
             if (attempt.G === atomicBoundary) attempt.G = undefined;
-          }
-        })();
+          });
+        const conflict = status === "conflict";
+        const stored = stateIn(await attempt.p.store.read());
         if (
-          (written.status !== "conflict" && written.status !== "written") ||
-          !matches(await attempt.p.store.read(), attempt.a)
+          !stored ||
+          !same(stored, attempt.a) ||
+          (!conflict && status !== "written")
         ) {
-          return unconfirmed(
-            written.status === "conflict"
-              ? "grant-activation-conflict"
-              : "grant-activation-unconfirmed",
-          );
+          return conflict && retries && stored && holdsBase(stored, attempt.s)
+            ? await activation(attempt, atomicBoundary, retries - 1)
+            : unconfirmed(
+                conflict
+                  ? "grant-activation-conflict"
+                  : "grant-activation-unconfirmed",
+              );
         }
       } catch {
         return unconfirmed("grant-activation-unconfirmed");
@@ -2716,15 +2716,7 @@ export function createOpenCookieKernel(
             attempt.p = ports();
             started = attempt;
             reserveAttempt(attempt, false);
-            const written = await trackStage(
-              attempt,
-              write(
-                attempt.p.store,
-                [result.state],
-                staged,
-                stageGuard(attempt),
-              ),
-            );
+            const written = await stage(attempt, [result.state], staged);
             if (attempt.x) {
               return { completion: correction(attempt) };
             }
@@ -3029,22 +3021,10 @@ export function createOpenCookieKernel(
     previousEffective: PersistedDecisionRecord | null,
     publicCompletion: boolean,
   ): Promise<TerminalPlan<ConsentRuntimeDecisionResult>> => {
-    const written = await trackStage(
-      attempt,
-      write(attempt.p.store, predecessors, staged, stageGuard(attempt)),
-    );
+    const written = await stage(attempt, predecessors, staged);
     if (attempt.x) return { completion: correction(attempt) };
-    if (written.f !== undefined) {
-      return failedStage(
-        attempt,
-        { code: written.f },
-        staged,
-        previousEffective,
-        written.p,
-        false,
-        written.u === true,
-        "stored" in written ? written.stored : undefined,
-      );
+    if (failed(written)) {
+      return failedStage(attempt, written, staged, previousEffective);
     }
     install(attempt, staged);
     const completion = schedule(attempt);
@@ -3723,16 +3703,13 @@ export function createOpenCookieKernel(
         attempts.delete(next);
         return completed(invalidated());
       }
-      if (restaged.f !== undefined) {
+      if (failed(restaged)) {
         return failedStage(
           next,
-          { code: restaged.f },
+          restaged,
           staged,
           effectivePersistedRecord(next.b.record, next.b.runtime),
-          "p" in restaged ? restaged.p : undefined,
           true,
-          restaged.u === true,
-          "stored" in restaged ? restaged.stored : undefined,
         );
       }
       next.l = Object.freeze([staged]);
@@ -3955,12 +3932,7 @@ export function createOpenCookieKernel(
   // run. A read that fails leaves the grant pending, which keeps everything
   // blocked.
   const settleAdopted = async (attempt: Attempt) => {
-    let state: PersistedConsentState | null | undefined;
-    try {
-      state = stateIn(await attempt.p.store.read());
-    } catch {
-      // Left pending below.
-    }
+    const state = await look(attempt.p.store);
     // Another tab's commit in progress is not a decision yet: adopting it
     // again would only conflict again, so the grant stays pending.
     if (state === undefined) return;
@@ -3998,7 +3970,23 @@ export function createOpenCookieKernel(
     // An adopted grant left pending (another tab's commit was in progress)
     // settles to what the store holds now, before a new adoption.
     await settleStuck("I");
+    const announced = pending;
+    if (announced && !announced.z) {
+      // An older copy changes nothing while this page's grant is announced:
+      // activating the grant writes over it. This look stays off the state
+      // lane, so a slow read does not hold that up.
+      const found = await look(announced.p.store);
+      return found && holdsBase(found, announced.s)
+        ? "unchanged"
+        : "unavailable";
+    }
     const ready = await queue(0, async () => {
+      // A tab whose own choice is not settled leaves the store alone, unless it
+      // holds nothing, or only what it read as expired. While the ports of a
+      // stored choice run, another tab can write an older one over it.
+      if (currentState && currentState !== lastExpired && unsettled()) {
+        return;
+      }
       // A withdrawal or rejection skips this queue. Remember the decision
       // before the read, and keep the old read if this tab decides meanwhile.
       const seenState = currentState;
@@ -4033,15 +4021,7 @@ export function createOpenCookieKernel(
       ) {
         return "unchanged" as const;
       }
-      if (!state || !base.adopted) return;
-      // A tab whose own choice is not settled leaves the store alone. While its
-      // grant is announced, an older copy changes nothing: activating the grant
-      // writes over it.
-      if (unsettled()) {
-        return pending && !pending.z && holdsBase(state, pending.s)
-          ? ("unchanged" as const)
-          : undefined;
-      }
+      if (!state || !base.adopted || unsettled()) return;
       if (takeOverUnreadStart && state.pendingGrant) {
         // The start missed this staged grant, so finish it exactly as that
         // start would have. Installing it pending keeps everything it permits
