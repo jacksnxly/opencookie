@@ -988,13 +988,10 @@ describe("recordConsentDecision", () => {
         get: () => values[Math.min(reads++, values.length - 1)],
       });
 
-      expect(
-        recordConsentDecision(
-          undefined,
-          policy,
-          command as RecordDecisionCommand,
-        ),
-      ).toEqual({ issues: [issue], ok: false });
+      expect(recordConsentDecision(undefined, policy, command)).toEqual({
+        issues: [issue],
+        ok: false,
+      });
       expect(reads).toBe(0);
     },
   );
