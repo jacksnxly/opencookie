@@ -962,37 +962,24 @@ export function createVanillaBrowserRuntime(
     // A stored value the tab already knows can still leave an adopted grant
     // pending, when another tab's commit ended at that value. Refreshing
     // settles it and leaves a grant whose broadcast is in flight alone.
-    if (
-      stored === known &&
-      baseline === knownDecision &&
-      !destroyed &&
-      client.getSnapshot().pendingGrant !== undefined
-    ) {
-      void client.refresh().catch(reportError);
+    if (destroyed || baseline !== knownDecision) return;
+    if (stored === known) {
+      if (client.getSnapshot().pendingGrant !== undefined) {
+        void client.refresh().catch(reportError);
+      }
       return;
     }
     // A comparison that started earlier can reload while this read is in flight.
-    if (
-      (reloadedFor !== undefined && stored === reloadedFor.stored) ||
-      destroyed ||
-      baseline !== knownDecision ||
-      stored === known
-    ) {
-      return;
-    }
-    const adopt = client.adoptStoredDecision;
-    if (adopt === undefined) {
-      requestReload(stored);
-      return;
-    }
+    if (reloadedFor !== undefined && reloadedFor.stored === stored) return;
     try {
-      const result = await adopt();
+      // A client that cannot adopt answers as one that is busy.
+      const result = await client.adoptStoredDecision?.();
       // A comparison that finished first remembers this stored value.
-      if (reloadedFor !== undefined && stored === reloadedFor.stored) return;
+      if (reloadedFor !== undefined && reloadedFor.stored === stored) return;
       // The public destroy callback can change this state while adoption awaits.
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (destroyed) return;
-      if (result === "unavailable") {
+      if (result === undefined || result === "unavailable") {
         requestReload(stored);
         return;
       }
