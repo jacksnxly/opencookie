@@ -543,6 +543,19 @@ describe("a choice another tab's load overlaps", () => {
     await expect(look).resolves.toBe("unchanged");
   });
 
+  it("does not count as settled to a look after it failed", async () => {
+    const { older, page, storage } = await accepted();
+    page.disk.full = true;
+    await expect(
+      page.client.savePreferences(["analytics"]),
+    ).resolves.toMatchObject({ outcome: "pending" });
+    storage.set(KEY, older);
+
+    await expect(page.client.adoptStoredDecision()).resolves.toBe(
+      "unavailable",
+    );
+  });
+
   it("does not make a look wait for a read when it adds a purpose", async () => {
     const storage = new Map<string, string>();
     const page = tab("page", storage, { now: 1_700_000_000_000 });
