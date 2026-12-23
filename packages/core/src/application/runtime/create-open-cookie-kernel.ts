@@ -767,6 +767,14 @@ export function createOpenCookieKernel(
       context.resolveAccess,
       optOut,
     );
+  // Whether a runtime permits a purpose the other does not.
+  const permitsMore = (
+    runtime: ConsentRuntimeProjection,
+    than = snapshot.runtime,
+  ) =>
+    runtime.permittedPurposeIds.some(
+      (id) => !than.permittedPurposeIds.includes(id),
+    );
   const reproject = (attempt: Attempt, at = Math.max(now(), attempt.h)) => {
     const safe = narrowest(
       effectivePersistedRecord(attempt.b.record, attempt.b.runtime),
@@ -1861,18 +1869,7 @@ export function createOpenCookieKernel(
           }
         })();
         if (written.status === "conflict") {
-          const raced = await attempt.p.store.read();
-          if (raced.status === "missing") {
-            return unconfirmed("grant-activation-conflict");
-          }
-          if (raced.status !== "stored") {
-            return unconfirmed("grant-activation-conflict");
-          }
-          const captured = snapshotPersistedConsentState(raced.state);
-          if (!captured.ok) {
-            return unconfirmed("grant-activation-conflict");
-          }
-          if (!persistedConsentStatesEqual(captured.state, attempt.a)) {
+          if (!matches(await attempt.p.store.read(), attempt.a)) {
             return unconfirmed("grant-activation-conflict");
           }
           already = true;
@@ -1880,11 +1877,7 @@ export function createOpenCookieKernel(
           return unconfirmed("grant-activation-unconfirmed");
         }
         if (!already) {
-          const readback = await attempt.p.store.read();
-          if (
-            readback.status !== "stored" ||
-            !persistedConsentStatesEqual(frozenState(readback.state), attempt.a)
-          ) {
+          if (!matches(await attempt.p.store.read(), attempt.a)) {
             return unconfirmed("grant-activation-unconfirmed");
           }
         }
@@ -2414,7 +2407,6 @@ export function createOpenCookieKernel(
     }
     const adoptedMissing = currentState === null;
     const runtimeBefore = snapshot.runtime;
-    const permittedBefore = runtimeBefore.permittedPurposeIds;
     const statusBefore = snapshot.lastPersistenceStatus;
     attempt.x = true;
     blockAttempt(attempt);
@@ -2458,10 +2450,7 @@ export function createOpenCookieKernel(
         // An empty store is not the page's record. The page keeps the
         // status it showed and permits nothing it did not permit.
         const runtime =
-          adoptedMissing &&
-          candidate.permittedPurposeIds.some(
-            (purposeId) => !permittedBefore.includes(purposeId),
-          )
+          adoptedMissing && permitsMore(candidate, runtimeBefore)
             ? runtimeBefore
             : candidate;
         snapshot = makeSnapshot(
@@ -3432,10 +3421,7 @@ export function createOpenCookieKernel(
           // counted only after its read back. A failed write stays pending
           // with grant-write-failed and keeps what the page permitted.
           const widens = (record: ConsentRecord) =>
-            runtimeFor(record, at).permittedPurposeIds.some(
-              (purposeId) =>
-                !snapshot.runtime.permittedPurposeIds.includes(purposeId),
-            );
+            permitsMore(runtimeFor(record, at));
           if (prepared.k === "same" && active && base) {
             // Only a load restore, which has no command yet, is retried in
             // place, unless this choice ended it.
@@ -4121,19 +4107,27 @@ export function createOpenCookieKernel(
       }
       // The stored decision is the one this page has. Another tab's choice that
       // is only staged over it is no decision yet, so it changes nothing here
-      // until it is stored, unless it refuses something this page permits.
+      // until it is stored. That holds while both permit all this page does, as
+      // this page's policy and the later of the two clocks read them.
       const candidate = stagedCandidate(state);
+      const at = Math.max(now(), stateTime(state));
+      const runtime = runtimeFor(record, at, optOut);
       if (
-        (currentState || !state.record) &&
+        (currentState || !record) &&
         same({ ...state, ...currentState }, state) &&
-        snapshot.runtime.permittedPurposeIds.every(
-          (id) => !candidate || candidate.decisions[id] === "granted",
-        )
+        (!state.pendingGrant ||
+          !(
+            permitsMore(snapshot.runtime, runtime) ||
+            (candidate &&
+              permitsMore(
+                snapshot.runtime,
+                runtimeFor(toConsentRecord(candidate), at),
+              ))
+          ))
       ) {
         return "unchanged" as const;
       }
       if (!record) return;
-      const runtime = runtimeFor(record, now());
       const reconciliation = runtime.policyReconciliation;
       if (
         !takeOverUnreadStart &&
@@ -4145,10 +4139,7 @@ export function createOpenCookieKernel(
       ) {
         return;
       }
-      const widens = runtime.permittedPurposeIds.some(
-        (purposeId) =>
-          !snapshot.runtime.permittedPurposeIds.includes(purposeId),
-      );
+      const widens = permitsMore(runtime);
       // A tab that loads while this one saves a refusal can still read the old
       // decision and write it back over the refusal. An older revision of the
       // decision this page shows is no newer choice, so it never permits more

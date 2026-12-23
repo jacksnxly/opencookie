@@ -276,10 +276,8 @@ describe("adopting while another tab's choice is only staged", () => {
     const storage = new Map<string, string>();
     const other = await opened("other", storage, ["analytics"]);
     await other.client.acceptAll();
-    const later = tab("later", storage);
+    const later = await opened("later", storage, ["analytics"]);
     later.setClock(1_700_000_000_000 + 2 * 86_400_000);
-    await later.client.initialize();
-    await flush();
     later.holds.broadcast = new Promise<void>(() => undefined);
     void later.client.acceptAll();
     await flush();
