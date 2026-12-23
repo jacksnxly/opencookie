@@ -76,6 +76,8 @@ interface Options {
    * the page makes once that port heard a grant until this promise resolves.
    */
   readonly writes?: Promise<void>;
+  /** The page's second read reports that the store cannot be read. */
+  readonly unreadable?: boolean;
   /** Runs before each write of the page: holds it, or makes it fail. */
   readonly beforeWrite?: () => Promise<void>;
 }
@@ -172,7 +174,10 @@ function failedStart(options: Options = {}) {
   // The decision is stored just before the page's first read fails, as if
   // another tab had stored it while this page loaded.
   const client = create("page", async (...args) => {
-    if ((reads += 1) > 1) return inner.read(...args);
+    if ((reads += 1) === 2 && options.unreadable === true) {
+      return { reason: "read-failed", status: "invalid" };
+    }
+    if (reads > 1) return inner.read(...args);
     if (options.stored !== undefined) await storeElsewhere(options.stored);
     throw new Error("The decision store is offline.");
   });
@@ -970,6 +975,33 @@ describe("a page that started from a record and whose first read failed", () => 
     ).resolves.toMatchObject({ outcome: "rejected" });
     await settle();
 
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    page.mounted.destroy();
+    page.window.close();
+  });
+
+  it("reloads only once the refusal is stored when its own read fails too", async () => {
+    let write = (): void => undefined;
+    const written = new Promise<void>((resolve) => {
+      write = resolve;
+    });
+    const page = failedStart({
+      beforeWrite: () => written,
+      initialRecord: "analytics",
+      stored: "grant",
+      unreadable: true,
+    });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+
+    const choice = page.client.rejectAll();
+    await settle();
+    expect(page.reload).not.toHaveBeenCalled();
+
+    write();
+    await choice;
+    await settle();
+    expect(page.client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
     expect(page.reload).toHaveBeenCalledTimes(1);
     page.mounted.destroy();
     page.window.close();
