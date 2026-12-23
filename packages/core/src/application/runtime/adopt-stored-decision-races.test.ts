@@ -685,4 +685,23 @@ describe("a refusal in a tab that has not heard of another tab's choice", () => 
       },
     });
   });
+
+  it("goes on from its own newer revision when the store holds an older copy", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    await refusing.client.initialize();
+    await refusing.client.acceptAll();
+    const older = storage.get("opencookie.consent") ?? "";
+    await refusing.client.rejectAll();
+    await refusing.client.acceptAll();
+    storage.set("opencookie.consent", older);
+
+    await refusing.client.rejectAll();
+
+    expect(refusing.named.at(-1)).toBe("receipt 4 confirmed");
+    expect(JSON.parse(storage.get("opencookie.consent") ?? "")).toMatchObject({
+      record: { method: "reject-all", revision: 4 },
+    });
+  });
 });
