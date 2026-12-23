@@ -426,12 +426,30 @@ describe("a choice another tab's load overlaps", () => {
     expect(storage.get(KEY)).toBe(refused);
   });
 
-  it("ends when two copies of the older choice keep taking turns", async () => {
+  it("is stored when that load finishes just as the choice is activated", async () => {
+    const { clock, older, page, storage } = await accepted();
+    const release = page.hold("broadcast");
+    const saved = page.client.savePreferences(["analytics"]);
+    await wait(20);
+    storage.set(KEY, COPIES[1][1](older));
+    page.disk.beforeWrite = () => {
+      page.disk.beforeWrite = () => undefined;
+      storage.set(KEY, older);
+    };
+    release();
+
+    await expect(saved).resolves.toMatchObject({ outcome: "committed" });
+    await expectOnlyAnalytics(storage, clock, page.client);
+  });
+
+  it("ends when loads keep staging the older choice", async () => {
     const { older, page, storage } = await accepted();
     let writes = 0;
     page.disk.beforeWrite = () => {
       writes += 1;
-      if (writes < 50) storage.set(KEY, COPIES[writes % 2 ? 1 : 0][1](older));
+      if (writes > 50) return;
+      const transitionId = `transition-start-${String(writes)}`;
+      storage.set(KEY, staged(older, { kind: "restore", transitionId }));
     };
 
     await page.client.savePreferences(["analytics"]);
