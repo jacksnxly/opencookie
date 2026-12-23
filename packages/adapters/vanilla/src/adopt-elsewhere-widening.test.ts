@@ -5,6 +5,7 @@ import {
   createPolicySnapshot,
   definePolicy,
   defineResourcePolicy,
+  type DecisionStore,
   type OpenCookie,
 } from "@opencookie-dev/core";
 import { Window } from "happy-dom";
@@ -31,6 +32,30 @@ function declare(document: Document, purpose: string, prefix: string) {
   script.dataset["ocStores"] = `local:${prefix}_*`;
   script.textContent = `globalThis.__widening_${purpose} = true`;
   document.body.append(script);
+}
+
+// A store whose write takes a while, as a remote store's would.
+function slowWrites(
+  holds: {
+    readonly answerMs?: number | undefined;
+    readonly writeMs?: number | undefined;
+  },
+  store: DecisionStore,
+): DecisionStore {
+  return {
+    ...store,
+    compareAndSet: async (expected, next) => {
+      if (holds.writeMs !== undefined) {
+        await new Promise((resolve) => setTimeout(resolve, holds.writeMs));
+      }
+      const { answerMs } = holds;
+      const answer = await store.compareAndSet(expected, next);
+      if (answerMs !== undefined) {
+        await new Promise((resolve) => setTimeout(resolve, answerMs));
+      }
+      return answer;
+    },
+  };
 }
 
 function openTab(name: string, shared: Map<string, string>) {
@@ -60,7 +85,12 @@ function openTab(name: string, shared: Map<string, string>) {
   });
   declare(document, "analytics", "an");
   declare(document, "marketing", "mk");
-  const holds: { broadcast?: Promise<void>; failBroadcast?: boolean } = {};
+  const holds: {
+    broadcast?: Promise<void>;
+    failBroadcast?: boolean;
+    writeMs?: number | undefined;
+    answerMs?: number | undefined;
+  } = {};
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
     operations: [{ id: "aggregate-measurement" }],
@@ -108,11 +138,14 @@ function openTab(name: string, shared: Map<string, string>) {
         }),
         reconcile: ports.reconcile,
         resourcePolicy: resourcePolicy.resourcePolicy,
-        store: createLocalStorageDecisionStore({
-          key: KEY,
-          schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
-          storage: ports.storage,
-        }),
+        store: slowWrites(
+          holds,
+          createLocalStorageDecisionStore({
+            key: KEY,
+            schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+            storage: ports.storage,
+          }),
+        ),
       });
       return client;
     },
@@ -493,6 +526,52 @@ describe("a refusal another tab's start overwrote with an older copy", () => {
   });
 });
 
+describe("a choice made while an older copy is being put right", () => {
+  // The slow store takes the older copy's repair late, or answers late.
+  it.each(["writeMs", "answerMs"] as const)(
+    "is never undone (%s)",
+    async (slow) => {
+      const shared = new Map<string, string>();
+      const page = openTab("page", shared);
+      for (const script of page.document.querySelectorAll("script")) {
+        script.remove();
+      }
+      const mount = page.binding.mount({ document: page.document });
+      await mount.ready;
+      await page.client.acceptAll();
+      await settle();
+      const accepted = shared.get(KEY) ?? "";
+      await page.client.savePreferences(["analytics"]);
+      await settle();
+      const partial = shared.get(KEY) ?? "";
+
+      page.holds[slow] = 400;
+      shared.set(KEY, accepted);
+      page.window.dispatchEvent(new page.window.Event("storage"));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      // The new choice does not wait for the slow repair.
+      page.holds[slow] = undefined;
+      await page.client.rejectAll();
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      const { lastPersistenceStatus, runtime } = page.client.getSnapshot();
+      const refused = shared.get(KEY);
+      expect(runtime.permittedPurposeIds).toEqual([]);
+      // A refusal the store did not take is shown as not saved.
+      expect(lastPersistenceStatus).toBe(
+        slow === "writeMs" ? "failed" : "confirmed",
+      );
+
+      shared.set(KEY, partial);
+      page.window.dispatchEvent(new page.window.Event("storage"));
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+
+      if (slow === "answerMs") expect(shared.get(KEY)).toBe(refused);
+      expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+      mount.destroy();
+    },
+  );
+});
+
 describe("the same decision stored again in another spelling", () => {
   it("keeps what is still allowed when the page's banner goes", async () => {
     const shared = new Map<string, string>();
@@ -537,4 +616,56 @@ describe("the same decision stored again in another spelling", () => {
 
     expect(page.window.localStorage.getItem("an_1")).toBeNull();
   });
+});
+
+describe("a banner mounted again while the store holds what the page has not adopted", () => {
+  // The first banner goes, the store changes, and the next banner reads it.
+  async function remounted(stored: "a refusal" | "nothing") {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    const first = page.binding.mount({ document: page.document });
+    await first.ready;
+    await page.client.acceptAll();
+    await settle();
+    const accepted = shared.get(KEY) ?? "";
+    first.destroy();
+    await settle();
+    if (stored === "nothing") {
+      shared.delete(KEY);
+    } else {
+      const other = openTab("other", shared);
+      const mount = other.binding.mount({ document: other.document });
+      await mount.ready;
+      await other.client.rejectAll();
+      await settle();
+      mount.destroy();
+    }
+    const changed = shared.get(KEY);
+    const second = page.binding.mount({ document: page.document });
+    await second.ready;
+    page.reload.mockClear();
+    const store = async (value: string | undefined) => {
+      if (value === undefined) shared.delete(KEY);
+      else shared.set(KEY, value);
+      page.window.dispatchEvent(new page.window.Event("storage"));
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    };
+    return { accepted, changed, page, second, store };
+  }
+
+  it.each(["a refusal", "nothing"] as const)(
+    "hears %s that comes back after the accepted copy",
+    async (stored) => {
+      const { accepted, changed, page, second, store } =
+        await remounted(stored);
+      await store(accepted);
+      await store(changed);
+
+      const { permittedPurposeIds } = page.client.getSnapshot().runtime;
+      expect(
+        permittedPurposeIds.length === 0 || page.reload.mock.calls.length > 0,
+      ).toBe(true);
+      second.destroy();
+    },
+  );
 });
