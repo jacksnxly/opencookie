@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   createOpenCookie,
+  type ConsentRuntimeTransitionEffect,
   type DecisionStore,
   type OpenCookie,
   type PersistedConsentState,
@@ -21,6 +22,7 @@ import { persistedConsentStatesEqual } from "./persisted-consent-record.js";
 
 type Choice = "accept" | "nothing" | "reject" | "save" | "withdraw";
 type Port = "broadcast" | "reconcile";
+type Effect = ConsentRuntimeTransitionEffect;
 
 const choose: Record<Choice, (client: OpenCookie) => Promise<unknown>> = {
   accept: (client) => client.acceptAll(),
@@ -128,9 +130,14 @@ afterEach(() => {
   Reflect.defineProperty(Promise.prototype, "then", then);
 });
 
-describe.each(["broadcast", "reconcile"] as const)(
-  "two more refusals while %s applies the one that replaced a grant",
-  (held: Port) => {
+describe.each([
+  ["broadcast", "applies"],
+  ["broadcast", "fails to apply"],
+  ["reconcile", "applies"],
+  ["reconcile", "fails to apply"],
+] as const)(
+  "two more refusals while %s %s the one that replaced a grant",
+  (held: Port, does) => {
     describe.each(["accept", "save"] as const)("after %s", (grant) => {
       it.each([
         ["nothing", "reject", "nothing"],
@@ -147,10 +154,17 @@ describe.each(["broadcast", "reconcile"] as const)(
           const heard = deferred();
           const memory = memoryStore();
           let generated = 0;
-          const port = (name: Port) => async () => {
+          let failed = false;
+          const heardLast: Partial<Record<Port, readonly string[]>> = {};
+          const port = (name: Port) => async (effect: Effect) => {
+            heardLast[name] = effect.runtime.permittedPurposeIds;
             if (name !== held) return;
             heard.resolve();
             await release.promise;
+            if (does === "fails to apply" && !failed) {
+              failed = true;
+              throw new Error("The port is unavailable.");
+            }
           };
           const client = createOpenCookie({
             broadcast: port("broadcast"),
@@ -167,7 +181,7 @@ describe.each(["broadcast", "reconcile"] as const)(
           choices.push(choose[second](client), choose[third](client));
           await new Promise((resolve) => setTimeout(resolve, 5));
           release.resolve();
-          const ended = Promise.all(choices).then(() => "all ended");
+          const ended = Promise.allSettled(choices).then(() => "all ended");
           const late = new Promise((resolve) => {
             setTimeout(() => {
               resolve("a choice never ends");
@@ -175,6 +189,13 @@ describe.each(["broadcast", "reconcile"] as const)(
           });
           await expect(Promise.race([ended, late])).resolves.toBe("all ended");
           expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+          expect(memory.stored()?.record?.decisions).toEqual({
+            analytics: "denied",
+            personalization: "denied",
+          });
+          expect(memory.stored()?.pendingGrant).toBeUndefined();
+          expect(heardLast).toEqual({ broadcast: [], reconcile: [] });
+          await client.refresh();
           await expect(client.acceptAll()).resolves.toMatchObject({
             outcome: "committed",
           });
