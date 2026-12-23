@@ -202,7 +202,7 @@ interface CommandIntent {
   h?: "aftercare" | ExpiryPort;
   // Made while the region profile's opt-out default showed.
   i?: boolean;
-  j?: readonly PersistedConsentState[];
+  j?: PersistedConsentState[];
   k?: readonly PersistedConsentState[];
   l?: true;
   m?: true;
@@ -2386,9 +2386,7 @@ export function createOpenCookieKernel(
         !same(result.state, kept.state) &&
         retired(intent, result.state)
       ) {
-        if (!intent.j?.some((state) => same(state, result.state))) {
-          intent.j = Object.freeze([...(intent.j ?? EMPTY), result.state]);
-        }
+        (intent.j ??= []).push(result.state);
         return kept;
       }
       const record = result.state.record
@@ -2501,6 +2499,7 @@ export function createOpenCookieKernel(
     );
     const captured = ports();
     let candidate = frozenState({ record: prepared.c });
+    const cleanupStates = (intent.j ??= []);
     const previousTerminal = terminalPending;
     const predecessors = frontier([
       ...(previousTerminal ? [previousTerminal.c] : EMPTY),
@@ -2564,7 +2563,7 @@ export function createOpenCookieKernel(
     >({
       broadcast: () => terminalPort("broadcast", task.e),
       candidate,
-      cleanupStates: intent.j,
+      cleanupStates,
       commit: (status) => {
         if (terminalPending === task) {
           if (status === "confirmed") intent.k = retiredStates;
@@ -2647,6 +2646,10 @@ export function createOpenCookieKernel(
         if (observed.status !== "stored") return undefined;
         const found = frozenState(observed.state);
         const last = found.record;
+        // A refusal found there stays when this one cannot be saved over it.
+        if (found.pendingGrant || (last && grantedPurposeIds(last).length)) {
+          cleanupStates.push(found);
+        }
         if (
           last &&
           (last.recordId !== prepared.c.recordId ||

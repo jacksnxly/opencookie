@@ -565,4 +565,21 @@ describe("a refusal in a tab that has not heard of another tab's choice", () => 
       expect(refusing.named.at(-1)).toBe("receipt 4 confirmed");
     },
   );
+
+  it("leaves the refusal it finds when saving over it fails", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    const other = tab("other", storage, clock);
+    await refusing.client.initialize();
+    await refusing.client.acceptAll();
+    await other.client.initialize();
+    await other.client.rejectAll();
+    const stored = storage.get("opencookie.consent");
+    refusing.disk.full = true;
+
+    await refusing.client.withdrawConsent();
+
+    expect(storage.get("opencookie.consent")).toBe(stored);
+  });
 });
