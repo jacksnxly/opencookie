@@ -7,6 +7,7 @@ import {
   createPolicySnapshot,
   definePolicy,
   defineResourcePolicy,
+  type ConsentDomainEvent,
   type DecisionStore,
 } from "../../index.js";
 
@@ -49,6 +50,7 @@ function tab(
   const calls: string[] = [];
   // The record each signal and receipt named, by its place in the history.
   const named: string[] = [];
+  const told: ConsentDomainEvent[] = [];
   let writes = 0;
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
@@ -89,13 +91,10 @@ function tab(
   const client = createOpenCookie({
     broadcast: ({ events, record }) => {
       calls.push("broadcast");
-      for (const decided of [record, ...events]) {
-        if (decided) {
-          named.push(
-            `broadcast ${decided.recordId} ${String(decided.revision)}`,
-          );
-        }
+      if (record) {
+        named.push(`broadcast ${record.recordId} ${String(record.revision)}`);
       }
+      told.push(...events);
       return Promise.resolve();
     },
     consentDurationMs,
@@ -137,7 +136,7 @@ function tab(
       disk,
     ),
   });
-  return { calls, client, disk, named, reads, writes: () => writes };
+  return { calls, client, disk, named, reads, told, writes: () => writes };
 }
 
 describe("adoption against a slow read and the clock", () => {
@@ -335,11 +334,20 @@ describe("a refusal in a tab that has not heard of another tab's choice", () => 
       lastPersistenceStatus: "confirmed",
       record: { recordId: chosen?.recordId, revision: 2 },
     });
-    // What goes out names the record that is stored.
+    // What goes out names the record that is stored, and what changed in it.
     const recordId = String(chosen?.recordId);
-    expect(new Set(refusing.named)).toEqual(
-      new Set([`broadcast ${recordId} 2`, "receipt 2 confirmed"]),
-    );
+    expect(refusing.named).toEqual([
+      `broadcast ${recordId} 2`,
+      "receipt 2 confirmed",
+    ]);
+    expect(refusing.told).toMatchObject([
+      {
+        changes: [{ from: "granted", purposeId: "analytics", to: "denied" }],
+        recordId,
+        revision: 2,
+        type: "ConsentChanged",
+      },
+    ]);
     // The tab that chose takes the refusal over.
     expect(await choosing.client.adoptStoredDecision()).toBe("adopted");
     expect(choosing.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
@@ -392,5 +400,93 @@ describe("a refusal in a tab that has not heard of another tab's choice", () => 
       lastPersistenceStatus: "failed",
       runtime: { permittedPurposeIds: [] },
     });
+  });
+
+  // A tab that shows a refusal, or nothing yet, has nothing of its own to save.
+  it.each([
+    ["reject all", (client) => client.rejectAll()],
+    ["withdrawal", (client) => client.withdrawConsent()],
+    ["empty save", (client) => client.savePreferences([])],
+  ] as const satisfies readonly (readonly [
+    string,
+    (client: ReturnType<typeof tab>["client"]) => Promise<unknown>,
+  ])[])(
+    "is saved though the tab already shows a refusal (%s)",
+    async (_name, refuse) => {
+      for (const shown of ["refusal", "nothing"] as const) {
+        for (const choice of ["stored", "being saved"] as const) {
+          const storage = new Map<string, string>();
+          const clock = { now: 1_700_000_000_000 };
+          const refusing = tab("refusing", storage, clock);
+          await refusing.client.initialize();
+          if (shown === "refusal") await refusing.client.rejectAll();
+          const choosing = tab("choosing", storage, clock);
+          await choosing.client.initialize();
+          clock.now += 1_000;
+          let refusal: Promise<unknown> | undefined;
+          const before = storage.get("opencookie.consent");
+          const unsubscribe = choosing.client.subscribe(() => {
+            if (
+              choice === "being saved" &&
+              storage.get("opencookie.consent") !== before
+            ) {
+              refusal ??= refuse(refusing.client);
+            }
+          });
+          await choosing.client.acceptAll();
+          clock.now += 1_000;
+          await (refusal ?? refuse(refusing.client));
+          unsubscribe();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+
+          await refusing.client.adoptStoredDecision();
+          await choosing.client.adoptStoredDecision();
+          const next = tab("next", storage, clock);
+          await next.client.initialize();
+          for (const { client } of [refusing, choosing, next]) {
+            expect({
+              choice,
+              permitted: client.getSnapshot().runtime.permittedPurposeIds,
+              shown,
+            }).toEqual({ choice, permitted: [], shown });
+          }
+        }
+      }
+    },
+  );
+
+  it("writes nothing when the store holds a refusal too", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    const other = tab("other", storage, clock);
+    await refusing.client.initialize();
+    await refusing.client.rejectAll();
+    await other.client.initialize();
+    await other.client.acceptAll();
+    await other.client.rejectAll();
+    const stored = storage.get("opencookie.consent");
+    const writes = refusing.writes();
+
+    expect((await refusing.client.rejectAll()).outcome).toBe("unchanged");
+
+    expect(refusing.writes()).toBe(writes);
+    expect(storage.get("opencookie.consent")).toBe(stored);
+  });
+
+  it("leaves nothing that permits more when saving over that choice fails", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    const choosing = tab("choosing", storage, clock);
+    await refusing.client.initialize();
+    await choosing.client.initialize();
+    await choosing.client.acceptAll();
+    refusing.disk.full = true;
+
+    await refusing.client.rejectAll();
+
+    expect(refusing.client.getSnapshot().lastPersistenceStatus).toBe("failed");
+    expect(storage.size).toBe(0);
   });
 });

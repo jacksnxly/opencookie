@@ -221,7 +221,8 @@ describe("createOpenCookie", () => {
     await expect(client.withdrawConsent()).resolves.toMatchObject({
       outcome: "not-applicable",
     });
-    expect(memory.readCount()).toBe(1);
+    // The start, then one look for a choice another tab stored since.
+    expect(memory.readCount()).toBe(2);
   });
 
   it("initializes once, remains an external store, and publishes one subscriber update", async () => {

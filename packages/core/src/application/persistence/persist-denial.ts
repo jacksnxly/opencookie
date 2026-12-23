@@ -85,10 +85,15 @@ export async function persistDenialState<State>(
   const attempts = predecessors.map(
     (expected) => [expected, command.candidate] as const,
   );
+  let rebased: readonly State[] = [];
   for (let index = 0; index <= attempts.length; index += 1) {
     try {
-      const attempt = attempts[index] ?? (await command.rebase?.());
-      if (attempt === undefined) break;
+      let attempt = attempts[index];
+      if (attempt === undefined) {
+        const found = await command.rebase?.();
+        if (found === undefined) break;
+        attempt = rebased = found;
+      }
       const result = await store.compareAndSet(...attempt);
       if (result.status === "written") {
         return { diagnostics: Object.freeze(diagnostics), status: "confirmed" };
@@ -115,6 +120,7 @@ export async function persistDenialState<State>(
         command.candidate,
         ...predecessors.filter((state) => state !== null),
         ...(command.cleanupStates ?? []),
+        ...rebased,
       ],
       command.equals,
     );
