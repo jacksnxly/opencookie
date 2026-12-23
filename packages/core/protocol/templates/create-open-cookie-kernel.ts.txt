@@ -3983,24 +3983,24 @@ export function createOpenCookieKernel(
     });
   };
   const adoptionBusy = () =>
-    pending !== undefined ||
-    staging !== undefined ||
-    reserved !== undefined ||
-    running !== undefined ||
-    terminalPending !== undefined ||
-    initializingTerminal !== undefined ||
-    expiry !== undefined ||
-    activeExpiry !== undefined;
+    pending ??
+    staging ??
+    reserved ??
+    running ??
+    terminalPending ??
+    initializingTerminal ??
+    expiry ??
+    activeExpiry;
   const adoptStoredDecision = async (): Promise<OpenCookieAdoptionResult> => {
     await initialize();
     // An adopted grant left pending (another tab's commit was in progress)
     // settles to what the store holds now, before a new adoption.
     await settleStuck("I");
     const ready = await queue(0, async () => {
-      // A tab whose own grant is still being saved leaves the store alone. Any
-      // other can read it, whatever it is busy with: while the ports of a saved
+      // A tab whose own grant or refusal is still being saved leaves the store
+      // alone. Any other can read it, whatever it is busy with: while the ports of a saved
       // choice run, another tab can write an older one over it.
-      if (currentState?.pendingGrant && adoptionBusy()) return;
+      if (terminalPending?.s || (currentState?.pendingGrant && adoptionBusy())) return;
       // A withdrawal or rejection skips this queue. Remember the decision
       // before the read, and keep the old read if this tab decides meanwhile.
       const seenState = currentState;
@@ -4080,19 +4080,19 @@ export function createOpenCookieKernel(
       const widens = permitsMore(runtime);
       // A tab that loads while this one saves a refusal can still read the old
       // decision and write it back over the refusal. A copy of the decision
-      // this page shows is older when neither its revision nor its time is
-      // later and one of them is earlier: a refusal of a grant that was still
-      // being saved has that grant's revision, and a coarse clock gives two
-      // choices one time. An older copy never permits more than the page does:
-      // what this tab last stored goes back. When the write fails, the page
-      // still keeps what the visitor chose.
+      // this page shows is older when it was made earlier, or at the same time
+      // with an earlier revision. The revision alone cannot tell: a refusal of
+      // a grant that was still being saved has that grant's revision. An older
+      // copy never permits more than the page does: what this tab last stored
+      // goes back. When the write fails, the page still keeps what the visitor
+      // chose.
       if (
         (known && !state.pendingGrant) ||
         (widens &&
           !candidate &&
           snapshot.record?.recordId === record.recordId &&
-          snapshot.record.revision >= record.revision &&
-          recordTime(snapshot.record) + snapshot.record.revision - record.revision >
+          recordTime(snapshot.record) +
+            Number(snapshot.record.revision > record.revision) >
             recordTime(record) &&
           // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the write answers even when it fails, and either answer keeps the refusal
           (await write(options.store, [state], seenState ?? state)))

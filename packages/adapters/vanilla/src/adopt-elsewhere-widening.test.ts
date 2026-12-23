@@ -656,6 +656,41 @@ describe("the same decision stored again in another spelling", () => {
     expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
   });
 
+  it.each([
+    ["cannot answer while a refusal is being stored", false],
+    ["fails", true],
+  ])(
+    "does not reload for a value it knows when the look %s",
+    async (_name, fails) => {
+      const shared = new Map<string, string>();
+      const page = openTab("page", shared);
+      const mount = page.binding.mount({ document: page.document });
+      await mount.ready;
+      await page.client.savePreferences([]);
+      await page.client.savePreferences(["analytics"]);
+      await settle();
+      const known = shared.get(KEY);
+      const look = vi.fn(() =>
+        fails
+          ? Promise.reject(new Error("store unavailable"))
+          : Promise.resolve("unavailable" as const),
+      );
+      page.adoption.override = look;
+      page.window.dispatchEvent(new page.window.Event("storage"));
+      await vi.waitFor(
+        () => {
+          expect(look).toHaveBeenCalled();
+        },
+        { interval: 20, timeout: 2_000 },
+      );
+      await settle();
+
+      expect(shared.get(KEY)).toBe(known);
+      expect(page.reload).not.toHaveBeenCalled();
+      mount.destroy();
+    },
+  );
+
   it("keeps nothing when the store is emptied right after the page has looked", async () => {
     const shared = new Map<string, string>();
     const page = openTab("page", shared);
