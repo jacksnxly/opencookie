@@ -492,3 +492,49 @@ describe("a refusal another tab's start overwrote with an older copy", () => {
     mount.destroy();
   });
 });
+
+describe("the same decision stored again in another spelling", () => {
+  it("keeps what is still allowed when the page's banner goes", async () => {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    const mount = page.binding.mount({ document: page.document });
+    await mount.ready;
+    await page.client.savePreferences(["analytics"]);
+    await settle();
+    page.window.localStorage.setItem("an_1", "vendor-id");
+
+    const stored: unknown = JSON.parse(shared.get(KEY) ?? "");
+    shared.set(KEY, JSON.stringify(stored, null, 2));
+    page.window.dispatchEvent(new page.window.Event("storage"));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    mount.destroy();
+    await settle();
+
+    expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
+    expect(page.reload).not.toHaveBeenCalled();
+  });
+
+  it("keeps nothing when a decision this page has not heard of is stored", async () => {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    const mount = page.binding.mount({ document: page.document });
+    await mount.ready;
+    await page.client.acceptAll();
+    await settle();
+    const accepted = shared.get(KEY) ?? "";
+    await page.client.savePreferences(["analytics"]);
+    await settle();
+    page.window.localStorage.setItem("an_1", "vendor-id");
+
+    // The older copy is put right, and then something else is stored.
+    shared.set(KEY, accepted);
+    page.window.dispatchEvent(new page.window.Event("storage"));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(shared.get(KEY)).not.toBe(accepted);
+    shared.set(KEY, "another decision");
+    mount.destroy();
+    await settle();
+
+    expect(page.window.localStorage.getItem("an_1")).toBeNull();
+  });
+});
