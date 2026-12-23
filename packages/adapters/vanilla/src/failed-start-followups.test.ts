@@ -444,6 +444,24 @@ describe("a page whose client starts from an initial record", () => {
     close(page);
   });
 
+  it("hands a purpose the first read left out to the hook once, not again with the next choice", async () => {
+    const page = await loadPage({
+      hook: true,
+      initial: ["analytics"],
+      stored: "refusal",
+    });
+    await page.begin();
+    await page.mounted.ready;
+    await settle();
+    expect(page.hook.mock.calls).toEqual([[["analytics"]]]);
+
+    await page.client.savePreferences(["advertising"]);
+    await settle();
+
+    expect(page.hook.mock.calls).toEqual([[["analytics"]], [[]]]);
+    close(page);
+  });
+
   it("hands a narrowed starting record to onDecisionStored instead of reloading", async () => {
     const page = await loadPage({
       hook: true,
