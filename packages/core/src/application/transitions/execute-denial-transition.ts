@@ -84,10 +84,8 @@ interface DenialTransitionProgramPlan<Result> {
 }
 
 interface OrdinaryDenialTransitionProgram {
-  readonly command: DenialTransitionCommand;
-  readonly degradeReceiptFailure?: boolean;
   readonly kind: "ordinary";
-  readonly ports: DenialTransitionPorts;
+  readonly operations: TerminalOperations<DenialTransitionProgramResult>;
 }
 
 type DenialTransitionProgramResult =
@@ -140,6 +138,96 @@ type TerminalProgramOutput<Program, SupersedingResult> =
     ? DenialTransitionProgramResult
     : SupersedingResult;
 
+/**
+ * The steps of a denial that supersedes nothing. The page client only runs
+ * superseding ones, so a build that never calls this leaves it out.
+ */
+export function ordinaryDenialProgram(
+  ports: DenialTransitionPorts,
+  command: DenialTransitionCommand,
+  degradeReceiptFailure = false,
+): OrdinaryDenialTransitionProgram {
+  const record = Object.freeze({
+    ...command.rejection,
+    decisions: Object.freeze({ ...command.rejection.decisions }),
+  });
+  const pending = Object.freeze({
+    persistenceStatus: "pending" as const,
+    record,
+    transitionId: command.transitionId,
+  });
+  const diagnostics: DenialTransitionProgramDiagnostic[] = [];
+  let transition: DenialTransition | undefined;
+  const finalTransition = (): DenialTransition => {
+    if (transition === undefined) {
+      throw new TypeError("Invalid runtime state.");
+    }
+    return transition;
+  };
+  const operations = Object.freeze({
+    broadcast: async () => {
+      try {
+        await ports.broadcast(pending);
+      } catch {
+        diagnostics.push({ code: "denial-signal-broadcast-failed" });
+      }
+    },
+    "commit-pending": () => {
+      ports.commit(pending);
+    },
+    "notify-final": () => {
+      ports.notify(finalTransition());
+    },
+    persist: async () => {
+      const persistence = await persistDenial(
+        ports.store,
+        command.expectedRecord,
+        record,
+      );
+      if (persistence.outcome === "degraded") {
+        diagnostics.push(...persistence.diagnostics);
+      }
+      transition = Object.freeze({
+        persistenceStatus:
+          persistence.outcome === "committed"
+            ? ("confirmed" as const)
+            : ("failed" as const),
+        record,
+        transitionId: command.transitionId,
+      });
+    },
+    publish: () => undefined,
+    receipt: async () => {
+      try {
+        await ports.receipt(finalTransition());
+      } catch (error) {
+        if (!degradeReceiptFailure) throw error;
+        diagnostics.push({ code: "denial-receipt-failed" });
+      }
+    },
+    reconcile: async () => {
+      try {
+        await ports.reconcile(pending);
+      } catch {
+        diagnostics.push({ code: "denial-reconcile-failed" });
+      }
+    },
+    result: () =>
+      diagnostics.length === 0
+        ? {
+            outcome: "committed" as const,
+            transition: finalTransition(),
+          }
+        : {
+            diagnostics: Object.freeze(diagnostics),
+            outcome: "degraded" as const,
+            transition: finalTransition(),
+          },
+    "settle-grants": () => undefined,
+  });
+  return { kind: "ordinary", operations };
+}
+
 export async function executeDenialTransitionProgram<
   State,
   Pending,
@@ -154,85 +242,7 @@ export async function executeDenialTransitionProgram<
 > {
   let operations: TerminalOperations<DenialTransitionProgramResult | Result>;
   if (program.kind === "ordinary") {
-    const { command, ports } = program;
-    const record = Object.freeze({
-      ...command.rejection,
-      decisions: Object.freeze({ ...command.rejection.decisions }),
-    });
-    const pending = Object.freeze({
-      persistenceStatus: "pending" as const,
-      record,
-      transitionId: command.transitionId,
-    });
-    const diagnostics: DenialTransitionProgramDiagnostic[] = [];
-    let transition: DenialTransition | undefined;
-    const finalTransition = (): DenialTransition => {
-      if (transition === undefined) {
-        throw new TypeError("Invalid runtime state.");
-      }
-      return transition;
-    };
-    operations = Object.freeze({
-      broadcast: async () => {
-        try {
-          await ports.broadcast(pending);
-        } catch {
-          diagnostics.push({ code: "denial-signal-broadcast-failed" });
-        }
-      },
-      "commit-pending": () => {
-        ports.commit(pending);
-      },
-      "notify-final": () => {
-        ports.notify(finalTransition());
-      },
-      persist: async () => {
-        const persistence = await persistDenial(
-          ports.store,
-          command.expectedRecord,
-          record,
-        );
-        if (persistence.outcome === "degraded") {
-          diagnostics.push(...persistence.diagnostics);
-        }
-        transition = Object.freeze({
-          persistenceStatus:
-            persistence.outcome === "committed"
-              ? ("confirmed" as const)
-              : ("failed" as const),
-          record,
-          transitionId: command.transitionId,
-        });
-      },
-      publish: () => undefined,
-      receipt: async () => {
-        try {
-          await ports.receipt(finalTransition());
-        } catch (error) {
-          if (!program.degradeReceiptFailure) throw error;
-          diagnostics.push({ code: "denial-receipt-failed" });
-        }
-      },
-      reconcile: async () => {
-        try {
-          await ports.reconcile(pending);
-        } catch {
-          diagnostics.push({ code: "denial-reconcile-failed" });
-        }
-      },
-      result: () =>
-        diagnostics.length === 0
-          ? {
-              outcome: "committed" as const,
-              transition: finalTransition(),
-            }
-          : {
-              diagnostics: Object.freeze(diagnostics),
-              outcome: "degraded" as const,
-              transition: finalTransition(),
-            },
-      "settle-grants": () => undefined,
-    });
+    operations = program.operations;
   } else {
     const diagnostics: DenialTransitionProgramDiagnostic[] = [];
     let status: "confirmed" | "failed" = "failed";
@@ -328,6 +338,6 @@ export async function executeDenialTransition(
   command: DenialTransitionCommand,
 ): Promise<DenialTransitionResult> {
   return (
-    await executeDenialTransitionProgram({ command, kind: "ordinary", ports })
+    await executeDenialTransitionProgram(ordinaryDenialProgram(ports, command))
   ).completion as Promise<DenialTransitionResult>;
 }
