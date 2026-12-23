@@ -229,6 +229,7 @@ describe("createOpenCookie pending terminal supersession", () => {
     const memory = exactStateStore({ record: completed });
     let phase: "ready" | "grant fails" | "refused elsewhere" = "ready";
     let generated = 0;
+    let reads = 0;
     const client = createOpenCookie({
       consentDurationMs: 86_400_000,
       idGenerator: (kind) => `${kind}-${String(++generated)}`,
@@ -236,6 +237,10 @@ describe("createOpenCookie pending terminal supersession", () => {
       ...runtimePolicy(),
       store: {
         ...memory.store,
+        read: () => {
+          reads += 1;
+          return memory.store.read();
+        },
         compareAndSet: async (expected, candidate) => {
           if (phase === "grant fails") {
             throw new Error("grant storage unavailable");
@@ -243,6 +248,7 @@ describe("createOpenCookie pending terminal supersession", () => {
           if (phase === "refused elsewhere") {
             phase = "ready";
             await memory.store.compareAndSet({ record: completed }, refused);
+            reads = 0;
           }
           return memory.store.compareAndSet(expected, candidate);
         },
@@ -256,6 +262,8 @@ describe("createOpenCookie pending terminal supersession", () => {
     await client.savePreferences(["analytics"]);
 
     expect(memory.stored()).toEqual(refused);
+    // It does not wait for a read it cannot use.
+    expect(reads).toBe(0);
   });
 
   it("never reconciles an older cancellation after a newer rejection", async () => {
