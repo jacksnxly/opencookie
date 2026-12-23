@@ -1558,9 +1558,9 @@ export function createOpenCookieKernel(
       const repair = async () => {
         if (!signaled) return;
         if (attempt.v && (await attempt.v)) return;
-        // A refusal ends the start without waiting for its ports, so a port
-        // that applies the start's grant late hears the refusal once more.
-        if (attempt !== started && signalOwner && "i" in signalOwner) return;
+        // A refusal does not wait for a grant's ports, so a port that applies
+        // the grant late hears the refusal once more, before the grant's
+        // receipt and before any later grant.
         await repairPort(owner, attempt.p, port, version);
       };
       return completion.then(
