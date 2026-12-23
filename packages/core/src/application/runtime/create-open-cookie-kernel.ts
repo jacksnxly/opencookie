@@ -4021,8 +4021,8 @@ export function createOpenCookieKernel(
       const base = await persistedBase(true, intent);
       const record = base.record;
       const state = base.state;
-      const takeOverUnreadStart = startStoreUnread === true;
-      if (base.adopted && (base.missing === true || state !== null)) {
+      const takeOverUnreadStart = startStoreUnread;
+      if (base.adopted && (base.missing || state !== null)) {
         // This adoption has now read the store. Whether it adopts, finds the
         // store unchanged or refuses what it read, later adoptions are outside
         // the unread-start window.
@@ -4033,24 +4033,20 @@ export function createOpenCookieKernel(
       // whose choice kept a purpose of the stored decision after another
       // tab's write beat its own holds no stored state, yet must not keep
       // that purpose with nothing stored.
+      const moved =
+        commandGeneration !== seenCommand ||
+        currentState !== seenState ||
+        highWater !== seenWater;
       if (
+        !moved &&
         base.missing &&
         ((currentState === null &&
           (!pending?.K || !snapshot.runtime.permittedPurposeIds.length)) ||
-          currentState === lastExpired) &&
-        seenState === currentState &&
-        commandGeneration === seenCommand &&
-        highWater === seenWater
+          currentState === lastExpired)
       ) {
         return "unchanged" as const;
       }
-      if (
-        adoptionBusy() ||
-        commandGeneration !== seenCommand ||
-        currentState !== seenState ||
-        highWater !== seenWater ||
-        !base.adopted
-      ) {
+      if (adoptionBusy() || moved || !base.adopted) {
         return;
       }
       if (takeOverUnreadStart && state?.pendingGrant) {
@@ -4065,13 +4061,7 @@ export function createOpenCookieKernel(
         void schedule(attempt);
         return "adopted" as const;
       }
-      if (
-        record === undefined ||
-        state?.record === undefined ||
-        state.pendingGrant !== undefined
-      ) {
-        return;
-      }
+      if (!state?.record || !record) return;
       const runtime = runtimeFor(record, now());
       const reconciliation = runtime.policyReconciliation;
       if (
@@ -4084,19 +4074,35 @@ export function createOpenCookieKernel(
       ) {
         return;
       }
-      if (same(state, currentState)) return "unchanged" as const;
-      const prior = snapshot.runtime.permittedPurposeIds;
+      const widens = runtime.permittedPurposeIds.some(
+        (purposeId) =>
+          !snapshot.runtime.permittedPurposeIds.includes(purposeId),
+      );
+      // A tab that loads while this one saves a refusal can still read the old
+      // decision and write it back over the refusal. An older revision of the
+      // decision this tab holds is no newer choice: the refusal goes back. When
+      // that write fails, the page still keeps what the visitor chose.
+      if (
+        same(state, currentState) ||
+        (widens &&
+          !stagedCandidate(state) &&
+          currentState &&
+          currentRecord?.recordId === record.recordId &&
+          record.revision < currentRecord.revision &&
+          (await options.store
+            .compareAndSet(state, currentState)
+            .catch(() => state)))
+      ) {
+        return "unchanged" as const;
+      }
+      if (state.pendingGrant) return;
       adoptPersistedBase(base);
       // A grant that permits something new waits for its broadcast as a
       // restored one does: it is installed pending, so nothing it permits
       // starts first, and its steps run on the signal lane without holding the
       // caller. The stored state already is the activated one, so activation
       // finds it, reads it back and writes nothing.
-      if (
-        runtime.permittedPurposeIds.some(
-          (purposeId) => !prior.includes(purposeId),
-        )
-      ) {
+      if (widens) {
         pendAdopted(state, snapshot.runtime);
       } else {
         showAdopted(runtime, "confirmed");
