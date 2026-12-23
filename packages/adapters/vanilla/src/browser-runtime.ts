@@ -993,7 +993,9 @@ export function createVanillaBrowserRuntime(
         if (news && baseline === knownDecision) requestReload(stored);
         return;
       }
-      knownDecision = Promise.resolve(stored);
+      // A value this tab already knew is read again: the client can have put
+      // its own decision back over it.
+      knownDecision = news ? Promise.resolve(stored) : readDecision();
       // The adoption does not wait for its ports, and a failed cleanup there
       // is kept for the site's next refresh. What the decision revoked may
       // still run here, so the runtime enforces the current snapshot itself.
