@@ -25,7 +25,13 @@ function tab(
   clock: { now: number },
 ) {
   const held = new Map<Port, Promise<void>>();
-  const disk = { full: false, taken: false, writeMs: 0 };
+  const disk = {
+    beforeWrite: () => undefined as unknown,
+    full: false,
+    reads: undefined as Promise<void> | undefined,
+    taken: false,
+    writeMs: 0,
+  };
   const port = (id: Port) => () => held.get(id) ?? Promise.resolve();
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
@@ -90,8 +96,15 @@ function tab(
       ...store,
       compareAndSet: async (expected, next) => {
         if (disk.writeMs) await wait(disk.writeMs);
+        disk.beforeWrite();
         if (disk.taken) return { status: "conflict" };
         return store.compareAndSet(expected, next);
+      },
+      read: async () => {
+        const held = disk.reads;
+        disk.reads = undefined;
+        await held;
+        return store.read();
       },
     },
   });
@@ -411,6 +424,34 @@ describe("a choice another tab's load overlaps", () => {
 
     await expect(saved).resolves.toMatchObject({ outcome: "invalidated" });
     expect(storage.get(KEY)).toBe(refused);
+  });
+
+  it("ends when two copies of the older choice keep taking turns", async () => {
+    const { older, page, storage } = await accepted();
+    let writes = 0;
+    page.disk.beforeWrite = () => {
+      writes += 1;
+      if (writes < 50) storage.set(KEY, COPIES[writes % 2 ? 1 : 0][1](older));
+    };
+
+    await page.client.savePreferences(["analytics"]);
+    expect(writes).toBeLessThan(10);
+  });
+
+  it("is stored while a look at the store takes long", async () => {
+    const { clock, page, storage } = await accepted();
+    const release = page.hold("broadcast");
+    const saved = page.client.savePreferences(["analytics"]);
+    await wait(20);
+    page.disk.reads = new Promise(() => undefined);
+    void page.client.adoptStoredDecision();
+    await wait(20);
+    release();
+
+    await expect(
+      Promise.race([saved, wait(500).then(() => "still waiting")]),
+    ).resolves.toMatchObject({ outcome: "committed" });
+    await expectOnlyAnalytics(storage, clock, page.client);
   });
 
   it("ends as not saved when the store refuses every write", async () => {
