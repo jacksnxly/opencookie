@@ -328,6 +328,106 @@ describe("a refusal that is not stored yet", () => {
   });
 });
 
+const staged = (value: string, pendingGrant: object) =>
+  JSON.stringify({ ...(JSON.parse(value) as object), pendingGrant });
+const COPIES = [
+  ["the older choice", (older: string) => older],
+  [
+    "a restore of the older choice",
+    (older: string) =>
+      staged(older, { kind: "restore", transitionId: "transition-start" }),
+  ],
+] as const;
+
+describe("a choice another tab's load overlaps", () => {
+  const accepted = async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const page = tab("page", storage, clock);
+    await page.client.initialize();
+    await page.client.acceptAll();
+    const older = storage.get(KEY) ?? "";
+    clock.now += 1_000;
+    return { clock, older, page, storage };
+  };
+  const expectOnlyAnalytics = async (
+    storage: Map<string, string>,
+    clock: { now: number },
+    client: Client,
+  ) => {
+    expect(client.getSnapshot()).toMatchObject({
+      lastPersistenceStatus: "confirmed",
+      runtime: { permittedPurposeIds: ["analytics"] },
+    });
+    const next = tab("next", storage, clock);
+    await next.client.initialize();
+    expect(next.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+  };
+
+  it("is saved over a restore that load has staged", async () => {
+    const { clock, older, page, storage } = await accepted();
+    storage.set(KEY, COPIES[1][1](older));
+
+    await expect(
+      page.client.savePreferences(["analytics"]),
+    ).resolves.toMatchObject({ outcome: "committed" });
+    await expectOnlyAnalytics(storage, clock, page.client);
+  });
+
+  it.each(COPIES)(
+    "is stored when %s lands on it during its broadcast",
+    async (_name, copy) => {
+      const { clock, older, page, storage } = await accepted();
+      const release = page.hold("broadcast");
+      const saved = page.client.savePreferences(["analytics"]);
+      await wait(20);
+      storage.set(KEY, copy(older));
+      await expect(page.client.adoptStoredDecision()).resolves.toBe(
+        "unchanged",
+      );
+      release();
+
+      await expect(saved).resolves.toMatchObject({ outcome: "committed" });
+      await expectOnlyAnalytics(storage, clock, page.client);
+    },
+  );
+
+  it("does not replace a refusal stored during its broadcast", async () => {
+    const { clock, page, storage } = await accepted();
+    const other = tab("other", storage, clock);
+    await other.client.initialize();
+    const release = page.hold("broadcast");
+    const saved = page.client.savePreferences(["analytics"]);
+    await wait(20);
+    await other.client.rejectAll();
+    const refused = storage.get(KEY);
+    await expect(page.client.adoptStoredDecision()).resolves.toBe(
+      "unavailable",
+    );
+    release();
+
+    await expect(saved).resolves.toMatchObject({ outcome: "invalidated" });
+    expect(storage.get(KEY)).toBe(refused);
+  });
+
+  it("does not replace a choice another tab is saving", async () => {
+    const { clock, page, storage } = await accepted();
+    const other = tab("other", storage, clock);
+    await other.client.initialize();
+    other.hold("broadcast");
+    void other.client.savePreferences(["marketing"]);
+    await wait(20);
+    const theirs = storage.get(KEY);
+
+    await expect(
+      page.client.savePreferences(["analytics"]),
+    ).resolves.toMatchObject({ outcome: "pending" });
+    expect(storage.get(KEY)).toBe(theirs);
+  });
+});
+
 describe("a page whose own choice is not settled", () => {
   it("does not put a wider choice back after a save that failed", async () => {
     const storage = new Map<string, string>();
