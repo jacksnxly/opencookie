@@ -973,7 +973,7 @@ export function createVanillaBrowserRuntime(
       // A choice another tab is still saving is looked at again, because a
       // cookie shared with another subdomain sends no event once it is stored.
       if (stored?.includes("pendingGrant")) checkStoredDecision();
-      if (client.getSnapshot().pendingGrant !== undefined) {
+      if (client.getSnapshot().pendingGrant) {
         void client.refresh().catch(reportError);
         return;
       }
@@ -993,9 +993,7 @@ export function createVanillaBrowserRuntime(
         if (news && baseline === knownDecision) requestReload(stored);
         return;
       }
-      // A value this tab already knew is read again: the client can have put
-      // its own decision back over it.
-      knownDecision = news ? Promise.resolve(stored) : readDecision();
+      knownDecision = Promise.resolve(stored);
       // The adoption does not wait for its ports, and a failed cleanup there
       // is kept for the site's next refresh. What the decision revoked may
       // still run here, so the runtime enforces the current snapshot itself.
@@ -1006,9 +1004,9 @@ export function createVanillaBrowserRuntime(
           if (sharedFailure?.error !== error) reportError(error);
           requestReload(stored);
         });
-      } else if (news) {
+      } else if (news || (await readDecision()) !== stored) {
         // The client can have put its own decision back over an older copy.
-        // Reading once more remembers that one, so the same older copy counts
+        // Comparing once more remembers that one, so the same older copy counts
         // as news again. An unchanged store ends here.
         void compareStoredDecision();
       }
