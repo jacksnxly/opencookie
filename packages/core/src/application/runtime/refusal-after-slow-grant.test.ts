@@ -364,3 +364,70 @@ describe.each(PORTS)("an acceptance while %s hears a refusal again", (slow) => {
     },
   );
 });
+
+// A port that failed is tried again by the next refresh. That retry waits for
+// its turn behind the grant, so a port the grant calls cannot wait for it.
+describe.each(["an acceptance", "a restored grant"] as const)(
+  "a refusal repeated after %s, when broadcast fails and reconcile awaits a refresh",
+  (from) => {
+    it("settles, hears the refusal again and lets a later acceptance apply", async () => {
+      const accept = deferred();
+      const heard = deferred();
+      const memory = memoryStore();
+      const applied: Record<Port, string[]> = { broadcast: [], reconcile: [] };
+      let phase: "before" | "held" | "fails" | "refreshes" | "after" = "before";
+      let generated = 0;
+      const port =
+        (name: Port) =>
+        async ({ runtime }: ConsentRuntimeTransitionEffect) => {
+          const grant = runtime.permittedPurposeIds.length > 0;
+          if (phase === "before" && grant && name === "broadcast") {
+            phase = "held";
+            heard.resolve();
+            await accept.promise;
+            phase = "fails";
+          } else if (phase === "fails" && name === "broadcast") {
+            phase = "refreshes";
+            throw new Error("The port is unavailable.");
+          } else if (phase === "refreshes" && name === "reconcile") {
+            phase = "after";
+            await client.refresh();
+          }
+          applied[name].push(grant ? "grant" : "refusal");
+        };
+      const start = (ports: Partial<Record<Port, ReturnType<typeof port>>>) =>
+        createOpenCookie({
+          ...ports,
+          consentDurationMs: 86_400_000,
+          idGenerator: (kind) => `${kind}-${String(++generated)}`,
+          now: () => 1_000,
+          ...runtimePolicy(),
+          store: memory.store,
+        });
+      if (from === "a restored grant") {
+        const earlier = start({});
+        await earlier.initialize();
+        await earlier.acceptAll();
+      }
+      const client: OpenCookie = start({
+        broadcast: port("broadcast"),
+        reconcile: port("reconcile"),
+      });
+      const started = client.initialize();
+      if (from === "an acceptance") await started;
+      const accepted =
+        from === "an acceptance" ? client.acceptAll() : undefined;
+      await heard.promise;
+      await client.rejectAll();
+      accept.resolve();
+      await Promise.all([started, accepted]);
+      await idle();
+      expect(phase).toBe("after");
+      expect(applied.broadcast.at(-1)).toBe("refusal");
+      expect(applied.reconcile.at(-1)).toBe("refusal");
+      await expect(client.acceptAll()).resolves.toMatchObject({
+        outcome: "committed",
+      });
+    });
+  },
+);
