@@ -20,9 +20,15 @@ import {
 function slowReads<Store extends DecisionStore>(
   reads: { slow: boolean },
   store: Store,
+  disk = { full: false, throws: false },
 ): Store {
   return {
     ...store,
+    // A site's own store can throw before it returns a promise.
+    compareAndSet: (expected, next) => {
+      if (disk.throws) throw new Error("store unavailable");
+      return store.compareAndSet(expected, next);
+    },
     read: async () => {
       const result = await store.read();
       if (reads.slow) await new Promise((resolve) => setTimeout(resolve, 50));
@@ -39,7 +45,7 @@ function tab(
 ) {
   const policyVersion = "policy-1";
   const reads = { slow: false };
-  const disk = { full: false };
+  const disk = { full: false, throws: false };
   const calls: string[] = [];
   let writes = 0;
   const policy = definePolicy({
@@ -118,6 +124,7 @@ function tab(
           },
         },
       }),
+      disk,
     ),
   });
   return { calls, client, disk, reads, writes: () => writes };
@@ -225,12 +232,15 @@ describe("a refusal another tab's start overwrote with an older copy", () => {
     },
   );
 
-  it("keeps the page refused when the refusal cannot be written back", async () => {
+  it.each([
+    ["rejects", { full: true }],
+    ["throws at once", { throws: true }],
+  ])("keeps the page refused when the write %s", async (_name, failure) => {
     const { refusing } = await overwritten(
       (client) => client.rejectAll(),
       false,
     );
-    refusing.disk.full = true;
+    Object.assign(refusing.disk, failure);
 
     await expect(refusing.client.adoptStoredDecision()).resolves.toBe(
       "unchanged",

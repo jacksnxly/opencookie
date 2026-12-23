@@ -456,3 +456,39 @@ describe("adopting another tab's widening", () => {
     third.window.close();
   }, 15_000);
 });
+
+describe("a refusal another tab's start overwrote with an older copy", () => {
+  it("goes back every time the same older copy lands on it", async () => {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    // Without a script that ran, the refusal itself asks for no reload.
+    for (const script of page.document.querySelectorAll("script")) {
+      script.remove();
+    }
+    const mount = page.binding.mount({ document: page.document });
+    await mount.ready;
+    await page.client.acceptAll();
+    await settle();
+    const accepted = shared.get(KEY) ?? "";
+    await page.client.rejectAll();
+    await settle();
+    const refused = shared.get(KEY);
+    expect(refused).not.toBe(accepted);
+
+    for (let overwrite = 0; overwrite < 3; overwrite += 1) {
+      shared.set(KEY, accepted);
+      page.window.dispatchEvent(new page.window.Event("storage"));
+      await vi.waitFor(
+        () => {
+          expect(shared.get(KEY)).toBe(refused);
+        },
+        { interval: 50, timeout: 2_000 },
+      );
+      await settle();
+    }
+
+    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(page.reload).not.toHaveBeenCalled();
+    mount.destroy();
+  });
+});
