@@ -671,13 +671,10 @@ function storedRecord(
   if (observed.status !== "stored") return undefined;
   const captured = snapshotPersistedConsentState(observed.state);
   if (!captured.ok) return undefined;
-  const record = captured.state.record;
-  if (record === undefined) return null;
-  const pending = captured.state.pendingGrant;
-  if (pending?.kind === "decision") {
-    return narrowest(record, pending.candidate);
-  }
-  return record;
+  const { record } = captured.state;
+  if (!record) return null;
+  const candidate = stagedCandidate(captured.state);
+  return candidate ? narrowest(record, candidate) : record;
 }
 
 async function restage(
