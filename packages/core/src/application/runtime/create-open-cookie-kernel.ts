@@ -4030,13 +4030,13 @@ export function createOpenCookieKernel(
       }
     });
   };
-  const adoptionBusy = () =>
+  // This page's own choice, or the end of one, is not in the store yet.
+  const unsettled = () =>
     pending ??
     staging ??
     reserved ??
-    running ??
-    terminalPending ??
     initializingTerminal ??
+    terminalPending?.s ??
     expiry ??
     activeExpiry;
   const adoptStoredDecision = async (): Promise<OpenCookieAdoptionResult> => {
@@ -4045,11 +4045,12 @@ export function createOpenCookieKernel(
     // settles to what the store holds now, before a new adoption.
     await settleStuck("I");
     const ready = await queue(0, async () => {
-      // A tab whose own grant or refusal is still being saved leaves the store
-      // alone. Any other can read it, whatever it is busy with: while the ports of a saved
-      // choice run, another tab can write an older one over it.
-      if (terminalPending?.s || (currentState?.pendingGrant && adoptionBusy()))
+      // A tab whose own choice is not settled leaves the store alone, unless it
+      // holds nothing, or only what it read as expired. While the ports of a
+      // stored choice run, another tab can write an older one over it.
+      if (currentState && currentState !== lastExpired && unsettled()) {
         return;
+      }
       // A withdrawal or rejection skips this queue. Remember the decision
       // before the read, and keep the old read if this tab decides meanwhile.
       const seenState = currentState;
@@ -4084,7 +4085,7 @@ export function createOpenCookieKernel(
       ) {
         return "unchanged" as const;
       }
-      if (!state || !base.adopted) return;
+      if (!state || !base.adopted || unsettled()) return;
       if (takeOverUnreadStart && state.pendingGrant) {
         // The start missed this staged grant, so finish it exactly as that
         // start would have. Installing it pending keeps everything it permits
@@ -4151,7 +4152,7 @@ export function createOpenCookieKernel(
       ) {
         return "unchanged" as const;
       }
-      if (state.pendingGrant || adoptionBusy()) return;
+      if (state.pendingGrant || running || terminalPending) return;
       holdState(state);
       // A grant that permits something new waits for its broadcast as a
       // restored one does: it is installed pending, so nothing it permits
