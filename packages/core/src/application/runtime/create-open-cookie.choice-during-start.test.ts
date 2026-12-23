@@ -609,6 +609,29 @@ describe("a choice made while the start announces the stored grant", () => {
     expect(permits()).toEqual(["analytics", "personalization"]);
   });
 
+  it.each(Object.entries(REFUSALS))(
+    "publishes the grant as not activated in the same turn as %s",
+    async (_name, refusal) => {
+      const { answer, client, held } = page(
+        memoryStore(activeState()),
+        "reconcile",
+      );
+      void client.initialize();
+      await settles(held);
+      const seen: (string | undefined)[] = [];
+      client.subscribe(() => seen.push(client.getSnapshot().grantActivation));
+
+      const choice = refusal.run(client);
+      client.openPreferences();
+
+      expect(seen[0]).toBe("pending");
+      await settles<unknown>(choice);
+      answer();
+      await idle();
+      expect(seen.at(-1)).not.toBe("pending");
+    },
+  );
+
   it("reports an expired grant as saved and not activated after a rejected choice", async () => {
     const { answer, client, held, passExpiry, permits, statuses } = page(
       memoryStore(activeState()),
