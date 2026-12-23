@@ -582,4 +582,107 @@ describe("a refusal in a tab that has not heard of another tab's choice", () => 
 
     expect(storage.get("opencookie.consent")).toBe(stored);
   });
+
+  it("lets the visitor choose again after a refusal of a choice with a later time", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    const choosing = tab("choosing", storage, { now: clock.now + 20_000 });
+    await refusing.client.initialize();
+    await choosing.client.initialize();
+    await choosing.client.acceptAll();
+    await refusing.client.rejectAll();
+
+    await expect(refusing.client.acceptAll()).resolves.toMatchObject({
+      outcome: "committed",
+    });
+  });
+
+  it("keeps a refusal's full duration when that choice's time is past its end", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const later = { now: clock.now + 2 * 86_400_000 };
+    const refusing = tab("refusing", storage, clock);
+    const choosing = tab("choosing", storage, later);
+    await refusing.client.initialize();
+    await choosing.client.initialize();
+    await choosing.client.acceptAll();
+
+    const result = await refusing.client.rejectAll();
+
+    expect(result.outcome).toBe("committed");
+    expect(JSON.parse(storage.get("opencookie.consent") ?? "")).toMatchObject({
+      record: {
+        decidedAt: later.now,
+        expiresAt: later.now + 86_400_000,
+        method: "reject-all",
+      },
+    });
+  });
+
+  it("dates a refusal no earlier than a choice another tab is still saving", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const later = { now: clock.now + 20_000 };
+    const refusing = tab("refusing", storage, clock);
+    const choosing = tab("choosing", storage, later);
+    await refusing.client.initialize();
+    await choosing.client.initialize();
+    let refused: Promise<unknown> | undefined;
+    choosing.client.subscribe(() => {
+      if (!storage.get("opencookie.consent")?.includes("pendingGrant")) return;
+      refused ??= refusing.client.rejectAll();
+    });
+    await choosing.client.acceptAll();
+    await refused;
+
+    expect(refused).toBeDefined();
+    expect(refusing.told.at(-1)).toMatchObject({ occurredAt: later.now });
+    expect(JSON.parse(storage.get("opencookie.consent") ?? "")).toMatchObject({
+      record: { decidedAt: later.now, method: "reject-all" },
+    });
+  });
+
+  it("shows the refusal a withdrawal finds in the store", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    const other = tab("other", storage, clock);
+    await refusing.client.initialize();
+    await other.client.initialize();
+    await other.client.rejectAll();
+
+    await refusing.client.withdrawConsent();
+
+    expect(refusing.client.getSnapshot()).toMatchObject({
+      preferencesOpen: false,
+      record: { method: "reject-all" },
+    });
+  });
+
+  it("withdraws the choice it finds, not the older one this tab knew", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    await refusing.client.initialize();
+    await refusing.client.acceptAll();
+    const choosing = tab("choosing", storage, clock);
+    await choosing.client.initialize();
+    await choosing.client.rejectAll();
+    clock.now += 2000;
+    await choosing.client.acceptAll();
+    clock.now += 1000;
+
+    await refusing.client.withdrawConsent();
+
+    expect(JSON.parse(storage.get("opencookie.consent") ?? "")).toMatchObject({
+      record: {
+        decidedAt: clock.now - 1000,
+        expiresAt: clock.now - 1000 + 86_400_000,
+        method: "withdrawal",
+        revision: 4,
+        withdrawnAt: clock.now,
+      },
+    });
+  });
 });

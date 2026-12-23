@@ -249,7 +249,6 @@ interface TerminalTask extends SignalOwner {
   c: PersistedConsentState;
   readonly i: CommandIntent;
   readonly p: CapturedConsentRuntimeKernelPorts;
-  readonly r: number | undefined;
   s: Promise<void> | undefined;
 }
 
@@ -2498,7 +2497,7 @@ export function createOpenCookieKernel(
       active._ ? [active._] : [],
     );
     const captured = ports();
-    let candidate = frozenState({ record: prepared.c });
+    const candidate = frozenState({ record: prepared.c });
     const cleanupStates = (intent.j ??= []);
     const previousTerminal = terminalPending;
     const predecessors = frontier([
@@ -2511,16 +2510,13 @@ export function createOpenCookieKernel(
         ...predecessors,
       ]).filter((state): state is PersistedConsentState => state !== null),
     );
-    const pendingEffect = Object.freeze({
-      ...prepared.e,
-      persistenceStatus: "pending" as const,
-    });
+    const pendingEffect = () =>
+      Object.freeze({ ...prepared.e, persistenceStatus: "pending" as const });
     let finalSnapshot: OpenCookieSnapshot | undefined;
-    const task: TerminalTask = Object.assign(claimSignal(pendingEffect), {
+    const task: TerminalTask = Object.assign(claimSignal(pendingEffect()), {
       c: candidate,
       i: intent,
       p: captured,
-      r: occurredAt,
       s: undefined,
     });
     if (intent.s) task.d = true;
@@ -2567,7 +2563,7 @@ export function createOpenCookieKernel(
       commit: (status) => {
         if (terminalPending === task) {
           if (status === "confirmed") intent.k = retiredStates;
-          currentState = status === "confirmed" ? candidate : null;
+          currentState = status === "confirmed" ? task.c : null;
           currentRecord = prepared.e.record;
           finalSnapshot = makeSnapshot(
             "ready",
@@ -2608,7 +2604,7 @@ export function createOpenCookieKernel(
             });
       },
       kind: "superseding",
-      pending: pendingEffect,
+      pending: pendingEffect(),
       preconditions,
       predecessors,
       publish: () => {
@@ -2650,39 +2646,18 @@ export function createOpenCookieKernel(
         if (found.pendingGrant || (last && grantedPurposeIds(last).length)) {
           cleanupStates.push(found);
         }
-        if (
-          last &&
-          (last.recordId !== prepared.c.recordId ||
-            last.revision >= prepared.c.revision)
-        ) {
-          // As for any choice, its time is never before the one it answers.
-          task.c = candidate = frozenState({
-            record: {
-              ...prepared.c,
-              [prepared.c.method === "withdrawal"
-                ? "withdrawnAt"
-                : "decidedAt"]: Math.max(
-                recordTime(prepared.c),
-                recordTime(last),
-              ),
-              recordId: last.recordId,
-              revision: last.revision + 1,
-            },
-          });
-          const c = candidate.record as PersistedDecisionRecord;
-          const record = toConsentRecord(c);
-          const events = createConsentEventBatch({
-            committed: true,
-            previousRecord: toConsentRecord(last),
-            record,
-          });
-          prepared = { c, e: { ...prepared.e, events, record }, k: "terminal" };
-          updateSignal(
-            task,
-            Object.freeze({ ...prepared.e, persistenceStatus: "pending" }),
-          );
-        }
-        return [candidate, found];
+        // The refusal is made again, by the rules of any choice, on the newer
+        // of what the store holds and what this page knew.
+        const { c } = prepared;
+        const at = (highWater = Math.max(highWater, stateTime(found)));
+        const base =
+          last && (last.recordId !== c.recordId || last.revision >= c.revision)
+            ? toConsentRecord(last)
+            : currentRecord;
+        prepared = refusal(base, c, at, prepared.e.transitionId);
+        task.c = frozenState({ record: prepared.c });
+        updateSignal(task, pendingEffect());
+        return [task.c, found];
       },
       reconcile: () => terminalPort("reconcile", task.e),
       schedule: (operation) =>
@@ -2938,6 +2913,18 @@ export function createOpenCookieKernel(
       runtime: runtimeFor(record, at),
     });
 
+  const showUnchanged = (record: ConsentRecord, at: number) => {
+    currentRecord = record;
+    const result = unchanged(record, at);
+    snapshot = makeSnapshot(
+      "ready",
+      result.runtime,
+      snapshot.lastPersistenceStatus,
+    );
+    publish();
+    return result;
+  };
+
   const preparedTerminal = (
     record: ConsentRecord,
     at: number,
@@ -2958,6 +2945,36 @@ export function createOpenCookieKernel(
     ),
     k: "terminal",
   });
+
+  // The refusal of `method` on `base`, by the rules of any choice.
+  const refusal = (
+    base: ConsentRecord | undefined,
+    { method, recordId }: Pick<PersistedDecisionRecord, "method" | "recordId">,
+    at: number,
+    transitionId: string,
+  ) => {
+    const withdrawal =
+      method === "withdrawal" && base ? withdrawConsent(base, at) : undefined;
+    if (withdrawal?.ok) {
+      return preparedTerminal(withdrawal.record, at, transitionId, base);
+    }
+    const next = prepare(
+      base,
+      decision(
+        at,
+        method === "granular" ? method : "reject-all",
+        base?.recordId ?? recordId,
+        EMPTY,
+      ),
+      at,
+      transitionId,
+    );
+    if (next.k === "same" && base) {
+      return preparedTerminal(base, at, transitionId);
+    }
+    if (next.k !== "terminal") throw new TypeError("Invalid runtime state.");
+    return next;
+  };
 
   const supersededDecision = (): ConsentRuntimeDecisionResult => {
     const record = currentRecord ?? snapshot.record;
@@ -3548,15 +3565,7 @@ export function createOpenCookieKernel(
                 intent,
               );
             }
-            currentRecord = base;
-            const result = unchanged(base, at);
-            snapshot = makeSnapshot(
-              "ready",
-              result.runtime,
-              snapshot.lastPersistenceStatus,
-            );
-            publish();
-            return completed(result);
+            return completed(showUnchanged(base, at));
           }
           return terminalProgram(undefined, prepared, at, intent);
         }
@@ -3585,47 +3594,21 @@ export function createOpenCookieKernel(
         const source = active
           ? (currentRecord ?? toConsentRecord(pendingCandidate ?? active.c))
           : withdrawn;
-        // Stores a refusal under `recordId`.
-        const refuse = (recordId: string, attempt?: Attempt) => {
-          const prepared = prepare(
-            undefined,
-            decision(at, "reject-all", recordId, EMPTY),
-            at,
-            transitionId,
-          );
-          if (prepared.k !== "terminal") {
-            throw new TypeError("Invalid runtime state.");
-          }
-          return terminalProgram(attempt, prepared, at, intent);
-        };
         // With no source, the early return above leaves only a refusal.
-        if (!source) {
-          return refuse(identifier(options.idGenerator("record"), "record"));
-        }
         const withdrawal =
-          currentRecord || !active ? withdrawConsent(source, at) : undefined;
-        if (withdrawal?.ok && withdrawal.outcome === "changed") {
-          return terminalProgram(
-            active,
-            preparedTerminal(
-              withdrawal.record,
-              at,
-              transitionId,
-              withdrawal.previousRecord,
-            ),
-            at,
-            intent,
-          );
-        }
+          source && (currentRecord || !active)
+            ? withdrawConsent(source, at)
+            : undefined;
         if (withdrawal?.ok) {
-          return active
+          const changed = withdrawal.outcome === "changed";
+          return changed || active
             ? terminalProgram(
                 active,
-                preparedTerminal(source, at, transitionId),
-                undefined,
+                preparedTerminal(withdrawal.record, at, transitionId, source),
+                changed ? at : undefined,
                 intent,
               )
-            : completed(unchanged(withdrawal.record, at));
+            : completed(showUnchanged(withdrawal.record, at));
         }
         if (withdrawal && !active) {
           return completed(
@@ -3635,7 +3618,22 @@ export function createOpenCookieKernel(
             }),
           );
         }
-        return refuse(source.recordId, active);
+        return terminalProgram(
+          active,
+          refusal(
+            undefined,
+            {
+              method: "reject-all",
+              recordId:
+                source?.recordId ??
+                identifier(options.idGenerator("record"), "record"),
+            },
+            at,
+            transitionId,
+          ),
+          at,
+          intent,
+        );
       };
       const scheduled = await (terminal && (decisionCommand || intent.a)
         ? operation()
@@ -3647,7 +3645,8 @@ export function createOpenCookieKernel(
       if (
         terminal &&
         !intent.R &&
-        (result.outcome === "unchanged" || result.outcome === "not-applicable")
+        // Unchanged or not applicable: only those two carry a runtime.
+        "runtime" in result
       ) {
         try {
           const read = options.store.read();
