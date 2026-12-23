@@ -8,7 +8,10 @@ import { bootstrapOpenCookie } from "./bootstrap.js";
 // read before the refusal, and it must still count as news.
 
 const KEY = "opencookie.consent";
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 function open(storage: Map<string, string>) {
   const window = new Window({ url: "https://shop.example.test/" });
