@@ -915,6 +915,18 @@ export function createOpenCookieKernel(
       }
     }
   };
+  // Whether the store holds a value that cannot be used, which ends a choice.
+  // One over a store that could not be read is still made.
+  const unusable = () => {
+    const diagnostic = snapshot.diagnostics[0];
+    return (
+      snapshot.readiness === "invalid" &&
+      !(
+        diagnostic?.code === "stored-consent-invalid" &&
+        diagnostic.reason === "read-failed"
+      )
+    );
+  };
   const amend = (change: Partial<OpenCookieSnapshot>) => {
     snapshot = Object.freeze({ ...snapshot, ...change });
     publish();
@@ -2713,9 +2725,7 @@ export function createOpenCookieKernel(
             undefined,
             result.diagnostics,
           );
-          amend(
-            result.status === "invalid" ? {} : { grantActivation: "pending" },
-          );
+          amend(unusable() ? {} : { grantActivation: "pending" });
           return {};
         }
         if (currentState?.pendingGrant) {
@@ -3152,13 +3162,7 @@ export function createOpenCookieKernel(
         });
         await start;
       }
-      const initializationDiagnostic = snapshot.diagnostics[0];
-      if (
-        snapshot.readiness === "invalid" &&
-        (snapshot.diagnostics.length !== 1 ||
-          initializationDiagnostic?.code !== "stored-consent-invalid" ||
-          initializationDiagnostic.reason !== "read-failed")
-      ) {
+      if (unusable()) {
         throw new TypeError("Stored consent state is invalid.");
       }
       if (terminal) {

@@ -684,7 +684,9 @@ export function mountOpenCookieHost(
   const permittedNow = (): readonly string[] =>
     client.getSnapshot().runtime.permittedPurposeIds;
   const withoutPermitted = (purposeIds: readonly string[]): readonly string[] =>
-    purposeIds.filter((purposeId) => !permittedNow().includes(purposeId));
+    [...new Set(purposeIds)].filter(
+      (purposeId) => !permittedNow().includes(purposeId),
+    );
   // After a failed start, until a read succeeds, the page does not prompt.
   const promptHeldBack = (): boolean =>
     awaitingRead && client.getSnapshot().readiness === "uninitialized";
