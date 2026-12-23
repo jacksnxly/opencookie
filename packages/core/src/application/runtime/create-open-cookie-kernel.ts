@@ -2419,7 +2419,7 @@ export function createOpenCookieKernel(
         if (pending) return;
         const adoptedState = currentState;
         const terminalAuthority =
-          authorityIntent?.d === true && ownsCommand(authorityIntent)
+          authorityIntent?.d && ownsCommand(authorityIntent)
             ? authorityIntent
             : undefined;
         if (terminalAuthority) {
@@ -2689,7 +2689,7 @@ export function createOpenCookieKernel(
             : null,
         );
         const terminalAuthority =
-          initializingTerminal?.d === true && ownsCommand(initializingTerminal)
+          initializingTerminal?.d && ownsCommand(initializingTerminal)
             ? initializingTerminal
             : undefined;
         if (terminalAuthority) {
@@ -2704,18 +2704,18 @@ export function createOpenCookieKernel(
             terminalAuthority.x = attempt.w;
             reserved = attempt;
           }
-          // Over a grant, the page permits nothing because of the choice, not
-          // of what it read, so that choice shows as not stored yet.
+          // The page permits nothing because of the choice, not of what it
+          // read, so the choice shows as under way until it is stored or ends.
+          // One over a stored value that cannot be used ends at once.
           snapshot = makeSnapshot(
             result.status === "invalid" ? "invalid" : "ready",
             runtimeFor(undefined, highWater),
-            terminalAuthority.p ||
-              grantApplies(runtimeFor(currentRecord, highWater))
-              ? "pending"
-              : undefined,
+            undefined,
             result.diagnostics,
           );
-          publish();
+          amend(
+            result.status === "invalid" ? {} : { grantActivation: "pending" },
+          );
           return {};
         }
         if (currentState?.pendingGrant) {
@@ -3132,20 +3132,19 @@ export function createOpenCookieKernel(
         // again.
         const replacesStart = () => {
           if (
-            method === "accept-all" ||
-            !started ||
-            grantedPurposeIds(started.c).every((id) => granted.includes(id))
+            method !== "accept-all" &&
+            started &&
+            grantedPurposeIds(started.c).some((id) => !granted.includes(id))
           ) {
-            return false;
+            if (!initialized && snapshot.grantActivation === "active") {
+              snapshot = Object.freeze({
+                ...snapshot,
+                grantActivation: "pending",
+              });
+            }
+            intent.S = started;
           }
-          if (!initialized && snapshot.grantActivation === "active") {
-            snapshot = Object.freeze({
-              ...snapshot,
-              grantActivation: "pending",
-            });
-          }
-          intent.S = started;
-          return true;
+          return intent.S;
         };
         replacesStart();
         void stateTail.then(() => {
@@ -3625,13 +3624,17 @@ export function createOpenCookieKernel(
       return result;
     } finally {
       choices -= 1;
-      // No choice applied anything, so the grant stands.
+      // No choice applied anything, so a grant that applied stands.
       if (
         !choices &&
         snapshot.grantActivation === "pending" &&
         !snapshot.pendingGrant
       ) {
-        amend({ grantActivation: "active" });
+        amend({
+          grantActivation: grantApplies(snapshot.runtime)
+            ? "active"
+            : "not-applicable",
+        });
       }
       if (terminal) {
         await rollbackTerminalReservation(intent);

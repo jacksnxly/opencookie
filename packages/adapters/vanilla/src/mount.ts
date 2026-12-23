@@ -615,9 +615,8 @@ export function mountOpenCookieHost(
     options.onError?.(error);
   };
 
-  // True once a choice made through this mount stored a decision before the
-  // narrowed start was judged: that decision is the visitor's own, not a start.
-  let choiceMade = false;
+  // True once the narrowed start is judged, or a choice made through this mount
+  // stored a decision before: that decision is the visitor's own, not a start.
   let narrowedStartJudged = false;
   // Choices made through this mount that have not settled; the judgment waits
   // for them. One that stored a decision cancels it. One that stored nothing
@@ -643,12 +642,11 @@ export function mountOpenCookieHost(
           ? result.outcome
           : undefined;
       if (
-        !narrowedStartJudged &&
-        (outcome === "committed" ||
-          outcome === "degraded" ||
-          outcome === "pending")
+        outcome === "committed" ||
+        outcome === "degraded" ||
+        outcome === "pending"
       ) {
-        choiceMade = true;
+        narrowedStartJudged = true;
       }
       judgeNarrowedStart();
     };
@@ -1759,13 +1757,18 @@ export function mountOpenCookieHost(
   let permittedWhenStored = startPermitted;
   // A decision shown as read back from the store has no persistence status:
   // an adopted grant that could not activate settles to what the store
-  // holds, as a fresh read shows it. A pending or failed write waits.
+  // holds, as a fresh read shows it. A choice under way waits, as a pending or
+  // failed write does.
   const unstored = (): boolean =>
+    choiceApplying() ||
     (client.getSnapshot().lastPersistenceStatus ?? "confirmed") !== "confirmed";
-  // While a choice is not stored, what the page allowed before stays part of
-  // what the next stored decision is compared against.
+  // While a choice is not stored, or the start not judged, what the page
+  // allowed before stays part of what the next stored decision is compared
+  // against.
   const noteStored = (): void => {
-    if (!unstored()) allowedWhenStored = permittedWhenStored = [];
+    if (narrowedStartJudged && !unstored()) {
+      allowedWhenStored = permittedWhenStored = [];
+    }
     allowedWhenStored = allowedWhenStored.concat(allowedResources());
     permittedWhenStored = permittedWhenStored.concat(permittedNow());
   };
@@ -1822,9 +1825,8 @@ export function mountOpenCookieHost(
   // anything while a choice is not stored: a reload would lose it.
   const judgeNarrowedStart = (): void => {
     if (narrowedStartJudged || !firstReadDone || destroyed) return;
-    if (choicesRunning > 0 || loadedGrantPending()) return;
+    if (choicesRunning > 0 || loadedGrantPending() || choiceApplying()) return;
     narrowedStartJudged = true;
-    if (choiceMade) return;
     const revoked = unstored() ? [] : withoutPermitted(startPermitted);
     if (revoked.length > 0) {
       narrowing = `${decisionIdentity()}|${[...revoked].sort().join(",")}`;
@@ -1864,17 +1866,20 @@ export function mountOpenCookieHost(
       if (!destroyed) deleteUnpermittedStores();
     }
     if (settlingRead) {
-      const applying = choiceApplying();
-      // A grant the late read resumed has activated. As at a start, its
-      // activation is neither sent to other tabs nor handed to a hook.
-      if (applying || client.getSnapshot().grantActivation === "active") {
-        announcedDecision = decisionIdentity();
-      }
-      if (!applying && !loadedGrantPending()) {
+      if (choiceApplying()) {
+        // A choice replaces what the read restored. The site's ports may have
+        // heard that grant, so what it allowed counts, though it is neither
+        // announced nor sent.
+        noteStored();
+      } else if (!loadedGrantPending()) {
+        // A grant the late read resumed has activated. As at a start, its
+        // activation is neither sent to other tabs nor handed to a hook.
+        if (client.getSnapshot().grantActivation === "active") {
+          announcedDecision = decisionIdentity();
+        }
         // The restored grant has activated, or failed and been replaced, or
         // the read restored none. What it allows is what the next decision
-        // is compared against. While a choice that replaces it applies, that
-        // choice is what the read settles to.
+        // is compared against.
         settlingRead = false;
         // The late read is judged on what it settled to, not on the grant it
         // restores while that is pending.
