@@ -142,6 +142,7 @@ async function expectRefused(
   await pause(1);
   expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
   expect(client.getSnapshot().pendingGrant).toBeUndefined();
+  expect(client.getSnapshot().lastPersistenceStatus).not.toBe("pending");
   expect(memory.stored()?.pendingGrant).toBeUndefined();
   expect(Object.values(memory.stored()?.record?.decisions ?? {})).not.toContain(
     "granted",
@@ -229,5 +230,34 @@ it.each(GRANTS)(
     expect(started.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
       grant === "save" ? ["analytics"] : ["analytics", "personalization"],
     );
+  },
+);
+
+it.each(REFUSALS)(
+  "shows an earlier refusal as saved once %s changed nothing",
+  async (last) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const memory = memoryStore(() => Promise.resolve());
+    let generated = 0;
+    const client = createOpenCookie({
+      broadcast: ({ runtime }) =>
+        runtime.permittedPurposeIds.length ? Promise.resolve() : held,
+      consentDurationMs: 86_400_000,
+      idGenerator: (kind) => `${kind}-${String(++generated)}`,
+      now: () => 1_000,
+      ...runtimePolicy(),
+      store: memory.store,
+    });
+    await client.initialize();
+    await client.acceptAll();
+    const first = client.rejectAll();
+    await pause(1);
+    await choose[last](client);
+    release();
+    await expect(first).resolves.toMatchObject({ outcome: "committed" });
+    expect(client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
   },
 );

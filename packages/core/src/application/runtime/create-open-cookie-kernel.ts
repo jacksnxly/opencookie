@@ -2606,7 +2606,7 @@ export function createOpenCookieKernel(
       publish: () => {
         if (
           terminalPending !== task ||
-          !ownsCommand(task.i) ||
+          !(ownsCommand(task.i) || authorityIntent?.d) ||
           finalSnapshot === undefined
         ) {
           return;
@@ -3542,10 +3542,12 @@ export function createOpenCookieKernel(
         if (!withdrawn && !active && !refuses) {
           return completed(noPending());
         }
-        if (!intent.a && !reserveTerminal(intent)) {
+        if (
+          (!intent.a && !reserveTerminal(intent)) ||
+          !activateCommand(intent)
+        ) {
           return completed(superseded());
         }
-        if (!ownsCommand(intent)) return completed(superseded());
         const at = now();
         const transitionId = intent.t ?? nextTransition();
         const source = active
@@ -3605,6 +3607,9 @@ export function createOpenCookieKernel(
         // Unchanged or not applicable: only those two carry a runtime.
         "runtime" in result
       ) {
+        // It is still the last choice, so it keeps its place: no acceptance made
+        // before it goes on.
+        intent.l = true;
         try {
           const read = options.store.read();
           const observed = await read;
