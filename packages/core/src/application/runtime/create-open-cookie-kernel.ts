@@ -2340,18 +2340,17 @@ export function createOpenCookieKernel(
     intent: CommandIntent,
     hold?: boolean,
   ): Promise<PersistedBase> => {
-    const fallbackRecord = currentRecord;
-    const fallbackState = currentState;
+    const kept = {
+      adopted: false,
+      record: currentRecord,
+      state: currentState,
+    };
     if (
       !force &&
       !snapshot.pendingGrant &&
       !snapshot.lastPersistenceStatus?.startsWith("failed")
     ) {
-      return {
-        adopted: false,
-        record: fallbackRecord,
-        state: fallbackState,
-      };
+      return kept;
     }
     try {
       const read = options.store.read();
@@ -2375,34 +2374,26 @@ export function createOpenCookieKernel(
         return {
           adopted: true,
           missing: result.status === "first-visit",
-          record: fallbackRecord,
+          record: kept.record,
           state: null,
         };
       }
       if (
         intent.d === true &&
-        !same(result.state, fallbackState) &&
+        !same(result.state, kept.state) &&
         retired(intent, result.state)
       ) {
         if (!intent.j?.some((state) => same(state, result.state))) {
           intent.j = Object.freeze([...(intent.j ?? EMPTY), result.state]);
         }
-        return {
-          adopted: false,
-          record: fallbackRecord,
-          state: fallbackState,
-        };
+        return kept;
       }
       const record = result.state.record
         ? toConsentRecord(result.state.record)
         : undefined;
       return { adopted: true, record, state: result.state };
     } catch {
-      return {
-        adopted: false,
-        record: fallbackRecord,
-        state: fallbackState,
-      };
+      return kept;
     }
   };
   const adoptPersistedBase = (base: PersistedBase) => {
@@ -4086,12 +4077,11 @@ export function createOpenCookieKernel(
         same(state, currentState) ||
         (widens &&
           !stagedCandidate(state) &&
-          currentState &&
+          seenState &&
           currentRecord?.recordId === record.recordId &&
           record.revision < currentRecord.revision &&
-          (await options.store
-            .compareAndSet(state, currentState)
-            .catch(() => state)))
+          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the write answers even when it fails, and either answer keeps the refusal
+          (await write(options.store, [state], seenState)))
       ) {
         return "unchanged" as const;
       }
