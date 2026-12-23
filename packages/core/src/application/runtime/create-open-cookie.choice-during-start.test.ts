@@ -143,7 +143,11 @@ const permitted = (effect: ConsentRuntimeTransitionEffect) =>
   effect.runtime.permittedPurposeIds;
 
 /** A page whose named port holds every effect that permits something. */
-function page(memory: ReturnType<typeof memoryStore>, holds?: Port) {
+function page(
+  memory: ReturnType<typeof memoryStore>,
+  holds?: Port,
+  restricted: readonly string[] = [],
+) {
   const calls: { port: Port; permits: readonly string[] }[] = [];
   let reached!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -175,6 +179,12 @@ function page(memory: ReturnType<typeof memoryStore>, holds?: Port) {
     now: () => {
       if (clockFails) throw new Error("clock unavailable");
       return time;
+    },
+    privacyRestrictions: {
+      purposeIds: restricted,
+      resourceIds: [],
+      serviceIds: [],
+      source: "gpc",
     },
     reconcile: port("reconcile"),
     ...runtimePolicy(),
@@ -996,4 +1006,73 @@ describe("a choice made while the start announces the stored grant", () => {
     ).toHaveLength(1);
     expect(memory.stored()).toEqual(activeState());
   });
+});
+
+describe("a refusal whose own read finds what an unread start missed", () => {
+  const refused = (): PersistedConsentState => ({
+    record: {
+      ...accepted(),
+      decisions: { analytics: "denied", personalization: "denied" },
+      method: "reject-all",
+    },
+  });
+  const FOUND = {
+    "a grant": activeState,
+    "a staged grant": stagedState,
+    "a refusal": refused,
+    "a withdrawal": activeState,
+    "an expired grant": activeState,
+    "a grant Global Privacy Control restricts": activeState,
+  };
+
+  it.each(
+    Object.keys(FOUND).flatMap((found) =>
+      Object.keys(REFUSALS).map(
+        (name) =>
+          [found as keyof typeof FOUND, name as keyof typeof REFUSALS] as const,
+      ),
+    ),
+  )(
+    "shows the choice as not stored only while a write is due (%s, %s)",
+    async (found, name) => {
+      const memory = memoryStore(FOUND[found]());
+      if (found === "a withdrawal") {
+        const other = page(memory);
+        await settles(other.client.initialize());
+        await settles(other.client.withdrawConsent());
+      }
+      const { read } = memory.store;
+      let reads = 0;
+      const { client, passExpiry, permits } = page(
+        {
+          ...memory,
+          store: {
+            ...memory.store,
+            read: () =>
+              (reads += 1) === 1
+                ? Promise.reject(new Error("offline"))
+                : read(),
+          },
+        },
+        undefined,
+        found === "a grant Global Privacy Control restricts" ? PURPOSES : [],
+      );
+      await expect(settles(client.initialize())).rejects.toThrow();
+      if (found === "an expired grant") passExpiry();
+      const seen: (string | undefined)[] = [];
+      client.subscribe(() =>
+        seen.push(client.getSnapshot().lastPersistenceStatus),
+      );
+
+      await settles<unknown>(REFUSALS[name].run(client));
+      await idle();
+
+      if (found === "a grant" || found === "a staged grant") {
+        expect(seen[0]).toBe("pending");
+        expect(seen.at(-1)).toBe("confirmed");
+      }
+      expect(client.getSnapshot().lastPersistenceStatus).not.toBe("pending");
+      expect(permits()).toEqual([]);
+    },
+  );
 });

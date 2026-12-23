@@ -76,6 +76,8 @@ interface Options {
    * the page makes once that port heard a grant until this promise resolves.
    */
   readonly writes?: Promise<void>;
+  /** Runs before each write of the page: holds it, or makes it fail. */
+  readonly beforeWrite?: () => Promise<void>;
 }
 
 /** A page whose client cannot read its stored decision once, then can. */
@@ -161,6 +163,7 @@ function failedStart(options: Options = {}) {
         ...store,
         compareAndSet: async (...args) => {
           if (name === "page" && heard) await options.writes;
+          if (name === "page") await options.beforeWrite?.();
           return store.compareAndSet(...args);
         },
         read,
@@ -775,5 +778,136 @@ describe("a page whose start failed, guards for the late read", () => {
     expect(posts).toEqual([]);
     mounted.destroy();
     window.close();
+  });
+});
+
+describe("a page that started from a record and whose first read failed", () => {
+  type Page = ReturnType<typeof failedStart>;
+  const refusals = {
+    "Reject all": (page: Page) => page.client.rejectAll(),
+    withdrawal: (page: Page) => page.client.withdrawConsent(),
+    "Reject all and opening the settings": (page: Page) => {
+      const choice = page.client.rejectAll();
+      page.client.openPreferences();
+      return choice;
+    },
+  };
+  const cases = Object.keys(refusals).flatMap((name) =>
+    [true, false].map((late) => [name as keyof typeof refusals, late] as const),
+  );
+
+  it.each(cases)(
+    "reloads only once the refusal is stored (%s, late read under way: %s)",
+    async (name, late) => {
+      let write = (): void => undefined;
+      const written = new Promise<void>((resolve) => {
+        write = resolve;
+      });
+      const page = failedStart({
+        beforeWrite: () => written,
+        initialRecord: "analytics",
+        stored: "grant",
+        ...(late ? { writes: Promise.resolve() } : {}),
+      });
+      await expect(page.mounted.ready).rejects.toThrow();
+      await settle();
+      if (late) void page.client.refresh();
+      await settle();
+
+      const choice = refusals[name](page);
+      await settle();
+      expect(page.reload).not.toHaveBeenCalled();
+
+      write();
+      page.release();
+      await choice;
+      await settle();
+      expect(page.reload).toHaveBeenCalledTimes(1);
+      expect(page.posts).toHaveLength(1);
+      page.mounted.destroy();
+      page.window.close();
+    },
+  );
+
+  it.each(cases)(
+    "does not reload for a refusal that could not be stored, and does for the next one (%s, late read under way: %s)",
+    async (name, late) => {
+      let fails = true;
+      const page = failedStart({
+        beforeWrite: () =>
+          fails ? Promise.reject(new Error("No write.")) : Promise.resolve(),
+        initialRecord: "analytics",
+        stored: "grant",
+        ...(late ? { writes: Promise.resolve() } : {}),
+      });
+      await expect(page.mounted.ready).rejects.toThrow();
+      await settle();
+      if (late) void page.client.refresh();
+      await settle();
+
+      const choice = refusals[name](page);
+      await settle();
+      page.release();
+      await choice;
+      await settle();
+      expect(page.reload).not.toHaveBeenCalled();
+
+      fails = false;
+      await page.client.rejectAll();
+      await settle();
+      expect(page.reload).toHaveBeenCalledTimes(1);
+      page.mounted.destroy();
+      page.window.close();
+    },
+  );
+
+  it.each([true, false])(
+    "reloads once a withdrawal made in the choices is stored (late read under way: %s)",
+    async (late) => {
+      const page = failedStart({
+        initialRecord: "analytics",
+        stored: "grant",
+        ...(late ? { writes: Promise.resolve() } : {}),
+      });
+      await expect(page.mounted.ready).rejects.toThrow();
+      await settle();
+      if (late) void page.client.refresh();
+      await settle();
+
+      page.document
+        .querySelector<HTMLElement>("[data-oc-open-preferences]")
+        ?.click();
+      await settle();
+      const withdraw = page.document.querySelector<HTMLElement>(
+        'dialog [data-oc-action="withdraw"]',
+      );
+      if (withdraw === null) throw new Error("The choices must be open.");
+      withdraw.click();
+      await settle();
+      page.release();
+      await settle();
+      await settle();
+
+      expect(page.client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
+      expect(page.reload).toHaveBeenCalledTimes(1);
+      page.mounted.destroy();
+      page.window.close();
+    },
+  );
+
+  it("settles, and reloads once, when the refusal it finds makes the visitor's own unnecessary", async () => {
+    const page = failedStart({ initialRecord: "analytics", stored: "refusal" });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+
+    await expect(page.client.rejectAll()).resolves.toMatchObject({
+      outcome: "unchanged",
+    });
+    await settle();
+
+    expect(page.client.getSnapshot().lastPersistenceStatus).toBeUndefined();
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    page.mounted.destroy();
+    page.window.close();
   });
 });
