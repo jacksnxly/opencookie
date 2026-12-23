@@ -1,3 +1,7 @@
+import {
+  CONSENT_RECORD_SCHEMA_VERSION,
+  createLocalStorageDecisionStore,
+} from "@opencookie-dev/core";
 import { Window } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 
@@ -9,7 +13,9 @@ import { bootstrapOpenCookie } from "./index.js";
 
 const KEY = "opencookie.consent";
 
-function open(storage: Map<string, string>, broadcastMs = 0) {
+function browserPage(
+  options: Omit<Parameters<typeof bootstrapOpenCookie>[0], "document">,
+) {
   const window = new Window({ url: "https://shop.example.test/" });
   Object.defineProperty(window, "BroadcastChannel", {
     configurable: true,
@@ -17,10 +23,25 @@ function open(storage: Map<string, string>, broadcastMs = 0) {
   });
   const reload = vi.fn();
   vi.spyOn(window.location, "reload").mockImplementation(reload);
-  const written: string[] = [];
   const started = bootstrapOpenCookie({
-    broadcast: () => wait(broadcastMs),
+    ...options,
     document: window.document as unknown as Document,
+  });
+  return {
+    close: () => {
+      started.destroy();
+      window.close();
+    },
+    reload,
+    started,
+    window,
+  };
+}
+
+function open(storage: Map<string, string>, broadcastMs = 0) {
+  const written: string[] = [];
+  const page = browserPage({
+    broadcast: () => wait(broadcastMs),
     storage: {
       getItem: (key) => storage.get(key) ?? null,
       removeItem: (key) => {
@@ -32,16 +53,7 @@ function open(storage: Map<string, string>, broadcastMs = 0) {
       },
     },
   });
-  return {
-    close: () => {
-      started.destroy();
-      window.close();
-    },
-    reload,
-    started,
-    window,
-    written,
-  };
+  return { ...page, written };
 }
 
 const wait = (ms: number) =>
@@ -146,6 +158,55 @@ describe("another tab's choice that is still being saved", () => {
     expect(page.reload).not.toHaveBeenCalled();
     expect(page.started.client.getSnapshot().record?.method).toBe("reject-all");
     expect(storage.get(KEY)).not.toContain("pendingGrant");
+    page.close();
+  });
+
+  it("does not reload for a look that was still reading when the visitor refused here", async () => {
+    const { staged } = await acceptedElsewhere();
+    const storage = new Map<string, string>();
+    const memory = createLocalStorageDecisionStore({
+      key: KEY,
+      schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+      storage: {
+        getItem: (key) => storage.get(key) ?? null,
+        removeItem: (key) => {
+          storage.delete(key);
+        },
+        setItem: (key, value) => {
+          storage.set(key, value);
+        },
+      },
+    });
+    let slow = false;
+    const page = browserPage({
+      broadcast: () => wait(slow ? 600 : 0),
+      store: {
+        ...memory,
+        compareAndSet: async (expected, candidate) => {
+          if (slow) await wait(600);
+          return memory.compareAndSet(expected, candidate);
+        },
+        read: async () => {
+          if (slow) await wait(200);
+          return memory.read();
+        },
+      },
+    });
+    await page.started.ready;
+    await wait(50);
+    storage.set(KEY, staged);
+    page.window.dispatchEvent(new page.window.Event("storage"));
+    await wait(600);
+    slow = true;
+    // The next look starts about 500 ms after the first and reads for 400 ms.
+    await wait(650);
+    const refused = page.started.client.rejectAll();
+    await wait(500);
+    expect(page.reload).not.toHaveBeenCalled();
+    await refused;
+    await wait(1_500);
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.started.client.getSnapshot().record?.method).toBe("reject-all");
     page.close();
   });
 });
