@@ -957,16 +957,18 @@ export function createVanillaBrowserRuntime(
     client.getSnapshot();
   let unsubscribeDecision: (() => void) | undefined;
   let decisionTimer: number | undefined;
+  // Whether this tab chose since the client last judged the stored value.
+  let chosen = false;
   const compareStoredDecision = async (): Promise<void> => {
     const baseline = knownDecision;
-    if (baseline === undefined) return;
+    if (!baseline) return;
     const [known, stored] = await Promise.all([baseline, readDecision()]);
     // A stored value the tab already knows can still leave an adopted grant
     // pending, when another tab's commit ended at that value. Refreshing
     // settles it and leaves a grant whose broadcast is in flight alone.
     if (destroyed || baseline !== knownDecision) return;
-    // The value this tab already knows can still be one another tab wrote back
-    // over a choice made here, so the client judges it as well. Only a value
+    // The value read after a choice made here can already be one another tab
+    // wrote back over it, so the client judges it once as well. Only a value
     // that is new to this tab can reload the page.
     const news = stored !== known;
     if (!news) {
@@ -977,6 +979,7 @@ export function createVanillaBrowserRuntime(
         void client.refresh().catch(reportError);
         return;
       }
+      if (!chosen) return;
     }
     // A comparison that started earlier can reload while this read is in flight.
     if (reloadedFor === stored) return;
@@ -989,25 +992,31 @@ export function createVanillaBrowserRuntime(
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (destroyed) return;
       if (result === undefined || result === "unavailable") {
-        // This tab's own change can start while the adoption reads.
-        if (news && baseline === knownDecision) requestReload(stored);
+        // This tab's own refusal is still being saved or sent: look again.
+        if (knownStatus === "pending" && !client.getSnapshot().pendingGrant) {
+          checkStoredDecision();
+        } else if (news && baseline === knownDecision) {
+          // This tab's own change can start while the adoption reads.
+          requestReload(stored);
+        }
         return;
       }
+      chosen = false;
       knownDecision = Promise.resolve(stored);
       // The adoption does not wait for its ports, and a failed cleanup there
       // is kept for the site's next refresh. What the decision revoked may
       // still run here, so the runtime enforces the current snapshot itself.
       // The reconciler runs one pass at a time and repeats a pass safely.
       // When that fails too, the tab ends as a rejected adoption did.
-      if (result === "adopted") {
+      if (result !== "unchanged") {
         void reconcileWhenSettled(true).catch((error: unknown) => {
           if (sharedFailure?.error !== error) reportError(error);
           requestReload(stored);
         });
-      } else if (news || (await readDecision()) !== stored) {
+      } else {
         // The client can have put its own decision back over an older copy.
         // Comparing once more remembers that one, so the same older copy counts
-        // as news again. An unchanged store ends here.
+        // as news again. A store that holds what is known by now ends here.
         void compareStoredDecision();
       }
     } catch {
@@ -1034,6 +1043,7 @@ export function createVanillaBrowserRuntime(
       }
       knownRecord = record;
       knownStatus = lastPersistenceStatus;
+      chosen = true;
       knownDecision = readDecision();
     });
     browserWindow.addEventListener("storage", checkStoredDecision);
