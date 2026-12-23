@@ -616,6 +616,36 @@ describe("the same decision stored again in another spelling", () => {
     otherMount.destroy();
   });
 
+  it("keeps what is still allowed after an older copy was put right before the page read its own", async () => {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    const mount = page.binding.mount({ document: page.document });
+    await mount.ready;
+    await page.client.acceptAll();
+    await settle();
+    const accepted = shared.get(KEY) ?? "";
+    // The older copy lands in the moment the page reads what it has saved.
+    const stop = page.client.subscribe(() => {
+      const { lastPersistenceStatus, record } = page.client.getSnapshot();
+      if (record?.revision === 2 && lastPersistenceStatus === "confirmed") {
+        shared.set(KEY, accepted);
+      }
+    });
+    await page.client.savePreferences(["analytics"]);
+    await settle();
+    stop();
+    expect(shared.get(KEY)).toBe(accepted);
+    page.window.localStorage.setItem("an_1", "vendor-id");
+    page.window.dispatchEvent(new page.window.Event("storage"));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(shared.get(KEY)).not.toBe(accepted);
+    mount.destroy();
+    await settle();
+
+    expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
+    expect(page.reload).not.toHaveBeenCalled();
+  });
+
   it("keeps nothing when a decision this page has not heard of is stored", async () => {
     const shared = new Map<string, string>();
     const page = openTab("page", shared);
