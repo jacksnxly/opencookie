@@ -276,10 +276,13 @@ describe("generated consent runtime adversarial interleavings", () => {
         .filter((write) => write.phase === "T1" || write.phase === "T2")
         .every((write) => write.recordId === "record-1"),
     ).toBe(true);
-    expect(t2Writes.some((write) => write.expected === "transition-A")).toBe(
-      false,
-    );
-    expect(clears).toContain("transition-A");
+    // It is no longer a state this page expects. The refusal replaces it
+    // only once a read, after every expected state conflicted, found it there.
+    expect(
+      t2Writes.slice(0, -1).some((write) => write.expected === "transition-A"),
+    ).toBe(false);
+    expect(t2Writes.at(-1)?.expected).toBe("transition-A");
+    expect(durable).toMatchObject({ record: { method: "reject-all" } });
   });
 
   it.each(["rejectAll", "withdrawConsent"] as const)(

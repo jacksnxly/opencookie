@@ -47,6 +47,8 @@ function tab(
   const reads = { slow: false };
   const disk = { full: false, throws: false };
   const calls: string[] = [];
+  // The record each signal and receipt named, by its place in the history.
+  const named: string[] = [];
   let writes = 0;
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
@@ -85,8 +87,15 @@ function tab(
   }
   let sequence = 0;
   const client = createOpenCookie({
-    broadcast: () => {
+    broadcast: ({ events, record }) => {
       calls.push("broadcast");
+      for (const decided of [record, ...events]) {
+        if (decided) {
+          named.push(
+            `broadcast ${decided.recordId} ${String(decided.revision)}`,
+          );
+        }
+      }
       return Promise.resolve();
     },
     consentDurationMs,
@@ -97,8 +106,9 @@ function tab(
       policy: policy.policy,
       policyVersion,
     }),
-    receipt: () => {
+    receipt: ({ persistenceStatus, revision }) => {
       calls.push("receipt");
+      named.push(`receipt ${String(revision)} ${persistenceStatus}`);
       return Promise.resolve();
     },
     reconcile: () => {
@@ -127,7 +137,7 @@ function tab(
       disk,
     ),
   });
-  return { calls, client, disk, reads, writes: () => writes };
+  return { calls, client, disk, named, reads, writes: () => writes };
 }
 
 describe("adoption against a slow read and the clock", () => {
@@ -304,5 +314,83 @@ describe("a refusal in a tab that has not heard of another tab's choice", () => 
     const next = tab("next", storage, clock);
     await next.client.initialize();
     expect(next.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+  });
+
+  it("is saved as the next revision of the choice it answers", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    // Both tabs opened on the first visit, so each would name its own record.
+    const refusing = tab("refusing", storage, clock);
+    const choosing = tab("choosing", storage, clock);
+    await refusing.client.initialize();
+    await choosing.client.initialize();
+    await choosing.client.acceptAll();
+    const chosen = choosing.client.getSnapshot().record;
+    clock.now += 1_000;
+
+    const result = await refusing.client.rejectAll();
+
+    expect(result.outcome).toBe("committed");
+    expect(refusing.client.getSnapshot()).toMatchObject({
+      lastPersistenceStatus: "confirmed",
+      record: { recordId: chosen?.recordId, revision: 2 },
+    });
+    // What goes out names the record that is stored.
+    const recordId = String(chosen?.recordId);
+    expect(new Set(refusing.named)).toEqual(
+      new Set([`broadcast ${recordId} 2`, "receipt 2 confirmed"]),
+    );
+    // The tab that chose takes the refusal over.
+    expect(await choosing.client.adoptStoredDecision()).toBe("adopted");
+    expect(choosing.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+      [],
+    );
+  });
+
+  it("replaces a choice that is still being saved", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    const choosing = tab("choosing", storage, clock);
+    await refusing.client.initialize();
+    await choosing.client.initialize();
+    let refusal: Promise<unknown> | undefined;
+    const unsubscribe = choosing.client.subscribe(() => {
+      // The choice waits in the store for its broadcast.
+      if (storage.size > 0 && !refusal) refusal = refusing.client.rejectAll();
+    });
+
+    await choosing.client.acceptAll();
+    await refusal;
+    unsubscribe();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await choosing.client.adoptStoredDecision();
+
+    expect(refusal).toBeDefined();
+    // The tab whose choice was replaced keeps everything blocked.
+    expect(choosing.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+      [],
+    );
+    for (const { client } of [refusing, tab("next", storage, clock)]) {
+      await client.initialize();
+      expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+      expect(client.getSnapshot().record?.method).toBe("reject-all");
+    }
+  });
+
+  it("stays shown as not saved when the store holds something it cannot read", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    await refusing.client.initialize();
+    await refusing.client.acceptAll();
+    storage.set("opencookie.consent", "not a decision");
+
+    await refusing.client.rejectAll();
+
+    expect(refusing.client.getSnapshot()).toMatchObject({
+      lastPersistenceStatus: "failed",
+      runtime: { permittedPurposeIds: [] },
+    });
   });
 });

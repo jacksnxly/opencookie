@@ -556,16 +556,13 @@ describe("a choice made while an older copy is being put right", () => {
       const { lastPersistenceStatus, runtime } = page.client.getSnapshot();
       const refused = shared.get(KEY);
       expect(runtime.permittedPurposeIds).toEqual([]);
-      // A refusal the store did not take is shown as not saved.
-      expect(lastPersistenceStatus).toBe(
-        slow === "writeMs" ? "failed" : "confirmed",
-      );
+      expect(lastPersistenceStatus).toBe("confirmed");
 
       shared.set(KEY, partial);
       page.window.dispatchEvent(new page.window.Event("storage"));
       await new Promise((resolve) => setTimeout(resolve, 1_000));
 
-      if (slow === "answerMs") expect(shared.get(KEY)).toBe(refused);
+      expect(shared.get(KEY)).toBe(refused);
       expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
       mount.destroy();
     },

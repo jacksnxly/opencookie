@@ -2,6 +2,7 @@
 import {
   persistDenial,
   persistDenialState,
+  type DenialStatePersistenceCommand,
   type DenialStateStore,
   type DenialPersistenceDiagnostic,
 } from "../persistence/persist-denial.js";
@@ -114,6 +115,7 @@ export interface SupersedingDenialTransitionProgram<State, Pending, Result> {
   readonly preconditions: readonly Promise<unknown>[];
   readonly predecessors: readonly (State | null)[];
   readonly publish: () => void;
+  readonly rebase?: DenialStatePersistenceCommand<State>["rebase"];
   readonly receipt?: (status: "confirmed" | "failed") => Promise<void>;
   readonly reconcile: (pending: Pending) => Promise<void>;
   readonly broadcast: (pending: Pending) => Promise<void>;
@@ -265,6 +267,7 @@ export async function executeDenialTransitionProgram<
           continueCleanupAfterError: true,
           equals: program.equals,
           predecessors: program.predecessors,
+          ...(program.rebase === undefined ? {} : { rebase: program.rebase }),
         });
         status = persistence.status;
         diagnostics.push(...persistence.diagnostics);
