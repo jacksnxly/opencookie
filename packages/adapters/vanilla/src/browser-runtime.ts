@@ -937,23 +937,20 @@ export function createVanillaBrowserRuntime(
   // The stored value that already asked for a reload. A repeat of that value
   // does nothing; a different one, such as a later withdrawal, compares again.
   // Absent until the first reload, so a missing read is not itself a repeat.
-  let reloadedFor: readonly (string | undefined)[] | undefined;
+  let reloadedFor: { readonly stored: string | undefined } | undefined;
   const requestReload = (stored: string | undefined): void => {
-    if (reloadedFor?.includes(stored)) return;
-    reloadedFor = [stored];
+    if (reloadedFor !== undefined && reloadedFor.stored === stored) return;
+    reloadedFor = { stored };
     reload();
   };
-  const readDecision = async (): Promise<readonly (string | undefined)[]> => {
+  const readDecision = async (): Promise<string | undefined> => {
     try {
-      return [await readStoredDecision?.()];
+      return await readStoredDecision?.();
     } catch {
-      return [undefined];
+      return undefined;
     }
   };
-  // What the tab knows is stored, then a text the client found to say nothing
-  // new: the same decision in another spelling, or an older copy it put right.
-  // Only the first counts as heard, so the same older copy is put right again.
-  let knownDecision: Promise<readonly (string | undefined)[]> | undefined;
+  let knownDecision: Promise<string | undefined> | undefined;
   let { lastPersistenceStatus: knownStatus, record: knownRecord } =
     client.getSnapshot();
   let unsubscribeDecision: (() => void) | undefined;
@@ -961,7 +958,7 @@ export function createVanillaBrowserRuntime(
   const compareStoredDecision = async (): Promise<void> => {
     const baseline = knownDecision;
     if (baseline === undefined) return;
-    const [[known], [stored]] = await Promise.all([baseline, readDecision()]);
+    const [known, stored] = await Promise.all([baseline, readDecision()]);
     // A stored value the tab already knows can still leave an adopted grant
     // pending, when another tab's commit ended at that value. Refreshing
     // settles it and leaves a grant whose broadcast is in flight alone.
@@ -973,30 +970,35 @@ export function createVanillaBrowserRuntime(
       return;
     }
     // A comparison that started earlier can reload while this read is in flight.
-    if (reloadedFor?.includes(stored)) return;
+    if (reloadedFor !== undefined && reloadedFor.stored === stored) return;
     try {
       // A client that cannot adopt answers as one that is busy.
       const result = await client.adoptStoredDecision?.();
       // A comparison that finished first remembers this stored value.
-      if (reloadedFor?.includes(stored)) return;
+      if (reloadedFor !== undefined && reloadedFor.stored === stored) return;
       // The public destroy callback can change this state while adoption awaits.
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (destroyed) return;
+      if (result === undefined || result === "unavailable") {
+        requestReload(stored);
+        return;
+      }
+      knownDecision = Promise.resolve(stored);
       // The adoption does not wait for its ports, and a failed cleanup there
       // is kept for the site's next refresh. What the decision revoked may
       // still run here, so the runtime enforces the current snapshot itself.
       // The reconciler runs one pass at a time and repeats a pass safely.
       // When that fails too, the tab ends as a rejected adoption did.
-      if (result === "unchanged") {
-        knownDecision = Promise.resolve([known, stored]);
-      } else if (result === "adopted") {
-        knownDecision = Promise.resolve([stored]);
+      if (result === "adopted") {
         void reconcileWhenSettled(true).catch((error: unknown) => {
           if (sharedFailure?.error !== error) reportError(error);
           requestReload(stored);
         });
       } else {
-        requestReload(stored);
+        // The client can have put its own decision back over an older copy.
+        // Reading once more remembers that one, so the same older copy counts
+        // as news again. An unchanged store ends here.
+        void compareStoredDecision();
       }
     } catch {
       // The public destroy callback can change this state while adoption awaits.
@@ -1080,10 +1082,13 @@ export function createVanillaBrowserRuntime(
       // the watch is stopped, so read it once more. A decision that differs
       // from the one this runtime last knew, or one that cannot be read, keeps
       // nothing in the final pass.
-      if (knownDecision && readStoredDecision) {
+      if (knownDecision !== undefined && readStoredDecision !== undefined) {
         try {
-          const stored = await readStoredDecision();
-          if (!(await knownDecision).includes(stored)) decisionStale = true;
+          const [known, stored] = await Promise.all([
+            knownDecision,
+            readStoredDecision(),
+          ]);
+          if (stored !== known) decisionStale = true;
         } catch {
           decisionStale = true;
         }
