@@ -25,6 +25,7 @@ function tab(
   clock: { now: number },
 ) {
   const held = new Map<Port, Promise<void>>();
+  const disk = { writeMs: 0 };
   const port = (id: Port) => () => held.get(id) ?? Promise.resolve();
   const policy = definePolicy({
     dataCategories: [{ id: "usage-event" }],
@@ -57,6 +58,19 @@ function tab(
   if (!resourcePolicy.ok) {
     throw new Error("Test resource policy must be valid.");
   }
+  const store = createLocalStorageDecisionStore({
+    key: KEY,
+    schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
+    storage: {
+      getItem: (key) => storage.get(key) ?? null,
+      removeItem: (key) => {
+        storage.delete(key);
+      },
+      setItem: (key, value) => {
+        storage.set(key, value);
+      },
+    },
+  });
   let sequence = 0;
   const client = createOpenCookie({
     broadcast: port("broadcast"),
@@ -71,22 +85,17 @@ function tab(
     receipt: port("receipt"),
     reconcile: port("reconcile"),
     resourcePolicy: resourcePolicy.resourcePolicy,
-    store: createLocalStorageDecisionStore({
-      key: KEY,
-      schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
-      storage: {
-        getItem: (key) => storage.get(key) ?? null,
-        removeItem: (key) => {
-          storage.delete(key);
-        },
-        setItem: (key, value) => {
-          storage.set(key, value);
-        },
+    store: {
+      ...store,
+      compareAndSet: async (expected, next) => {
+        if (disk.writeMs) await wait(disk.writeMs);
+        return store.compareAndSet(expected, next);
       },
-    }),
+    },
   });
   return {
     client,
+    disk,
     hold: (id: Port) => {
       let release: () => void = () => undefined;
       held.set(
@@ -292,6 +301,32 @@ describe("a refusal made while the first acceptance is still being sent", () => 
   );
 });
 
+describe("a refusal that is not stored yet", () => {
+  it("is not answered with the wider choice it replaces", async () => {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const page = tab("page", storage, clock);
+    await page.client.initialize();
+    await page.client.savePreferences(["analytics"]);
+    const narrower = storage.get(KEY) ?? "";
+    clock.now += 1_000;
+    await page.client.acceptAll();
+    clock.now += 1_000;
+    page.disk.writeMs = 100;
+    const refusal = page.client.rejectAll();
+    await wait(20);
+    page.disk.writeMs = 0;
+    storage.set(KEY, narrower);
+
+    await expect(page.client.adoptStoredDecision()).resolves.toBe(
+      "unavailable",
+    );
+    expect(storage.get(KEY)).toBe(narrower);
+    await refusal;
+    await expectRefusalStays(page, storage, clock, storage.get(KEY));
+  });
+});
+
 describe("a later choice that builds on an older copy", () => {
   // Another tab that still reads the old decision saves a choice of its own.
   // It has the refusal's revision or an older one, but the visitor made it last.
@@ -300,6 +335,7 @@ describe("a later choice that builds on an older copy", () => {
     // Some browsers round the clock, so both choices can get the same time.
     ["the refusal's own revision and time", 1, 0],
     ["an older revision", 2, 1_000],
+    ["a much older revision, one tick later", 3, 1],
   ] as const)(
     "is taken over when it has %s",
     async (_name, refusals, later) => {
@@ -310,7 +346,8 @@ describe("a later choice that builds on an older copy", () => {
       await page.client.acceptAll();
       const old = storage.get(KEY) ?? "";
       clock.now += 1_000;
-      if (refusals === 2) await page.client.savePreferences(["marketing"]);
+      if (refusals > 1) await page.client.savePreferences(["marketing"]);
+      if (refusals > 2) await page.client.savePreferences(["analytics"]);
       clock.now += 1_000;
       await page.client.rejectAll();
       const elsewhere = new Map([[KEY, old]]);
