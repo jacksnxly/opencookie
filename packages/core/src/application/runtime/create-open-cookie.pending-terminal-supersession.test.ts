@@ -219,6 +219,45 @@ describe("createOpenCookie pending terminal supersession", () => {
     expect(receipt).not.toHaveBeenCalled();
   });
 
+  it("never puts the narrower choice over a refusal another tab stored meanwhile", async () => {
+    const completed: PersistedActiveDecisionRecord = {
+      ...grantRecord(),
+      decisions: { analytics: "granted", personalization: "denied" },
+      method: "granular" as const,
+    };
+    const refused: PersistedConsentState = { record: withdrawalRecord() };
+    const memory = exactStateStore({ record: completed });
+    let phase: "ready" | "grant fails" | "refused elsewhere" = "ready";
+    let generated = 0;
+    const client = createOpenCookie({
+      consentDurationMs: 86_400_000,
+      idGenerator: (kind) => `${kind}-${String(++generated)}`,
+      now: () => 2_000,
+      ...runtimePolicy(),
+      store: {
+        ...memory.store,
+        compareAndSet: async (expected, candidate) => {
+          if (phase === "grant fails") {
+            throw new Error("grant storage unavailable");
+          }
+          if (phase === "refused elsewhere") {
+            phase = "ready";
+            await memory.store.compareAndSet({ record: completed }, refused);
+          }
+          return memory.store.compareAndSet(expected, candidate);
+        },
+      },
+    });
+    await client.initialize();
+    phase = "grant fails";
+    await client.acceptAll();
+    phase = "refused elsewhere";
+
+    await client.savePreferences(["analytics"]);
+
+    expect(memory.stored()).toEqual(refused);
+  });
+
   it("never reconciles an older cancellation after a newer rejection", async () => {
     const completed: PersistedActiveDecisionRecord = {
       ...grantRecord(),

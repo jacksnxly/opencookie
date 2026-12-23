@@ -221,6 +221,8 @@ interface CommandIntent {
   // The start's grant, once this choice has ended the start by refusing part
   // of it. Kept per choice: one the domain rejects leaves nothing behind.
   S?: Attempt;
+  // A refusal that changed nothing here runs again on what the store holds.
+  R?: true;
   readonly n: number;
 }
 
@@ -2636,26 +2638,37 @@ export function createOpenCookieKernel(
       // Another tab stored a choice this one has not heard of. This refusal is
       // the visitor's later act, so it is saved over what the store holds, as
       // the next revision of it. Nothing has gone out yet, so the signals and
-      // the receipt name the record that is stored.
+      // the receipt name the record that is stored. A choice that keeps
+      // something on never replaces what this tab has not seen.
       rebase: async () => {
         const observed = await captured.store.read();
-        if (observed.status !== "stored") return undefined;
+        if (
+          observed.status !== "stored" ||
+          grantedPurposeIds(prepared.c).length
+        ) {
+          return undefined;
+        }
         const found = frozenState(observed.state);
-        const last = stagedCandidate(found) ?? found.record;
-        if (last) {
-          const named = {
+        const last = found.record;
+        if (
+          last &&
+          (last.recordId !== prepared.c.recordId ||
+            last.revision >= prepared.c.revision)
+        ) {
+          const c = Object.freeze({
+            ...prepared.c,
             recordId: last.recordId,
-            revision: Math.max(prepared.c.revision, last.revision + 1),
-          };
-          const c = Object.freeze({ ...prepared.c, ...named });
+            revision: last.revision + 1,
+          });
+          const record = toConsentRecord(c);
           const e = Object.freeze({
             ...prepared.e,
-            events: Object.freeze(
-              prepared.e.events.map((event) =>
-                Object.freeze({ ...event, ...named }),
-              ),
-            ),
-            record: toConsentRecord(c),
+            events: createConsentEventBatch({
+              committed: true,
+              previousRecord: toConsentRecord(last),
+              record,
+            }),
+            record,
           });
           prepared = { c, e, k: "terminal" };
           task.c = candidate = frozenState({ record: c });
@@ -3244,7 +3257,7 @@ export function createOpenCookieKernel(
           (terminal || method === "granular");
         if (unread && terminal) unreadTerminal = intent;
         const persisted = await persistedBase(
-          intent.r === true || unread,
+          intent.r === true || intent.R === true || unread,
           intent,
           unread,
         );
@@ -3264,10 +3277,11 @@ export function createOpenCookieKernel(
             ? record
             : undefined;
         };
-        const foundRecord = unread
-          ? (live(stagedCandidate(persisted.state)) ??
-            live(persisted.state?.record))
-          : undefined;
+        const foundRecord =
+          unread || intent.R
+            ? (live(stagedCandidate(persisted.state)) ??
+              live(persisted.state?.record))
+            : undefined;
         // A save goes by what the decision it found records, as on a page
         // that could read: it saves what the visitor turned off, a purpose
         // that decision refused stays off, and an id it does not name is
@@ -3514,11 +3528,11 @@ export function createOpenCookieKernel(
           }
           if (prepared.k === "same") {
             if (!base) throw new TypeError("Invalid runtime state.");
-            // After an unread start a save that keeps nothing on is saved
-            // over a grant staged there, as a refusal is.
+            // A refusal, and after an unread start a save that keeps nothing
+            // on, is saved over a grant staged there.
             if (
               (terminal && failed) ||
-              (unread &&
+              ((terminal || unread) &&
                 !kept.length &&
                 currentState?.pendingGrant !== undefined)
             ) {
@@ -3621,7 +3635,22 @@ export function createOpenCookieKernel(
       const scheduled = await (terminal && (decisionCommand || intent.a)
         ? operation()
         : queue(0, operation));
-      return await scheduled.completion;
+      const result = await scheduled.completion;
+      // A refusal that changes nothing here still answers a choice another tab
+      // stored and this one has not heard of. It then runs once more, on what
+      // the store holds.
+      if (
+        terminal &&
+        !intent.R &&
+        (result.outcome === "unchanged" || result.outcome === "not-applicable")
+      ) {
+        const observed = await options.store.read().catch(() => undefined);
+        if (observed?.status === "stored" && !matches(observed, currentState)) {
+          intent.R = true;
+          return await repeat();
+        }
+      }
+      return result;
     } finally {
       choices -= 1;
       // No choice applied anything, so the grant stands.
