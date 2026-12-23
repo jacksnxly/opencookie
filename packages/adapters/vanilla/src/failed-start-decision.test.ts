@@ -663,7 +663,8 @@ describe("a page whose start failed, guards for the late read", () => {
       expect(page.changes.map((change) => change.permitted)).toEqual(
         permitted.length ? [permitted] : [],
       );
-      expect(page.reload).not.toHaveBeenCalled();
+      // Its reconcile port has heard the grant, so what it started must stop.
+      expect(page.reload).toHaveBeenCalledTimes(1);
       page.mounted.destroy();
       page.window.close();
     },
@@ -906,6 +907,69 @@ describe("a page that started from a record and whose first read failed", () => 
     await settle();
 
     expect(page.client.getSnapshot().lastPersistenceStatus).toBeUndefined();
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    page.mounted.destroy();
+    page.window.close();
+  });
+
+  it("reloads when a withdrawal in the choices finds a refusal already stored", async () => {
+    const page = failedStart({ initialRecord: "analytics", stored: "refusal" });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+    page.document
+      .querySelector<HTMLElement>("[data-oc-open-preferences]")
+      ?.click();
+    await settle();
+
+    page.document
+      .querySelector<HTMLElement>('dialog [data-oc-action="withdraw"]')
+      ?.click();
+    await settle();
+    await settle();
+
+    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    page.mounted.destroy();
+    page.window.close();
+  });
+
+  it.each(["rejectAll", "withdrawConsent"] as const)(
+    "reloads only after %s has ended when nothing is stored",
+    async (choose) => {
+      let write = (): void => undefined;
+      const written = new Promise<void>((resolve) => {
+        write = resolve;
+      });
+      const page = failedStart({
+        beforeWrite: () => written,
+        initialRecord: "analytics",
+      });
+      await expect(page.mounted.ready).rejects.toThrow();
+      await settle();
+
+      const choice = page.client[choose]();
+      if (choose === "rejectAll") await settle();
+      expect(page.reload).not.toHaveBeenCalled();
+
+      write();
+      await choice;
+      await settle();
+      expect(page.reload).toHaveBeenCalledTimes(1);
+      page.mounted.destroy();
+      page.window.close();
+    },
+  );
+
+  it("still judges the late read after a choice the client rejects", async () => {
+    const page = failedStart({ initialRecord: "analytics", stored: "refusal" });
+    await expect(page.mounted.ready).rejects.toThrow();
+    await settle();
+
+    await expect(
+      page.client.savePreferences(["unknown-purpose"]),
+    ).resolves.toMatchObject({ outcome: "rejected" });
+    await settle();
+
     expect(page.reload).toHaveBeenCalledTimes(1);
     page.mounted.destroy();
     page.window.close();
