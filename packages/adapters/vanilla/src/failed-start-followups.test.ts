@@ -452,6 +452,34 @@ describe("a page whose client starts from an initial record", () => {
     close(page);
   });
 
+  it("still hands on a narrowed start when the client rejects a choice made during it", async () => {
+    const page = await loadPage({
+      hook: true,
+      initial: ["advertising", "analytics"],
+      stored: "advertising",
+    });
+    let answer = (): void => undefined;
+    page.holdReconcile(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    void page.begin();
+    answer();
+    page.holdReconcile(new Promise(() => undefined));
+    await settle();
+    await settle();
+
+    await expect(
+      page.client.savePreferences(["unknown-purpose"]),
+    ).resolves.toMatchObject({ outcome: "rejected" });
+    await page.mounted.ready;
+    await settle();
+
+    expect(page.hook.mock.calls).toEqual([[["analytics"]]]);
+    close(page);
+  });
+
   it("hands each purpose to the hook once when the starting record and the late read permitted it", async () => {
     const page = await loadPage({
       failFirstRead: true,
