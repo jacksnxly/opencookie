@@ -6,6 +6,7 @@ import {
   definePolicy,
   defineResourcePolicy,
   type DecisionStore,
+  type OpenCookieAdoptionResult,
   type OpenCookie,
 } from "@opencookie-dev/core";
 import { Window } from "happy-dom";
@@ -121,9 +122,14 @@ function openTab(name: string, shared: Map<string, string>) {
   });
   if (!resourcePolicy.ok) throw new Error("Test resource policy invalid.");
   let client: OpenCookie | undefined;
+  // The client's own look at the store, and one that can stand in for it.
+  const adoption: {
+    override?: (() => Promise<OpenCookieAdoptionResult>) | undefined;
+    own: () => Promise<OpenCookieAdoptionResult>;
+  } = { own: () => Promise.resolve("unavailable") };
   const binding = createOpenCookieBrowserBinding({
     createClient: (ports) => {
-      client = createOpenCookie({
+      const created = createOpenCookie({
         broadcast: () =>
           holds.failBroadcast
             ? Promise.reject(new Error("broadcast failed"))
@@ -147,6 +153,11 @@ function openTab(name: string, shared: Map<string, string>) {
           }),
         ),
       });
+      adoption.own = created.adoptStoredDecision;
+      client = Object.freeze({
+        ...created,
+        adoptStoredDecision: () => (adoption.override ?? adoption.own)(),
+      });
       return client;
     },
     now: () => NOW,
@@ -154,7 +165,7 @@ function openTab(name: string, shared: Map<string, string>) {
   if (client === undefined) throw new Error("Client factory was not invoked.");
   const active = () =>
     document.querySelectorAll("script[data-oc-active-resource]").length;
-  return { active, binding, client, document, holds, reload, window };
+  return { active, adoption, binding, client, document, holds, reload, window };
 }
 
 afterEach(() => {
@@ -643,6 +654,35 @@ describe("the same decision stored again in another spelling", () => {
     await settle();
 
     expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
+  });
+
+  it("keeps nothing when the store is emptied right after the page has looked", async () => {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    const mount = page.binding.mount({ document: page.document });
+    await mount.ready;
+    await page.client.savePreferences(["analytics"]);
+    await settle();
+    page.window.localStorage.setItem("an_1", "vendor-id");
+    const look = vi.fn(async () => {
+      const result = await page.adoption.own();
+      shared.delete(KEY);
+      return result;
+    });
+    page.adoption.override = look;
+    page.window.dispatchEvent(new page.window.Event("storage"));
+    await vi.waitFor(
+      () => {
+        expect(look).toHaveBeenCalled();
+      },
+      { interval: 20, timeout: 2_000 },
+    );
+    await settle();
+    page.adoption.override = undefined;
+    mount.destroy();
+    await settle();
+
+    expect(page.window.localStorage.getItem("an_1")).toBeNull();
   });
 
   it("keeps nothing when a decision this page has not heard of is stored", async () => {
