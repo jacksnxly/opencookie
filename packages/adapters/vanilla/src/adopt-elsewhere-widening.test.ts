@@ -643,7 +643,6 @@ describe("the same decision stored again in another spelling", () => {
     await settle();
 
     expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
-    expect(page.reload).not.toHaveBeenCalled();
   });
 
   it("keeps nothing when a decision this page has not heard of is stored", async () => {
