@@ -590,6 +590,32 @@ describe("the same decision stored again in another spelling", () => {
     expect(page.reload).not.toHaveBeenCalled();
   });
 
+  it("keeps what is still allowed when the banner goes while another tab saves a wider choice", async () => {
+    const shared = new Map<string, string>();
+    const page = openTab("page", shared);
+    const mount = page.binding.mount({ document: page.document });
+    await mount.ready;
+    await page.client.savePreferences(["analytics"]);
+    await settle();
+    page.window.localStorage.setItem("an_1", "vendor-id");
+    const other = openTab("other", shared);
+    const otherMount = other.binding.mount({ document: other.document });
+    await otherMount.ready;
+    await settle();
+    other.holds.broadcast = new Promise<void>(() => undefined);
+    void other.client.acceptAll();
+    await settle();
+    expect(shared.get(KEY)).toContain('"kind":"decision"');
+    page.window.dispatchEvent(new page.window.Event("storage"));
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    mount.destroy();
+    await settle();
+
+    expect(page.window.localStorage.getItem("an_1")).toBe("vendor-id");
+    expect(page.reload).not.toHaveBeenCalled();
+    otherMount.destroy();
+  });
+
   it("keeps nothing when a decision this page has not heard of is stored", async () => {
     const shared = new Map<string, string>();
     const page = openTab("page", shared);
