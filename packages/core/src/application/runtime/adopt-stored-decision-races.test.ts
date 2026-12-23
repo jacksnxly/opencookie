@@ -156,3 +156,89 @@ describe("adoption against a slow read and the clock", () => {
     expect(runtime.policyReconciliation?.status).not.toBe("current");
   });
 });
+
+// Browsers copy a write to the other tabs with a delay. A tab that loads in
+// that moment still reads the old decision and stages and settles its grant
+// over the refusal another tab has just saved.
+describe("a refusal another tab's start overwrote with an older copy", () => {
+  const KEY = "opencookie.consent";
+
+  async function overwritten(
+    refuse: (client: ReturnType<typeof tab>["client"]) => Promise<unknown>,
+    staged: boolean,
+  ) {
+    const storage = new Map<string, string>();
+    const clock = { now: 1_700_000_000_000 };
+    const refusing = tab("refusing", storage, clock);
+    await refusing.client.initialize();
+    await refusing.client.acceptAll();
+    const old = storage.get(KEY) ?? "";
+    clock.now += 1_000;
+    await refuse(refusing.client);
+    const refused = storage.get(KEY);
+    storage.set(
+      KEY,
+      staged
+        ? JSON.stringify({
+            ...(JSON.parse(old) as object),
+            pendingGrant: { kind: "restore", transitionId: "transition-start" },
+          })
+        : old,
+    );
+    return { clock, refused, refusing, storage };
+  }
+
+  const REFUSALS = [
+    ["reject all", (client) => client.rejectAll()],
+    ["withdrawal", (client) => client.withdrawConsent()],
+    ["empty save", (client) => client.savePreferences([])],
+  ] as const satisfies readonly (readonly [
+    string,
+    (client: ReturnType<typeof tab>["client"]) => Promise<unknown>,
+  ])[];
+
+  it.each(
+    REFUSALS.flatMap(([name, refuse]) =>
+      [false, true].map((staged) => [name, staged, refuse] as const),
+    ),
+  )(
+    "puts back a %s (grant still staged: %s)",
+    async (_name, staged, refuse) => {
+      const { clock, refused, refusing, storage } = await overwritten(
+        refuse,
+        staged,
+      );
+
+      await expect(refusing.client.adoptStoredDecision()).resolves.toBe(
+        "unchanged",
+      );
+
+      expect(refusing.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+        [],
+      );
+      expect(storage.get(KEY)).toBe(refused);
+      const next = tab("next", storage, clock);
+      await next.client.initialize();
+      expect(next.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    },
+  );
+
+  it("still adopts a newer acceptance", async () => {
+    const { clock, refusing, refused, storage } = await overwritten(
+      (client) => client.rejectAll(),
+      false,
+    );
+    storage.set(KEY, refused ?? "");
+    const other = tab("other", storage, clock);
+    await other.client.initialize();
+    await other.client.acceptAll();
+
+    await expect(refusing.client.adoptStoredDecision()).resolves.toBe(
+      "adopted",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(refusing.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+  });
+});
