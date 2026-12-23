@@ -1589,6 +1589,7 @@ export function createOpenCookieKernel(
         ? callback(transitionEffect, portContext(attempt))
         : Promise.resolve();
       const repair = async () => {
+        if (closeAfterCallback) attempt.o = false;
         if (!signaled) return;
         if (attempt.v && (await attempt.v)) return;
         // A refusal does not wait for a grant's ports, so a port that applies
@@ -1597,21 +1598,14 @@ export function createOpenCookieKernel(
         await repairPort(owner, attempt.p, port, version);
       };
       return completion
-        .then(
-          () => {
-            if (closeAfterCallback) attempt.o = false;
-            return repair();
-          },
-          async (error: unknown) => {
-            if (closeAfterCallback) attempt.o = false;
-            try {
-              await repair();
-            } catch {
-              // The original callback rejection remains the diagnostic source.
-            }
-            throw error;
-          },
-        )
+        .then(repair, async (error: unknown) => {
+          try {
+            await repair();
+          } catch {
+            // The original callback rejection remains the diagnostic source.
+          }
+          throw error;
+        })
         .finally(closeOrigin);
     } catch (error) {
       closeOrigin();
@@ -3793,7 +3787,10 @@ export function createOpenCookieKernel(
     // An adopted grant left pending by another tab's commit settles to what
     // the store holds now; one whose steps are running is left alone.
     await settleStuck("S");
-    await retrySignalFailures();
+    // A port the running grant calls can await this, so the retry behind that
+    // grant is not awaited.
+    const retried = retrySignalFailures();
+    if (!running) await retried;
     const prepared = await queue(0, () => {
       if (terminalPending) return "terminal" as const;
       const activeRecord = pending?.z ? pending.b.record : currentRecord;
