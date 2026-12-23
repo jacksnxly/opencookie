@@ -2968,7 +2968,7 @@ export function createOpenCookieKernel(
     const owner = authorityIntent;
     return owner !== undefined &&
       owner !== intent &&
-      owner.d === true &&
+      owner.u &&
       owner.l !== true
       ? owner.c
       : undefined;
