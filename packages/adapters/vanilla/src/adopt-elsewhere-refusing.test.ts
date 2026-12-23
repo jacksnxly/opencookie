@@ -1,6 +1,11 @@
 import { Window } from "happy-dom";
 import { describe, expect, it, vi } from "vitest";
 
+import {
+  CONSENT_RECORD_SCHEMA_VERSION,
+  createLocalStorageDecisionStore,
+} from "@opencookie-dev/core";
+
 import { bootstrapOpenCookie } from "./bootstrap.js";
 
 // A refusal is stored before its broadcast settles. A tab that is loading can
@@ -18,9 +23,10 @@ function open(storage: Map<string, string>) {
   const reload = vi.fn();
   vi.spyOn(window.location, "reload").mockImplementation(reload);
   let broadcastMs = 0;
-  const started = bootstrapOpenCookie({
-    broadcast: () => wait(broadcastMs),
-    document: window.document as unknown as Document,
+  let answerMs = 0;
+  const store = createLocalStorageDecisionStore({
+    key: KEY,
+    schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
     storage: {
       getItem: (key) => storage.get(key) ?? null,
       removeItem: (key) => {
@@ -31,14 +37,28 @@ function open(storage: Map<string, string>) {
       },
     },
   });
+  const started = bootstrapOpenCookie({
+    broadcast: () => wait(broadcastMs),
+    document: window.document as unknown as Document,
+    // A store that shows a write before it confirms it, as a remote one can.
+    store: {
+      ...store,
+      compareAndSet: async (expected, next) => {
+        const answer = await store.compareAndSet(expected, next);
+        await wait(answerMs);
+        return answer;
+      },
+    },
+  });
   return {
     close: () => {
       started.destroy();
       window.close();
     },
     reload,
-    slow: (ms: number) => {
+    slow: (ms: number, confirmMs = 0) => {
       broadcastMs = ms;
+      answerMs = confirmMs;
     },
     started,
     window,
@@ -68,6 +88,29 @@ describe("an older acceptance written back while a refusal is being sent", () =>
 
     expect(storage.get(KEY)).toBe(refused);
     expect(page.reload).not.toHaveBeenCalled();
+    page.close();
+  });
+
+  it("does not reload while its refusal is stored but not confirmed", async () => {
+    const storage = new Map<string, string>();
+    const page = open(storage);
+    await page.started.ready;
+    await page.started.client.acceptAll();
+    await wait(50);
+    page.slow(0, 900);
+    page.window.dispatchEvent(new page.window.Event("storage"));
+    await wait(50);
+    const refusal = page.started.client.rejectAll();
+    await wait(800);
+    expect(page.reload).not.toHaveBeenCalled();
+    await refusal;
+    await wait(800);
+
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.started.client.getSnapshot()).toMatchObject({
+      lastPersistenceStatus: "confirmed",
+      record: { method: "reject-all" },
+    });
     page.close();
   });
 
