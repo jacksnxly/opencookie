@@ -471,6 +471,48 @@ describe("a choice another tab's load overlaps", () => {
     },
   );
 
+  it("leaves no older choice to restore when the store then fails", async () => {
+    const { clock, older, page, storage } = await accepted();
+    let writes = 0;
+    page.disk.afterWrite = () => {
+      writes += 1;
+      if (writes > 1) return;
+      storage.set(KEY, older);
+      // The read back finds the older choice; the read after it fails.
+      page.disk.reads = wait(5).then(() => {
+        page.disk.reads = Promise.reject(new Error("unavailable"));
+        page.disk.reads.catch(() => undefined);
+      });
+    };
+
+    await page.client.savePreferences(["analytics"]);
+    const next = tab("next", storage, clock);
+    await next.client.initialize();
+    expect(next.client.getSnapshot().runtime.permittedPurposeIds).not.toContain(
+      "marketing",
+    );
+  });
+
+  it("leaves no older choice to restore when loads keep overwriting it", async () => {
+    const { clock, older, page, storage } = await accepted();
+    let writes = 0;
+    page.disk.beforeWrite = () => {
+      writes += 1;
+      if (writes > 1 && writes < 4)
+        storage.set(KEY, COPIES[writes === 2 ? 1 : 0][1](older));
+    };
+    page.disk.afterWrite = () => {
+      if (writes === 1) storage.set(KEY, older);
+    };
+
+    await page.client.savePreferences(["analytics"]);
+    const next = tab("next", storage, clock);
+    await next.client.initialize();
+    expect(next.client.getSnapshot().runtime.permittedPurposeIds).not.toContain(
+      "marketing",
+    );
+  });
+
   it("counts as known to a look made while it is activated", async () => {
     const { page } = await accepted();
     const release = page.hold("broadcast");
