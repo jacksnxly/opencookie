@@ -1919,6 +1919,9 @@ export function mountOpenCookieHost(
   const ready = client.initialize().then(
     () => {
       noteLoadedGrant();
+      // A choice that ended the start left what it restored unpublished. That
+      // is no new decision, should the client reject the choice.
+      if (choiceApplying()) announcedDecision = decisionIdentity();
       restored = true;
       firstReadDone = true;
       judgeNarrowedStart();
