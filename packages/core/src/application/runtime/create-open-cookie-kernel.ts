@@ -2693,17 +2693,6 @@ export function createOpenCookieKernel(
             ? initializingTerminal
             : undefined;
         if (terminalAuthority) {
-          if (result.status === "invalid") {
-            const runtime = runtimeFor(undefined, highWater);
-            snapshot = makeSnapshot(
-              "invalid",
-              runtime,
-              undefined,
-              result.diagnostics,
-            );
-            publish();
-            return {};
-          }
           if (currentState?.pendingGrant && !terminalAuthority.p) {
             const attempt = resumed(currentState, context, highWater);
             attempt.p = ports();
@@ -2715,14 +2704,16 @@ export function createOpenCookieKernel(
             terminalAuthority.x = attempt.w;
             reserved = attempt;
           }
-          const runtime = runtimeFor(undefined, highWater);
+          // Over a grant, the page permits nothing because of the choice, not
+          // of what it read, so that choice shows as not stored yet.
           snapshot = makeSnapshot(
-            "ready",
-            runtime,
-            undefined,
-            EMPTY,
-            prompt(runtime),
-            currentRecord,
+            result.status === "invalid" ? "invalid" : "ready",
+            runtimeFor(undefined, highWater),
+            terminalAuthority.p ||
+              grantApplies(runtimeFor(currentRecord, highWater))
+              ? "pending"
+              : undefined,
+            result.diagnostics,
           );
           publish();
           return {};
@@ -3139,27 +3130,26 @@ export function createOpenCookieKernel(
         // even one that publishes in the same turn. The grant itself is not
         // published once more, and every new state works its activation out
         // again.
-        const replaceStart = (last?: true) => {
+        const replacesStart = () => {
           if (
-            method !== "accept-all" &&
-            started &&
-            grantedPurposeIds(started.c).some((id) => !granted.includes(id))
+            method === "accept-all" ||
+            !started ||
+            grantedPurposeIds(started.c).every((id) => granted.includes(id))
           ) {
-            if (!initialized && snapshot.grantActivation === "active") {
-              snapshot = Object.freeze({
-                ...snapshot,
-                grantActivation: "pending",
-              });
-            }
-            if (last) {
-              intent.S = started;
-              endStart?.();
-            }
+            return false;
           }
+          if (!initialized && snapshot.grantActivation === "active") {
+            snapshot = Object.freeze({
+              ...snapshot,
+              grantActivation: "pending",
+            });
+          }
+          intent.S = started;
+          return true;
         };
-        replaceStart();
+        replacesStart();
         void stateTail.then(() => {
-          replaceStart(true);
+          if (replacesStart()) endStart?.();
         });
         await start;
       }
