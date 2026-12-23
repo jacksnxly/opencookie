@@ -917,7 +917,9 @@ export function createVanillaBrowserRuntime(
     if (event.persisted) checkStoredDecision();
   };
   const onVisibilityChange = (): void => {
-    if (document.visibilityState === "visible") observeRefresh(true);
+    if (document.visibilityState !== "visible") return;
+    observeRefresh(true);
+    checkStoredDecision();
   };
   // The mount hears a decision another open tab of this origin makes. A tab
   // restored from the back-forward cache, one on another subdomain sharing the
@@ -936,11 +938,11 @@ export function createVanillaBrowserRuntime(
   const reload = options.reload ?? (() => browserWindow?.location.reload());
   // The stored value that already asked for a reload. A repeat of that value
   // does nothing; a different one, such as a later withdrawal, compares again.
-  // Absent until the first reload, so a missing read is not itself a repeat.
-  let reloadedFor: { readonly stored: string | undefined } | undefined;
+  // Null until the first reload, so a missing read is not itself a repeat.
+  let reloadedFor: string | null | undefined = null;
   const requestReload = (stored: string | undefined): void => {
-    if (reloadedFor !== undefined && reloadedFor.stored === stored) return;
-    reloadedFor = { stored };
+    if (destroyed || reloadedFor === stored) return;
+    reloadedFor = stored;
     reload();
   };
   const readDecision = async (): Promise<string | undefined> => {
@@ -970,17 +972,23 @@ export function createVanillaBrowserRuntime(
       return;
     }
     // A comparison that started earlier can reload while this read is in flight.
-    if (reloadedFor !== undefined && reloadedFor.stored === stored) return;
+    if (reloadedFor === stored) return;
     try {
       // A client that cannot adopt answers as one that is busy.
       const result = await client.adoptStoredDecision?.();
       // A comparison that finished first remembers this stored value.
-      if (reloadedFor !== undefined && reloadedFor.stored === stored) return;
+      if (reloadedFor === stored) return;
       // The public destroy callback can change this state while adoption awaits.
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (destroyed) return;
       if (result === undefined || result === "unavailable") {
         requestReload(stored);
+        return;
+      }
+      // A choice another tab is still saving is looked at again, because a
+      // cookie shared with another subdomain sends no event once it is stored.
+      if (result === "unchanged" && stored?.includes("pendingGrant")) {
+        checkStoredDecision();
         return;
       }
       knownDecision = Promise.resolve(stored);
@@ -1001,20 +1009,16 @@ export function createVanillaBrowserRuntime(
         void compareStoredDecision();
       }
     } catch {
-      // The public destroy callback can change this state while adoption awaits.
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      if (!destroyed) requestReload(stored);
+      requestReload(stored);
     }
   };
   const checkStoredDecision = (): void => {
-    if (browserWindow === null) return;
+    // Nothing is known while the stored decision is not watched.
+    if (browserWindow === null || knownDecision === undefined) return;
     browserWindow.clearTimeout(decisionTimer);
     decisionTimer = browserWindow.setTimeout(() => {
       void compareStoredDecision();
     }, 500);
-  };
-  const checkVisibleDecision = (): void => {
-    if (document.visibilityState === "visible") checkStoredDecision();
   };
   const startDecisionWatch = (): void => {
     if (readStoredDecision === undefined || browserWindow === null) return;
@@ -1028,10 +1032,12 @@ export function createVanillaBrowserRuntime(
       }
       knownRecord = record;
       knownStatus = lastPersistenceStatus;
+      // The read below covers what a waiting comparison was to look at, and
+      // one that ran during this tab's own change could only reload the page.
+      browserWindow.clearTimeout(decisionTimer);
       knownDecision = readDecision();
     });
     browserWindow.addEventListener("storage", checkStoredDecision);
-    document.addEventListener("visibilitychange", checkVisibleDecision);
   };
   const startRefreshLifecycle = (): void => {
     if (browserWindow === null) return;
@@ -1047,12 +1053,11 @@ export function createVanillaBrowserRuntime(
     unsubscribeRefresh = undefined;
     unsubscribeDecision?.();
     unsubscribeDecision = undefined;
-    browserWindow?.clearTimeout(decisionTimer);
     if (browserWindow === null) return;
+    browserWindow.clearTimeout(decisionTimer);
     browserWindow.removeEventListener("pageshow", onPageShow);
     browserWindow.removeEventListener("storage", checkStoredDecision);
     document.removeEventListener("visibilitychange", onVisibilityChange);
-    document.removeEventListener("visibilitychange", checkVisibleDecision);
   };
   let precedingResourceCleanup: Promise<void> | undefined;
   const waitForPrecedingResourceCleanup = (): Promise<void> => {

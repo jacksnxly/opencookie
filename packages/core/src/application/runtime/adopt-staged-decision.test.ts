@@ -40,7 +40,10 @@ function tab(
   name: string,
   storage: Map<string, string>,
   policyVersion = "policy-1",
-  extra: { readonly purposeIds?: readonly string[] } = {},
+  extra: {
+    readonly optOut?: readonly string[];
+    readonly purposeIds?: readonly string[];
+  } = {},
 ) {
   const calls: string[] = [];
   const effects: { port: string; permitted: readonly string[] }[] = [];
@@ -115,6 +118,15 @@ function tab(
       if (holds.failReconcile) return Promise.reject(holds.failReconcile);
       return holds.reconcile ?? Promise.resolve();
     },
+    ...(extra.optOut === undefined
+      ? {}
+      : {
+          regionProfile: {
+            optOutPurposeIds: extra.optOut,
+            optOutRegions: ["US"],
+            region: "US-CA",
+          },
+        }),
     resourcePolicy: resourcePolicy.resourcePolicy,
     store: createLocalStorageDecisionStore({
       key: "opencookie.consent",
@@ -277,7 +289,9 @@ describe("adopting while another tab's choice is only staged", () => {
     const other = await opened("other", storage, ["analytics"]);
     await other.client.acceptAll();
     const later = await opened("later", storage, ["analytics"]);
-    later.setClock(1_700_000_000_000 + 2 * 86_400_000);
+    const at = 1_700_000_000_000 + 2 * 86_400_000;
+    later.setClock(at);
+    other.setClock(at);
     later.holds.broadcast = new Promise<void>(() => undefined);
     void later.client.acceptAll();
     await flush();
@@ -316,5 +330,60 @@ describe("adopting while another tab's choice is only staged", () => {
 
     await page.client.refresh();
     expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+  });
+
+  it("keeps a region's default running while a first choice that allows it is staged", async () => {
+    const storage = new Map<string, string>();
+    const extra = { optOut: ["analytics"], purposeIds: ["analytics"] };
+    const other = tab("other", storage, "policy-1", extra);
+    const deciding = tab("deciding", storage, "policy-1", extra);
+    await other.client.initialize();
+    await deciding.client.initialize();
+    await flush();
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+    deciding.holds.broadcast = new Promise<void>(() => undefined);
+    void deciding.client.acceptAll();
+    await flush();
+    expect(storage.get(KEY)).toContain('"kind":"decision"');
+
+    expect(await other.client.adoptStoredDecision()).toBe("unchanged");
+    expect(other.client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "analytics",
+    ]);
+  });
+
+  it("leaves a choice staged over an older copy of this tab's refusal to the tab that makes it", async () => {
+    const storage = new Map<string, string>();
+    const ids = ["advertising", "analytics"];
+    const page = await opened("page", storage, ids);
+    await page.client.savePreferences(["analytics"]);
+    const deciding = await opened("deciding", storage, ids);
+    deciding.holds.broadcast = new Promise<void>(() => undefined);
+    const before = storage.get(KEY) ?? "";
+    void deciding.client.acceptAll();
+    await flush();
+    const staged = storage.get(KEY) ?? "";
+    expect(staged).toContain('"kind":"decision"');
+    storage.set(KEY, before);
+    await page.client.rejectAll();
+    await flush();
+    storage.set(KEY, staged);
+
+    expect(await page.client.adoptStoredDecision()).toBe("unavailable");
+    expect(storage.get(KEY)).toBe(staged);
+    expect(page.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+  });
+
+  it("is still unavailable for a stored decision of a policy this tab does not know, also when it already holds it", async () => {
+    const storage = new Map<string, string>();
+    const newer = tab("newer", storage, "policy-2");
+    await newer.client.initialize();
+    await newer.client.acceptAll();
+    const older = await opened("older", storage, ["analytics"]);
+    expect(older.client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+
+    expect(await older.client.adoptStoredDecision()).toBe("unavailable");
   });
 });

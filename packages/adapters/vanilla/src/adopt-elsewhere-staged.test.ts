@@ -9,7 +9,7 @@ import { bootstrapOpenCookie } from "./index.js";
 
 const KEY = "opencookie.consent";
 
-function open(storage: Map<string, string>) {
+function open(storage: Map<string, string>, broadcastMs = 0) {
   const window = new Window({ url: "https://shop.example.test/" });
   Object.defineProperty(window, "BroadcastChannel", {
     configurable: true,
@@ -19,6 +19,7 @@ function open(storage: Map<string, string>) {
   vi.spyOn(window.location, "reload").mockImplementation(reload);
   const written: string[] = [];
   const started = bootstrapOpenCookie({
+    broadcast: () => wait(broadcastMs),
     document: window.document as unknown as Document,
     storage: {
       getItem: (key) => storage.get(key) ?? null,
@@ -43,7 +44,10 @@ function open(storage: Map<string, string>) {
   };
 }
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 // What an Accept all writes: the staged state, then the stored decision.
 async function acceptedElsewhere() {
@@ -100,4 +104,48 @@ describe("another tab's choice that is still being saved", () => {
       page.close();
     },
   );
+
+  it("is adopted once stored when only the first of the two writes sends an event", async () => {
+    const { staged, stored } = await acceptedElsewhere();
+    const storage = new Map<string, string>();
+    const page = open(storage);
+    await page.started.ready;
+    await wait(50);
+
+    storage.set(KEY, staged);
+    page.window.dispatchEvent(new page.window.Event("storage"));
+    await wait(1_200);
+    storage.set(KEY, stored);
+    await vi.waitFor(
+      () => {
+        expect(page.started.client.getSnapshot().record?.method).toBe(
+          "accept-all",
+        );
+      },
+      { interval: 50, timeout: 3_000 },
+    );
+    expect(page.reload).not.toHaveBeenCalled();
+    page.close();
+  });
+
+  it("does not interrupt a refusal made here while it looks again", async () => {
+    const { staged } = await acceptedElsewhere();
+    const storage = new Map<string, string>();
+    const page = open(storage, 1_500);
+    await page.started.ready;
+    await wait(50);
+    storage.set(KEY, staged);
+    page.window.dispatchEvent(new page.window.Event("storage"));
+    await wait(700);
+
+    const refused = page.started.client.rejectAll();
+    await wait(1_200);
+    expect(page.reload).not.toHaveBeenCalled();
+    await refused;
+    await wait(1_000);
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(page.started.client.getSnapshot().record?.method).toBe("reject-all");
+    expect(storage.get(KEY)).not.toContain("pendingGrant");
+    page.close();
+  });
 });
