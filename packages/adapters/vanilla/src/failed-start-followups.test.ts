@@ -407,6 +407,14 @@ async function loadPage(options: PageOptions = {}) {
     client,
     dialogOpen: () => document.querySelector("dialog")?.open === true,
     document,
+    /** Holds each effect that permits something until `answered` resolves. */
+    holdReconcile: (answered: Promise<void>) => {
+      enforce = (effect) =>
+        (effect as { runtime: { permittedPurposeIds: readonly string[] } })
+          .runtime.permittedPurposeIds.length > 0
+          ? answered
+          : Promise.resolve();
+    },
     hook,
     launcher: () => document.querySelector(".oc-launcher"),
     mounted,
@@ -441,6 +449,36 @@ describe("a page whose client starts from an initial record", () => {
 
     expect(page.reload).toHaveBeenCalledTimes(1);
     expect(page.window.localStorage.getItem("an_1")).toBeNull();
+    close(page);
+  });
+
+  it("hands each purpose to the hook once when the starting record and the late read permitted it", async () => {
+    const page = await loadPage({
+      failFirstRead: true,
+      hook: true,
+      initial: ["analytics"],
+      stored: "grant",
+    });
+    await page.begin();
+    await expect(page.mounted.ready).rejects.toThrow();
+    let answer = (): void => undefined;
+    page.holdReconcile(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    void page.client.refresh();
+    await settle();
+
+    const choice = page.client.rejectAll();
+    page.client.openPreferences();
+    answer();
+    await choice;
+    await settle();
+
+    const revoked = page.hook.mock.calls.flatMap(([ids]) => ids);
+    expect(revoked).toContain("analytics");
+    expect(new Set(revoked).size).toBe(revoked.length);
     close(page);
   });
 
