@@ -184,9 +184,11 @@ type TerminalDecisionResult =
 interface SignalOwner {
   d?: true;
   e: ConsentRuntimeTransitionEffect;
-  f?: Partial<Record<ExpiryPort, true | undefined>>;
+  // The ports that still have to hear this, as captured when they failed.
+  f?: Partial<
+    Record<ExpiryPort, CapturedConsentRuntimeKernelPorts | undefined>
+  > | undefined;
   g?: true;
-  h?: CapturedConsentRuntimeKernelPorts;
   readonly n: number;
   v: number;
 }
@@ -812,6 +814,8 @@ export function createOpenCookieKernel(
   let staging: Attempt | undefined;
   let reserved: Attempt | undefined;
   let running: Attempt | undefined;
+  // How many times failed ports are being called again.
+  let repeating = 0;
   let invoking: Attempt | undefined;
   let invokingPort: "aftercare" | ExpiryPort | undefined;
   let expiry: Expiry | undefined;
@@ -844,8 +848,6 @@ export function createOpenCookieKernel(
   let initializingTerminal: CommandIntent | undefined;
   let unreadTerminal: CommandIntent | undefined;
   let terminalPending: TerminalTask | undefined;
-  let signalRetry: Promise<void> | undefined;
-  let retryingSignals = false;
   let terminalStoreTail = Promise.resolve();
   let terminalAftercareTail = Promise.resolve();
   let stateTail = Promise.resolve();
@@ -1011,6 +1013,15 @@ export function createOpenCookieKernel(
     (!isTerminalTask(owner) &&
       grantAuthority(signalOwner) &&
       !grantsAccess(transitionEffect));
+  // A refusal counts although a port failed to apply it, so the port still has
+  // to hear it: on the next refresh, or when the visitor refuses once more.
+  const owe = (
+    owner: SignalOwner,
+    captured: CapturedConsentRuntimeKernelPorts,
+    port: ExpiryPort,
+  ) => {
+    (owner.f ??= {})[port] = captured;
+  };
   const repairPort = async (
     owner: SignalOwner,
     captured: CapturedConsentRuntimeKernelPorts,
@@ -1037,11 +1048,9 @@ export function createOpenCookieKernel(
       for (const repair of repairs) {
         try {
           await captured[repair](observedEffect);
-          if (current.f) current.f[repair] = undefined;
+          delete current.f?.[repair];
         } catch (error) {
-          current.f ??= {};
-          current.f[repair] = true;
-          current.h = captured;
+          owe(current, captured, repair);
           failure ??= { error };
         }
       }
@@ -1050,38 +1059,46 @@ export function createOpenCookieKernel(
     }
     if (failure) throw failure.error as Error;
   };
-  const retrySignalFailures = () => {
-    if (retryingSignals) return Promise.resolve();
-    if (signalRetry) return signalRetry;
+  // What is due is taken off first, so a port that calls this from its own
+  // repeat does not wait for itself. A refusal is repeated at once: queued
+  // behind a port that never answers, it would never be heard.
+  const retrySignalFailures = async () => {
     const owner = signalOwner;
-    const captured = owner?.h;
-    if (!owner?.f || !captured) return Promise.resolve();
-    const completion = queue(1, async () => {
-      retryingSignals = true;
+    const due = owner?.f;
+    if (!due) return;
+    const grants = grantsAccess(owner.e);
+    // A port that a repeat calls would wait for itself.
+    if (grants && repeating) return;
+    owner.f = undefined;
+    const repeat = async () => {
       let failure: CapturedFailure | undefined;
-      try {
-        for (const port of ["broadcast", "reconcile"] as const) {
-          if (!owner.f?.[port]) continue;
+      repeating += 1;
+      for (const port of ["broadcast", "reconcile"] as const) {
+        const captured = due[port];
+        if (!captured) continue;
+        try {
           try {
-            await ownedPort(owner, captured, port, owner.e);
-            owner.f[port] = undefined;
-          } catch (error) {
-            failure ??= { error };
+            await (grants
+              ? ownedPort(owner, captured, port, owner.e)
+              : captured[port](owner.e));
+          } finally {
+            // Applied late, it is not the last word: a newer refusal is.
+            if (!grants) await repairPort(owner, captured, port);
           }
+        } catch (error) {
+          owe(owner, captured, port);
+          failure ??= { error };
         }
-        if (owner.f && !owner.f.broadcast && !owner.f.reconcile) {
-          delete owner.h;
-        }
-        if (failure) throw failure.error as Error;
-      } finally {
-        retryingSignals = false;
       }
-    });
-    signalRetry = completion;
-    onSettled(completion, () => {
-      if (signalRetry === completion) signalRetry = undefined;
-    });
-    return completion;
+      repeating -= 1;
+      if (failure) throw failure.error as Error;
+    };
+    const repeated = grants ? queue(1, repeat) : repeat();
+    // An acceptance made meanwhile starts after the refusal has been heard.
+    if (!grants) void queue(1, () => repeated);
+    // A port the running grant calls can await this, so a retry behind that
+    // grant is not awaited.
+    if (!grants || !running) await repeated;
   };
   const portOrigin = (
     attempt: Attempt,
@@ -2517,6 +2534,7 @@ export function createOpenCookieKernel(
       try {
         await ownedPort(task, captured, port, value);
       } catch (error) {
+        owe(task, captured, port);
         failure ??= { error };
       }
       if (failure) throw failure.error as Error;
@@ -2791,11 +2809,9 @@ export function createOpenCookieKernel(
                 try {
                   await ownedPort(owner, captured, port, transition);
                 } catch {
-                  owner.f =
-                    port === "broadcast"
-                      ? { broadcast: true, reconcile: true }
-                      : { reconcile: true };
-                  owner.h = captured;
+                  // The port after this one has not run, so it is due as well.
+                  owe(owner, captured, port);
+                  owe(owner, captured, "reconcile");
                   return;
                 }
               }
@@ -3090,6 +3106,7 @@ export function createOpenCookieKernel(
         : completed(superseded());
     };
     if (terminal) void terminalCompletion(intent);
+    let same = false;
     try {
       if (terminal) {
         if (!reserveTerminal(intent)) return superseded();
@@ -3565,28 +3582,26 @@ export function createOpenCookieKernel(
         ? operation()
         : queue(0, operation));
       const result = await scheduled.completion;
-      // A refusal that changes nothing here still answers a choice another tab
-      // stored and this one has not heard of. It then runs once more, on what
-      // the store holds.
-      if (
-        terminal &&
-        !intent.R &&
-        // Unchanged or not applicable: only those two carry a runtime.
-        "runtime" in result
-      ) {
+      // Unchanged or not applicable: only those two carry a runtime.
+      if (terminal && "runtime" in result) {
         // It is still the last choice, so it keeps its place: no acceptance made
         // before it goes on.
         intent.l = true;
-        try {
-          const read = options.store.read();
-          const observed = await read;
-          if (observed.status === "stored" && !matches(observed, currentState)) {
-            intent.R = read;
+        // It also answers a choice another tab stored and this one has not heard
+        // of. It then runs once more, on what the store holds.
+        if (!intent.R) {
+          try {
+            const read = options.store.read();
+            const observed = await read;
+            if (observed.status === "stored" && !matches(observed, currentState)) {
+              intent.R = read;
+            }
+          } catch {
+            // What the store holds stays unknown, as before this look.
           }
-        } catch {
-          // What the store holds stays unknown, as before this look.
+          if (intent.R) return await repeat();
         }
-        if (intent.R) return await repeat();
+        same = true;
       }
       return result;
     } finally {
@@ -3609,6 +3624,9 @@ export function createOpenCookieKernel(
         releaseInitializingTerminal(intent);
         if (unreadTerminal === intent) unreadTerminal = undefined;
         completeTerminalIntent(intent);
+        // A refusal that changes nothing repeats what a port failed to apply.
+        // The answer stays: only a refresh says whether the port failed again.
+        if (same) await retrySignalFailures().catch(() => undefined);
       }
     }
   }
@@ -3757,10 +3775,7 @@ export function createOpenCookieKernel(
     // An adopted grant left pending by another tab's commit settles to what
     // the store holds now; one whose steps are running is left alone.
     await settleStuck("S");
-    // A port the running grant calls can await this, so the retry behind that
-    // grant is not awaited.
-    const retried = retrySignalFailures();
-    if (!running) await retried;
+    await retrySignalFailures();
     const prepared = await queue(0, () => {
       if (terminalPending) return "terminal" as const;
       const activeRecord = pending?.z ? pending.b.record : currentRecord;
@@ -3841,7 +3856,7 @@ export function createOpenCookieKernel(
         clearExpired(lastExpired);
       }
     });
-    if (reentrantExpiry || running) return snapshot;
+    if (reentrantExpiry || running || repeating) return snapshot;
     try {
       await prepared.q;
     } catch (error) {
@@ -3922,11 +3937,7 @@ export function createOpenCookieKernel(
           if (owner) await ownedPort(owner, captured, port, transition);
           else await captured[port](transition);
         } catch {
-          if (owner) {
-            owner.f ??= {};
-            owner.f[port] = true;
-            owner.h = captured;
-          }
+          if (owner) owe(owner, captured, port);
         }
       }
     });
