@@ -46,6 +46,7 @@
     "verify:packages": "node scripts/verify-packages.mjs",
     "verify:pain-points": "node scripts/verify-pain-point-coverage.mjs && pnpm test:pain-point-verifier",
     "verify:performance": "pnpm --filter @opencookie-dev/core build && pnpm --filter @opencookie-dev/vanilla build && pnpm --filter @opencookie-fixtures/plain-cdn build && node scripts/performance/run-cdn-cold-load.mjs",
+    "verify:regions": "node scripts/verify-region-grid.mjs",
     "verify:release": "node scripts/verify-tier.mjs release",
     "verify:sri": "node scripts/verify-cdn-sri.mjs",
     "version-packages": "changeset version",

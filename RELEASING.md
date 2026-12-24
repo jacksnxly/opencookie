@@ -60,6 +60,10 @@ a changeset in your pull request is all a release needs from you.
   on `main`, which can move past `C` while the gates run.
 - [ ] Run the timing-bound step on a quiet desktop machine:
   `node scripts/verify-tier.mjs release --only cdn-performance`.
+- [ ] Check choices in every kind of region, with storage full, blocked,
+  private and shared by tabs, on the packed tarballs in three browsers. All
+  108 checks must pass:
+  `pnpm verify:regions --tarballs artifacts/release-<version>-candidate-<C>`.
 - [ ] Review the release diff since the last tag and settle every finding.
 
 ## 3. Publish
