@@ -349,17 +349,15 @@ function effectivePersistedRecord(
   record: ConsentRecord,
   runtime: ConsentRuntimeProjection,
 ) {
-  return Object.freeze({
+  return {
     ...toPersistedDecisionRecord(record),
-    decisions: Object.freeze(
-      Object.fromEntries(
-        runtime.accessConsent.decisions.map(
-          ({ decision, purposeId }) =>
-            [purposeId, decision === "granted" ? "granted" : "denied"] as const,
-        ),
+    decisions: Object.fromEntries(
+      runtime.accessConsent.decisions.map(
+        ({ decision, purposeId }) =>
+          [purposeId, decision === "granted" ? "granted" : "denied"] as const,
       ),
     ),
-  });
+  };
 }
 
 function grantsAccess({
