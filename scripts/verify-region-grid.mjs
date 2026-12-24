@@ -304,6 +304,18 @@ function situations(name, address) {
       await context.close();
     }
     {
+      const { context, page } = await fresh("no");
+      await page.yes();
+      const stored = await page.stored();
+      expect(stored === null, false, "the stored no is gone after a yes");
+      const granted = /"analytics":"granted"/u.test(stored);
+      await page.load();
+      // The filler leaves no room for the longer yes, so the no stays.
+      expect(granted, false, "a yes over a stored no was saved");
+      expect(await page.runs(), false, "next page after an unsaved yes");
+      await context.close();
+    }
+    {
       const { context, page } = await fresh("yes");
       // A page confirms a stored yes with a write before anything runs.
       expect(await page.runs(), writable, "a stored yes");
