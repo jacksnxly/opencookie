@@ -2974,10 +2974,7 @@ export function createOpenCookieKernel(
 
   const supersededDecision = (): ConsentRuntimeDecisionResult => {
     const record = currentRecord ?? snapshot.record;
-    if (!record) {
-      throw new TypeError("Invalid runtime state.");
-    }
-    return unchanged(record, highWater);
+    return record ? unchanged(record, highWater) : supersededGrantIntent();
   };
 
   const supersededGrantIntent = (): ConsentRuntimeDecisionResult =>
