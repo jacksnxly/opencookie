@@ -294,7 +294,6 @@ interface PlainHtmlAssets {
   readonly bootstrapIntegrity: string;
   readonly bootstrapSource: string;
   readonly files: readonly GeneratedFile[];
-  readonly includesDemoResource: boolean;
   readonly markup: string;
   readonly selfHosted: boolean;
 }
@@ -309,7 +308,6 @@ async function plainHtmlAssets(
       bootstrapSource:
         "https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.1/dist/auto.iife.js",
       files: [{ content: demoScriptAsset, path: "opencookie-demo.js" }],
-      includesDemoResource: true,
       markup: `${plainCdnBootstrapScript}\n${plainDemoResource}`,
       selfHosted: false,
     };
@@ -342,7 +340,6 @@ async function plainHtmlAssets(
       { content: asset.content, path: "vendor/opencookie/auto.iife.js" },
       { content: demoScriptAsset, path: "opencookie-demo.js" },
     ],
-    includesDemoResource: true,
     markup: `${bootstrap}\n${plainDemoResource}`,
     selfHosted: true,
   };
@@ -730,7 +727,9 @@ function edit(
 function validateExistingMarker(
   path: string,
   content: string,
-  expectedFragments: Readonly<Record<string, string>>,
+  expectedFragments: Readonly<
+    Record<string, string | ((block: string) => boolean)>
+  >,
   validateWiring: () => boolean,
 ): boolean {
   const markers = sourceMarkers(path, content);
@@ -766,9 +765,12 @@ function validateExistingMarker(
   }
   for (const [label, fragment] of Object.entries(expectedFragments)) {
     const range = ownedRanges.get(label);
+    const block = range && content.slice(range.start, range.end).trim();
     if (
-      range === undefined ||
-      content.slice(range.start, range.end).trim() !== fragment.trim()
+      block === undefined ||
+      !(typeof fragment === "string"
+        ? block === fragment.trim()
+        : fragment(block))
     ) {
       throw new CliConflictError([path]);
     }
@@ -2403,31 +2405,32 @@ function hasSvelteTemplateBinding(
   });
 }
 
+const EARLIER_BOOTSTRAP_SOURCE =
+  /^https:\/\/cdn\.jsdelivr\.net\/npm\/@opencookie-dev\/vanilla@\d+\.\d+\.\d+\/dist\/auto\.iife\.js$/u;
+
+/**
+ * This release's bootstrap script, or one an earlier release pinned. The
+ * settings in its `data-oc-*` attributes belong to the site.
+ */
 function isPlainBootstrapScript(
   node: MarkupNode,
   assets: PlainHtmlAssets,
 ): boolean {
   if (node.tagName !== "script") return false;
   const attributes = markupAttributes(node);
+  const source = attributes.get("src") ?? "";
+  const integrity = attributes.get("integrity") ?? "";
   return (
     attributes.get("defer") === "" &&
-    attributes.get("src") === assets.bootstrapSource &&
-    attributes.get("integrity") === assets.bootstrapIntegrity &&
+    (source === assets.bootstrapSource
+      ? integrity === assets.bootstrapIntegrity
+      : !assets.selfHosted &&
+        EARLIER_BOOTSTRAP_SOURCE.test(source) &&
+        /^sha384-[A-Za-z\d+/]{64}$/u.test(integrity)) &&
     attributes.get("crossorigin") === "anonymous" &&
-    attributes.get("data-oc-policy-version") === "policy-1" &&
-    attributes.get("data-oc-storage-key") === "opencookie.consent" &&
-    attributes.get("data-oc-purpose-id") === "analytics"
-  );
-}
-
-function isPlainDemoResource(node: MarkupNode): boolean {
-  if (node.tagName !== "script") return false;
-  const attributes = markupAttributes(node);
-  return (
-    attributes.get("type") === "text/plain" &&
-    attributes.get("data-src") === "/opencookie-demo.js" &&
-    attributes.get("data-oc-resource") === "opencookie-demo-script" &&
-    attributes.get("data-oc-category") === "analytics"
+    ["policy-version", "storage-key", "purpose-id"].every((name) =>
+      Boolean(attributes.get(`data-oc-${name}`)),
+    )
   );
 }
 
@@ -2441,10 +2444,8 @@ function isPlainHtmlWired(content: string, assets: PlainHtmlAssets): boolean {
     return false;
   }
   const children = body[0].node.childNodes ?? [];
-  const expectedDemoResources = assets.includesDemoResource ? 1 : 0;
   return (
-    children.filter((node) => isPlainBootstrapScript(node, assets)).length ===
-      1 && children.filter(isPlainDemoResource).length === expectedDemoResources
+    children.filter((node) => isPlainBootstrapScript(node, assets)).length === 1
   );
 }
 
@@ -3296,29 +3297,6 @@ async function astroWiring(fileSystem: FileSystemPort): Promise<WiringChanges> {
   return { edits: [edit(path, content, transformed)], files: [] };
 }
 
-/** The assets with the exact release and checksum an earlier init wrote. */
-function asWiredEarlier(
-  content: string,
-  assets: PlainHtmlAssets,
-): PlainHtmlAssets {
-  if (assets.selfHosted) return assets;
-  const [, bootstrapSource, bootstrapIntegrity] =
-    /src="(https:\/\/cdn\.jsdelivr\.net\/npm\/@opencookie-dev\/vanilla@\d+\.\d+\.\d+\/dist\/auto\.iife\.js)" integrity="(sha384-[A-Za-z\d+/]{64})"/u.exec(
-      content,
-    ) ?? [];
-  if (bootstrapSource === undefined || bootstrapIntegrity === undefined) {
-    return assets;
-  }
-  return {
-    ...assets,
-    bootstrapIntegrity,
-    bootstrapSource,
-    markup: assets.markup
-      .replace(assets.bootstrapSource, bootstrapSource)
-      .replace(assets.bootstrapIntegrity, bootstrapIntegrity),
-  };
-}
-
 async function plainHtmlWiring(
   fileSystem: FileSystemPort,
   assets: PlainHtmlAssets,
@@ -3326,10 +3304,17 @@ async function plainHtmlWiring(
   const path = "index.html";
   const content = await fileSystem.readFile(path);
   const script = assets.markup;
-  const wired = asWiredEarlier(content, assets);
   if (
-    validateExistingMarker(path, content, { script: wired.markup }, () =>
-      isPlainHtmlWired(content, wired),
+    validateExistingMarker(
+      path,
+      content,
+      {
+        script: (block) =>
+          markupVisits(parseMarkup(block, false)).filter(({ node }) =>
+            isPlainBootstrapScript(node, assets),
+          ).length === 1,
+      },
+      () => isPlainHtmlWired(content, assets),
     )
   )
     return { edits: [], files: [] };
