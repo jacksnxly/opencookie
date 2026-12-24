@@ -12,7 +12,7 @@ const DOCUMENTED_DECIMAL_BYTES = Object.freeze(
   new Map([
     ["core browser ESM", 29_245],
     ["core domain ESM", 10_597],
-    ["core application ESM", 14_295],
+    ["core application ESM", 14_075],
     ["core reconciliation ESM", 7_950],
     ["core infrastructure ESM", 5_890],
     ["core auto ESM", 27_873],

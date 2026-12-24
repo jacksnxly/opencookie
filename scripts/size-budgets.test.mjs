@@ -49,7 +49,7 @@ test("the core ceilings do not move", async () => {
         .map(({ limit, name }) => [name, limit]),
     ),
     {
-      "core application ESM": "14295 B",
+      "core application ESM": "14075 B",
       "core auto ESM": "27873 B",
       "core browser ESM": "29245 B",
       "core domain ESM": "10597 B",
