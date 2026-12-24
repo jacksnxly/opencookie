@@ -60,9 +60,13 @@ jobs:
 
       - name: Measure both, three times each
         run: |
+          set +e
           for n in 1 2 3; do
             for d in . previous; do
-              (cd "$d" && node scripts/verify-tier.mjs release --only cdn-performance > "$RUNNER_TEMP/out.log" 2>&1; e=$?; echo "RESULT attempt $n dir $d exit $e load $(cut -d' ' -f1 /proc/loadavg)")
-              grep -E "Cold run|CDN PERFORMANCE|mean|verify-performance|VERIFY" "$RUNNER_TEMP/out.log" || tail -20 "$RUNNER_TEMP/out.log"
+              ( cd "$d"; node scripts/verify-tier.mjs release --only cdn-performance > "$RUNNER_TEMP/out.log" 2>&1; e=$?
+                echo "RESULT attempt $n dir $d exit $e load $(cut -d' ' -f1 /proc/loadavg)"
+                [ "$e" = 0 ] || tail -n 60 "$RUNNER_TEMP/out.log" )
+              grep -E "Cold run|CDN PERFORMANCE|mean|verify-performance|VERIFY" "$RUNNER_TEMP/out.log"
             done
           done
+          true
