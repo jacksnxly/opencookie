@@ -1,6 +1,6 @@
 {
   "name": "@opencookie-dev/vanilla",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "No-framework browser adapter for OpenCookie",
   "license": "MIT",
   "repository": {

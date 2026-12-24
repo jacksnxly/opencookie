@@ -1,5 +1,33 @@
 # opencookie
 
+## 0.4.8
+
+0.4.7 was not published to npm. This version carries its changes too.
+
+### Patch Changes
+
+- 383c20b: Running `opencookie init` again on a plain HTML page whose `data-oc-*` settings or optional resources were edited now leaves the page as it is. Before, it stopped with a conflict. Another loader address, a script type under which the loader does not run, or a checksum other than this release's is still refused. On a page an earlier release set up, only the form of the checksum is checked.
+- 3f3fcd8: Running `opencookie init` again on a plain HTML page that an earlier release set up now leaves the page as it is. Before, it stopped with a conflict because the version and checksum in the script tag had changed.
+- Updated dependencies [3695059]
+- Updated dependencies [a7e8373]
+- Updated dependencies [5f55281]
+- Updated dependencies [c07462b]
+- Updated dependencies [6c51071]
+- Updated dependencies [c07462b]
+- Updated dependencies [dc4cb34]
+- Updated dependencies [fbd4b12]
+- Updated dependencies [49cb1c5]
+- Updated dependencies [cf9c7b0]
+- Updated dependencies [7588e0d]
+- Updated dependencies [528e0ae]
+- Updated dependencies [8f84ae9]
+- Updated dependencies [cd86d39]
+- Updated dependencies [b1b76f1]
+- Updated dependencies [658b0e6]
+- Updated dependencies [9cd9aaf]
+  - @opencookie-dev/vanilla@0.7.2
+  - @opencookie-dev/core@0.4.2
+
 ## 0.4.7
 
 ### Patch Changes

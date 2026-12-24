@@ -3,5 +3,5 @@
   "file": "dist/auto.iife.js",
   "integrity": "sha384-5kwdkwM3n51gvf7KTR7Oe8/4GXw8UojndgzHfCpXV34kJoRo/DMkC+lWaatrnknD",
   "package": "@opencookie-dev/vanilla",
-  "version": "0.7.1"
+  "version": "0.7.2"
 }
