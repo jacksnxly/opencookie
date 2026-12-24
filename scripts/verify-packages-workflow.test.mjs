@@ -13,6 +13,7 @@ import test from "node:test";
 
 import {
   assertApplicationReconciliationLink,
+  assertNoRawNul,
   assertSingleDefinedPolicyBrand,
   discoverPublicPackages,
   locateExternalPeerDependency,
@@ -162,7 +163,7 @@ test("runs representative root and subpath exports through packed ESM, CommonJS,
         .replace(/^@/u, "")
         .replaceAll("/", "-")}-${manifest.version}.tgz`;
       await writeFile(path.join(tarballDirectory, filename), "fixture tarball");
-      return { stderr: "", stdout: JSON.stringify([{ filename }]) };
+      return { stderr: "", stdout: JSON.stringify([{ filename, files: [] }]) };
     }
 
     if (
@@ -726,5 +727,43 @@ test("rejects application declarations that read nothing from the reconciliation
   await assert.rejects(
     assertApplicationReconciliationLink(directory),
     /application\.d\.ts imports nothing/u,
+  );
+});
+
+test("accepts packed scripts that escape a NUL and ignores what is not packed", async (t) => {
+  const directory = await writeDeclarations({
+    "index.cjs": 'exports.separator = "\\0";\n',
+    "index.js": 'export const separator = "\\u0000";\n',
+    "local.mjs": 'export const separator = "\0";\n',
+    "notes.txt": "raw \0 text is no script",
+  });
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  await assert.doesNotReject(
+    assertNoRawNul(directory, [
+      { path: "index.cjs" },
+      { path: "index.js" },
+      { path: "notes.txt" },
+    ]),
+  );
+});
+
+test("names the packed script that contains a raw NUL", async (t) => {
+  const directory = await writeDeclarations({
+    "auto.iife.js": "var separator = `a\0b`;\n",
+    "index.js": "export {};\n",
+  });
+  t.after(() => rm(directory, { force: true, recursive: true }));
+
+  await assert.rejects(
+    assertNoRawNul(directory, [{ path: "index.js" }, { path: "auto.iife.js" }]),
+    /auto\.iife\.js contains a raw NUL/u,
+  );
+});
+
+test("rejects a pack result that lists no files", async () => {
+  await assert.rejects(
+    assertNoRawNul(".", undefined),
+    /did not list its files/u,
   );
 });

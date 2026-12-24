@@ -65,6 +65,26 @@ export async function assertSingleDefinedPolicyBrand(distDirectory) {
   }
 }
 
+/**
+ * The HTML parser replaces a raw NUL in an inline script. The policy digest is
+ * built with one, so a page that carries the script inline would no longer
+ * match its server. `files` are the paths npm packed.
+ */
+export async function assertNoRawNul(packageDirectory, files) {
+  if (!Array.isArray(files)) {
+    throw new PackageVerificationError("npm pack did not list its files.");
+  }
+  for (const { path: file } of files) {
+    if (!/\.[cm]?js$/u.test(file)) continue;
+    const source = await readFile(path.join(packageDirectory, file));
+    if (source.includes(0)) {
+      throw new PackageVerificationError(
+        `${file} contains a raw NUL, which an inline script does not keep.`,
+      );
+    }
+  }
+}
+
 const RECONCILIATION_ENTRY = "@opencookie-dev/core/reconciliation";
 
 function namesImportedFrom(source, specifier) {
@@ -268,6 +288,10 @@ export async function runPackageVerification({
         const tarballPath = await parsePackResult(
           packResult.stdout,
           tarballDirectory,
+        );
+        await assertNoRawNul(
+          stagedPackageDirectory,
+          JSON.parse(packResult.stdout)[0].files,
         );
         if (usedTarballPaths.has(tarballPath)) {
           throw new PackageVerificationError(
