@@ -14,7 +14,7 @@ import { createOpenCookie } from "./create-open-cookie.js";
 // refusal stored there must outlive a later one that cannot be saved.
 
 /** A browser's storage that can be full, and the pages that load over it. */
-function browser(region: string) {
+function browser(region: string, optOutPurposeIds = ["analytics"]) {
   const catalogue = definePolicy(
     completeTestPolicyDefinition({
       purposes: [{ id: "analytics" }, { id: "marketing" }],
@@ -37,7 +37,14 @@ function browser(region: string) {
   if (!defined.ok) throw new Error("Resource policy must be valid.");
   const { resourcePolicy } = defined;
   const items = new Map<string, string>();
-  const disk = {
+  const disk: {
+    failed?: (() => void) | undefined;
+    failures: number;
+    full: boolean;
+    now: number;
+    silent: boolean;
+    written?: (() => void) | undefined;
+  } = {
     failures: 0,
     full: false,
     now: 1_700_000_000_000,
@@ -57,7 +64,7 @@ function browser(region: string) {
       }),
       reconcile: () => Promise.resolve(),
       regionProfile: {
-        optOutPurposeIds: ["analytics"],
+        optOutPurposeIds,
         optOutRegions: ["US"],
         region,
       },
@@ -71,9 +78,12 @@ function browser(region: string) {
             items.delete(key);
           },
           setItem: (key, value) => {
-            if (disk.full || disk.failures-- > 0)
+            if (disk.full || disk.failures-- > 0) {
+              disk.failed?.();
               throw new Error("quota exceeded");
+            }
             items.set(key, value);
+            disk.written?.();
             if (disk.silent) throw new Error("the answer was lost");
           },
         },
@@ -133,6 +143,110 @@ describe("a refusal that cannot be saved over a stored one", () => {
       expect(items.size, region).toBe(1);
       await expect(permitted()).resolves.toEqual([]);
     }
+  });
+
+  it("leaves a stored partial objection that permits less than the default", async () => {
+    for (const again of ["rejectAll", "withdrawConsent"] as const) {
+      const { disk, items, load, permitted } = browser("US-CA", [
+        "analytics",
+        "marketing",
+      ]);
+      await (await load()).savePreferences(["marketing"]);
+      const stored = [...items];
+
+      disk.now += 5_000;
+      disk.full = true;
+      const client = await load();
+      await expect(client[again]()).resolves.toMatchObject({
+        outcome: "degraded",
+      });
+      expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+      expect([...items], again).toEqual(stored);
+      // A page confirms a stored grant with a write.
+      disk.full = false;
+      await expect(permitted()).resolves.toEqual(["marketing"]);
+    }
+  });
+
+  it("lets a choice made behind it be stored", async () => {
+    const { disk, load, permitted } = browser("US-CA");
+    await (await load()).rejectAll();
+
+    disk.now += 5_000;
+    const client = await load();
+    disk.failures = 1;
+    const [refused, accepted] = await Promise.all([
+      client.rejectAll(),
+      client.acceptAll(),
+    ]);
+    expect([refused.outcome, accepted.outcome]).toEqual([
+      "degraded",
+      "committed",
+    ]);
+    await expect(permitted()).resolves.toEqual(["analytics", "marketing"]);
+  });
+
+  it("lets no choice behind it write over another tab's newer refusal", async () => {
+    const { disk, items, load } = browser("US-CA");
+    await (await load()).rejectAll();
+    const old = [...items];
+    disk.now += 5_000;
+    await (await load()).rejectAll();
+    const newer = [...items];
+    expect(newer).not.toEqual(old);
+    for (const [key, value] of old) items.set(key, value);
+
+    const client = await load();
+    disk.now += 5_000;
+    disk.failures = 1;
+    disk.failed = () => {
+      for (const [key, value] of newer) items.set(key, value);
+    };
+    const [, accepted] = await Promise.all([
+      client.rejectAll(),
+      client.acceptAll(),
+    ]);
+    expect(accepted.outcome).toBe("pending");
+    expect([...items]).toEqual(newer);
+  });
+
+  it("is stored by a withdrawal repeated after a failed one", async () => {
+    for (const region of ["US-CA", "DE"]) {
+      for (const together of [true, false]) {
+        const { disk, items, load, permitted } = browser(region);
+        await (await load()).savePreferences(["marketing"]);
+        const client = await load();
+        disk.failures = 1;
+        const first = client.withdrawConsent();
+        if (!together) await first;
+        const second = await client.withdrawConsent();
+        expect(
+          [(await first).outcome, second.outcome],
+          `${region} ${String(together)}`,
+        ).toEqual(["degraded", "committed"]);
+        expect(items.size).toBe(1);
+        await expect(permitted()).resolves.toEqual([]);
+      }
+    }
+  });
+
+  it("never writes over a choice another tab stored right after it", async () => {
+    // The other tab's choice, as that tab stores it over the refusal.
+    const other = browser("US-CA", ["analytics", "marketing"]);
+    await (await other.load()).rejectAll();
+    await (await other.load()).savePreferences(["marketing"]);
+    const later = [...other.items];
+
+    const { disk, items, load } = browser("US-CA", ["analytics", "marketing"]);
+    const client = await load();
+    let writes = 0;
+    disk.written = () => {
+      writes += 1;
+      if (writes === 1) for (const [key, value] of later) items.set(key, value);
+    };
+    await client.rejectAll();
+    expect(writes).toBe(1);
+    expect([...items]).toEqual(later);
   });
 
   it("still clears a stored acceptance it cannot replace", async () => {
