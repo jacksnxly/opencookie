@@ -40,7 +40,6 @@ it("immediately hands superseding persistence to its dedicated lane before signa
       order.push(`commit:${lane}`);
     },
     completions: [],
-    equals: (left, right) => left.value === right.value,
     finalize: () => {
       order.push(`finalize:${lane}`);
       return "finished" as const;

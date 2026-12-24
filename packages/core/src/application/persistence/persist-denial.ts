@@ -39,7 +39,8 @@ export interface DenialStateStore<State> {
 export interface DenialStatePersistenceCommand<State> {
   readonly candidate: State;
   readonly cleanupStates?: readonly State[] | undefined;
-  readonly equals?: (left: State, right: State) => boolean;
+  /** Whether a state stays stored even when the candidate cannot be saved. */
+  readonly keeps?: ((state: State) => boolean) | undefined;
   readonly predecessors: readonly (State | null)[];
   /**
    * Runs once every known predecessor conflicts. Reads what the store holds and
@@ -56,31 +57,12 @@ export interface DenialStatePersistenceResult {
   readonly status: "confirmed" | "failed";
 }
 
-function uniqueStates<State>(
-  states: readonly (State | null)[],
-  equals?: (left: State, right: State) => boolean,
-): readonly (State | null)[] {
-  const unique: (State | null)[] = [];
-  for (const state of states) {
-    if (
-      !unique.some(
-        (existing) =>
-          existing === state ||
-          (existing !== null && state !== null && equals?.(existing, state)),
-      )
-    ) {
-      unique.push(state);
-    }
-  }
-  return unique;
-}
-
 /** Package-private exact-state denial persistence shared by terminal programs. */
 export async function persistDenialState<State>(
   store: DenialStateStore<State>,
   command: DenialStatePersistenceCommand<State>,
 ): Promise<DenialStatePersistenceResult> {
-  const predecessors = uniqueStates(command.predecessors, command.equals);
+  const { predecessors } = command;
   const diagnostics: DenialPersistenceDiagnostic[] = [];
   for (let index = 0; index <= predecessors.length; index += 1) {
     try {
@@ -114,15 +96,18 @@ export async function persistDenialState<State>(
   if (typeof clear === "function") {
     // The predecessors come twice: a write still under way can land one of them
     // between two clears.
+    // The predecessors come twice: a write still under way can land one of them
+    // between two clears.
     const cleanup = [
-      ...uniqueStates(
-        [command.candidate, ...predecessors, ...(command.cleanupStates ?? [])],
-        command.equals,
-      ),
+      command.candidate,
       ...predecessors,
-    ];
+      ...(command.cleanupStates ?? []),
+      ...predecessors,
+    ].filter(
+      (state): state is State => state !== null && !command.keeps?.(state),
+    );
+    cleared = !cleanup.length;
     for (const state of cleanup) {
-      if (state === null) continue;
       try {
         if ((await clear.call(store, state)) === "cleared") {
           cleared = true;
