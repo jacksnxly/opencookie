@@ -247,6 +247,54 @@ export default function App({ Component, pageProps }: AppProps) {
 `;
 
 describe("autonomous framework wiring", () => {
+  /** A plain HTML site as the release with this version and checksum wired it. */
+  async function plainHtmlWiredBy(version: string, integrity: string) {
+    const fixture = fixturePorts({
+      "index.html": "<!doctype html>\n<body>\n<h1>Shop</h1>\n</body>\n",
+    });
+    await initializeProject(fixture.ports, { projectRoot: "/app", yes: true });
+    for (const path of ["index.html", ".opencookie/snippet.html"]) {
+      const earlier = (fixture.files.get(path) ?? "")
+        .replace(/vanilla@[\d.]+/u, `vanilla@${version}`)
+        .replace(/sha384-[A-Za-z\d+/]{64}/u, integrity);
+      expect(earlier).toContain(`vanilla@${version}/dist/auto.iife.js`);
+      fixture.files.set(path, earlier);
+    }
+    return fixture;
+  }
+
+  it("leaves a plain HTML page wired by an earlier release unchanged", async () => {
+    const fixture = await plainHtmlWiredBy("0.1.0", `sha384-${"a".repeat(64)}`);
+    const before = new Map(fixture.files);
+    await expect(
+      initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+    ).resolves.toEqual({ framework: "plain-html", status: "unchanged" });
+    expect(fixture.files).toEqual(before);
+  });
+
+  it.each([
+    ["an incomplete checksum", /sha384-a+/u, "sha384-a"],
+    ["another host", "cdn.jsdelivr.net", "cdn.example.test"],
+    ["another file", "auto.iife.js", "index.js"],
+    ["no fixed version", "vanilla@0.1.0", "vanilla@latest"],
+  ])(
+    "refuses an earlier plain HTML page with %s",
+    async (_, original, changed) => {
+      const fixture = await plainHtmlWiredBy(
+        "0.1.0",
+        `sha384-${"a".repeat(64)}`,
+      );
+      const page = fixture.files.get("index.html") ?? "";
+      const edited = page.replace(original, changed);
+      expect(edited).not.toBe(page);
+      fixture.files.set("index.html", edited);
+      await expect(
+        initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+      ).rejects.toMatchObject({ paths: ["index.html"] });
+      expect(fixture.files.get("index.html")).toBe(edited);
+    },
+  );
+
   it("leaves a SvelteKit layout wired by an earlier release unchanged", async () => {
     const layout = `<!-- opencookie:init:generated -->\n<script lang="ts">\n  // opencookie:init:import\n  import OpenCookieProvider from "$lib/OpenCookieProvider.svelte";\n  // /opencookie:init:import\n  let { children } = $props();\n</script>\n\n<OpenCookieProvider>\n  {@render children()}\n</OpenCookieProvider>\n<!-- /opencookie:init:generated -->\n`;
     const fixture = fixturePorts({
