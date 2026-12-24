@@ -709,14 +709,16 @@ describe("a page whose start failed, guards for the late read", () => {
     [
       "Accept all",
       (page: ReturnType<typeof failedStart>) => page.client.acceptAll(),
+      "granted,granted",
     ],
     [
       "Reject all",
       (page: ReturnType<typeof failedStart>) => page.client.rejectAll(),
+      "denied,denied",
     ],
   ] as const)(
     "sends only the choice to other tabs when %s itself triggers the late read",
-    async (_name, choose) => {
+    async (_name, choose, answers) => {
       const page = failedStart({ stored: "grant" });
       await expect(page.mounted.ready).rejects.toThrow();
       await settle();
@@ -724,7 +726,7 @@ describe("a page whose start failed, guards for the late read", () => {
       await choose(page);
       await settle();
 
-      expect(page.posts).toEqual(["record-other-1:2"]);
+      expect(page.posts).toEqual([`record-other-1:2:${answers}`]);
       page.mounted.destroy();
       page.window.close();
     },

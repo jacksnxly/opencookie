@@ -52,7 +52,13 @@ function snapshot(shape: Shape): OpenCookieSnapshot {
     readiness: "ready",
     ...(shape.recordId === undefined
       ? {}
-      : { record: { recordId: shape.recordId, revision: 1 } }),
+      : {
+          record: {
+            recordId: shape.recordId,
+            decisions: [{ purposeId: "analytics", value: "denied" }],
+            revision: 1,
+          },
+        }),
     runtime: {
       accessConsent: {
         decisions: [{ decision: "denied", purposeId: "analytics" }],
@@ -163,6 +169,6 @@ describe("the settle of a late read that resumed a pending grant", () => {
       },
     ]);
 
-    expect(posts).toEqual(["record-new:1"]);
+    expect(posts).toEqual(["record-new:1:denied"]);
   });
 });
