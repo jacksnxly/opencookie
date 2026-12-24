@@ -285,6 +285,32 @@ describe("a refusal that cannot be saved over a stored one", () => {
     }
   });
 
+  it("is saved over an acceptance made between a failed withdrawal and its repeat", async () => {
+    for (const region of ["US-CA", "DE"]) {
+      const { disk, items, load, permitted } = browser(region);
+      await (await load()).savePreferences(["marketing"]);
+      const client = await load();
+      const before = [...items];
+      disk.now += 2_000;
+      await (await load()).acceptAll();
+      const accepted = [...items];
+      disk.now -= 1_000;
+      for (const [key, value] of before) items.set(key, value);
+      disk.failures = 1;
+      await client.withdrawConsent();
+
+      disk.now += 60_000;
+      disk.written = () => {
+        disk.written = undefined;
+        for (const [key, value] of accepted) items.set(key, value);
+      };
+      await expect(client.withdrawConsent(), region).resolves.toMatchObject({
+        outcome: "committed",
+      });
+      await expect(permitted(), region).resolves.toEqual([]);
+    }
+  });
+
   it("is saved when the store cannot confirm it at once", async () => {
     for (const region of ["US-CA", "DE"]) {
       const { disk, items, load, permitted } = browser(region);
