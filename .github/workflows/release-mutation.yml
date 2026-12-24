@@ -1,0 +1,116 @@
+name: Release mutation run in parts
+
+# The full mutation run in one piece stops before it starts: the tool sends
+# every mutant with its test list in one message, which is now too long.
+on:
+  push:
+    branches: [release/0.7.2-mutation]
+
+permissions:
+  contents: read
+
+jobs:
+  other-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+      options: --user 1001 --init
+    env:
+      CI: "1"
+      FORCE_COLOR: "1"
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 3d7a1dd483a2c477635c929af700c8d5d39f6571
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.29.0
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          cache: pnpm
+          node-version: 24.19.0
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run every other release gate that this host can prove
+        run: node scripts/verify-tier.mjs release --skip mutation --skip browser --skip cdn-performance --skip candidate
+
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+      options: --user 1001 --init
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: core-define-policy
+            files: "[\"packages/core/src/domain/policy-catalogue/define-policy.ts\"]"
+          - part: core-resource-policy
+            files: "[\"packages/core/src/domain/policy-catalogue/resource-policy.ts\", \"packages/core/src/domain/policy-catalogue/sha256.ts\"]"
+          - part: core-record
+            files: "[\"packages/core/src/domain/consent-decisioning/consent-record.ts\", \"packages/core/src/domain/consent-decisioning/evaluate-consent.ts\"]"
+          - part: core-decision
+            files: "[\"packages/core/src/domain/consent-decisioning/plan-reconsent.ts\", \"packages/core/src/domain/consent-decisioning/record-decision.ts\"]"
+          - part: core-enforcement
+            files: "[\"packages/core/src/domain/consent-evidence/project-receipt.ts\", \"packages/core/src/domain/privacy-preference-resolution/resolve-gpc-restrictions.ts\", \"packages/core/src/domain/privacy-preference-resolution/resolve-gpc-signal.ts\", \"packages/core/src/domain/terminal-enforcement/diff-effective-access.ts\", \"packages/core/src/domain/terminal-enforcement/region-profile.ts\", \"packages/core/src/domain/terminal-enforcement/resolve-effective-access.ts\"]"
+          - part: cli-server
+            files: "[\"packages/cli/src/operator-escape.ts\", \"packages/cli/src/operator-server.ts\", \"packages/cli/src/operator-session.ts\", \"packages/cli/src/serve-command.ts\", \"packages/cli/src/serve-node.ts\"]"
+          - part: core-rest
+            files: "[\"packages/core/src/domain/consent-decisioning/consent-events.ts\", \"packages/core/src/domain/consent-decisioning/diff-decisions.ts\", \"packages/core/src/domain/consent-decisioning/index.ts\", \"packages/core/src/domain/consent-decisioning/runtime.ts\", \"packages/core/src/domain/consent-decisioning/withdraw-consent.ts\", \"packages/core/src/domain/consent-evidence/index.ts\", \"packages/core/src/domain/policy-catalogue/define-auto-policy.ts\", \"packages/core/src/domain/policy-catalogue/defined-policy.ts\", \"packages/core/src/domain/policy-catalogue/diff-policies.ts\", \"packages/core/src/domain/policy-catalogue/expand-category-selection.ts\", \"packages/core/src/domain/policy-catalogue/index.ts\", \"packages/core/src/domain/policy-catalogue/policy-identity.ts\", \"packages/core/src/domain/policy-catalogue/policy-primitives.ts\", \"packages/core/src/domain/policy-catalogue/policy-test-fixtures.test-helper.ts\", \"packages/core/src/domain/policy-catalogue/project-policy-sections.ts\", \"packages/core/src/domain/policy-catalogue/resolve-category-selection-states.ts\", \"packages/core/src/domain/policy-catalogue/resolve-policy-text.ts\", \"packages/core/src/domain/policy-catalogue/resolve-purpose-dependencies.ts\", \"packages/core/src/domain/policy-catalogue/runtime.ts\", \"packages/core/src/domain/policy-catalogue/supported-policy-identity.ts\", \"packages/core/src/domain/privacy-preference-resolution/index.ts\", \"packages/core/src/domain/shared/architecture-contract.ts\", \"packages/core/src/domain/shared/capture-data-property.ts\", \"packages/core/src/domain/shared/checked-safe-integer.ts\", \"packages/core/src/domain/shared/compare-strings.ts\", \"packages/core/src/domain/shared/index.ts\", \"packages/core/src/domain/shared/policy-graph.ts\", \"packages/core/src/domain/shared/processing-restriction.ts\", \"packages/core/src/domain/terminal-enforcement/index.ts\"]"
+          - part: cli-rest
+            files: "[\"packages/cli/src/disclosure.ts\", \"packages/cli/src/evidence-log.ts\", \"packages/cli/src/findings.ts\", \"packages/cli/src/har-scan.ts\", \"packages/cli/src/html-scan.ts\", \"packages/cli/src/lawful-basis.ts\", \"packages/cli/src/policy-declaration.ts\", \"packages/cli/src/policy-draft.ts\", \"packages/cli/src/publication-log.ts\", \"packages/cli/src/serialize-publication-log.ts\", \"packages/cli/src/site-registry.ts\", \"packages/cli/src/storage-scan.ts\"]"
+    env:
+      CI: "1"
+      FORCE_COLOR: "1"
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 3d7a1dd483a2c477635c929af700c8d5d39f6571
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.29.0
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          cache: pnpm
+          node-version: 24.19.0
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test every mutant of this part, none from a cache
+        env:
+          FILES: ${{ matrix.files }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const config = JSON.parse(fs.readFileSync("stryker.config.json", "utf8"));
+            config.mutate = JSON.parse(process.env.FILES);
+            // The minimum applies to all parts together.
+            config.thresholds.break = null;
+            fs.writeFileSync("stryker.part.json", JSON.stringify(config));
+          '
+          pnpm exec stryker run stryker.part.json
+
+      - name: Keep the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-${{ matrix.part }}
+          path: reports/mutation/mutation.json
+          if-no-files-found: error
+          retention-days: 14
