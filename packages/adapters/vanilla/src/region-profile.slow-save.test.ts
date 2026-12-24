@@ -7,7 +7,11 @@ import {
 import { Window } from "happy-dom";
 import { afterEach, expect, it } from "vitest";
 
-import { bootstrapOpenCookie } from "./index.js";
+import {
+  bootstrapOpenCookie,
+  OPENCOOKIE_CHANGE_EVENT,
+  type OpenCookieChangeDetail,
+} from "./index.js";
 
 // Under a region's opt-out default, a Save that equals what already runs is no
 // choice. While another choice is still being saved, it is one: the visitor's
@@ -47,6 +51,10 @@ async function firstVisit(optOutPurposeIds: readonly string[]) {
   const window = new Window({ url: "https://shop.example.test/" });
   const document = window.document as unknown as Document;
   const held: (() => void)[] = [];
+  const changes: OpenCookieChangeDetail[] = [];
+  document.addEventListener(OPENCOOKIE_CHANGE_EVENT, (event) => {
+    changes.push((event as CustomEvent<OpenCookieChangeDetail>).detail);
+  });
   let slow = true;
   const real = createLocalStorageDecisionStore({
     key: "opencookie.consent",
@@ -86,6 +94,7 @@ async function firstVisit(optOutPurposeIds: readonly string[]) {
     target.click();
   };
   return {
+    changes,
     /** Opens the settings, turns the named switches, and saves. */
     choose: async (switches: Readonly<Record<string, boolean>>) => {
       click("open");
@@ -133,4 +142,19 @@ it("counts a Save that goes back to the default while a wider choice is being sa
 
   await visit.release();
   expect(visit.permitted()).toEqual(["analytics"]);
+});
+
+it("announces what a choice turns off before it is stored, and what it adds only after", async () => {
+  const visit = await firstVisit(["analytics"]);
+  visit.changes.length = 0;
+
+  await visit.choose({ advertising: true, analytics: false });
+  expect(visit.changes).toEqual([
+    { permitted: [], restored: false, revoked: ["analytics"] },
+  ]);
+
+  await visit.release();
+  expect(visit.changes.slice(1)).toEqual([
+    { permitted: ["advertising"], restored: false, revoked: [] },
+  ]);
 });

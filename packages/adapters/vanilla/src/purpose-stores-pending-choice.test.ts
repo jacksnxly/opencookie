@@ -120,7 +120,7 @@ function page() {
     document.addEventListener(OPENCOOKIE_CHANGE_EVENT, (event) => {
       seen.push({
         detail: (event as CustomEvent<OpenCookieChangeDetail>).detail,
-        pending: client.getSnapshot().pendingGrant !== undefined,
+        pending: client.getSnapshot().grantActivation === "pending",
         vendorKey: localStorage.getItem(vendorKey),
       });
     });
