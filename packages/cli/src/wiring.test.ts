@@ -272,6 +272,25 @@ describe("autonomous framework wiring", () => {
     expect(fixture.files).toEqual(before);
   });
 
+  it.each(["", "text/javascript", " Application/JavaScript "])(
+    "accepts a plain HTML loader the browser runs as type %j",
+    async (type) => {
+      const fixture = await plainHtmlWiredBy(
+        "0.1.0",
+        `sha384-${"a".repeat(64)}`,
+      );
+      const page = (fixture.files.get("index.html") ?? "").replace(
+        "<script defer",
+        `<script type="${type}" defer`,
+      );
+      fixture.files.set("index.html", page);
+      await expect(
+        initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+      ).resolves.toEqual({ framework: "plain-html", status: "unchanged" });
+      expect(fixture.files.get("index.html")).toBe(page);
+    },
+  );
+
   it.each([
     ["an incomplete checksum", /sha384-a+/u, "sha384-a"],
     ["another host", "cdn.jsdelivr.net", "cdn.example.test"],
@@ -295,6 +314,11 @@ describe("autonomous framework wiring", () => {
       "a second loader",
       /(<script defer.*<\/script>\n)([^]*init:script -->\n)/u,
       "$1$2$1",
+    ],
+    [
+      "a second loader of another script type",
+      /<script defer(.*<\/script>\n)([^]*init:script -->\n)/u,
+      '<script defer$1$2<script type="application/javascript" defer$1',
     ],
   ])(
     "refuses an earlier plain HTML page with %s",

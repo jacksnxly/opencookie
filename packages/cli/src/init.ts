@@ -2408,6 +2408,10 @@ function hasSvelteTemplateBinding(
 const EARLIER_BOOTSTRAP_SOURCE =
   /^https:\/\/cdn\.jsdelivr\.net\/npm\/@opencookie-dev\/vanilla@\d+\.\d+\.\d+\/dist\/auto\.iife\.js$/u;
 
+/** The types a browser runs as a classic script, as the HTML standard lists them. */
+const CLASSIC_SCRIPT_TYPE =
+  /^(?:|\s*(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|text\/(?:javascript1\.[0-5]|jscript|livescript))\s*)$/iu;
+
 /**
  * This release's bootstrap script, or one an earlier release pinned. The
  * settings in its `data-oc-*` attributes belong to the site.
@@ -2423,7 +2427,7 @@ function isPlainBootstrapScript(
   return (
     attributes.get("defer") === "" &&
     // The loader finds its settings only as a classic script.
-    ["", "text/javascript"].includes(attributes.get("type") ?? "") &&
+    CLASSIC_SCRIPT_TYPE.test(attributes.get("type") ?? "") &&
     (source === assets.bootstrapSource
       ? integrity === assets.bootstrapIntegrity
       : !assets.selfHosted &&
