@@ -3296,6 +3296,29 @@ async function astroWiring(fileSystem: FileSystemPort): Promise<WiringChanges> {
   return { edits: [edit(path, content, transformed)], files: [] };
 }
 
+/** The assets with the exact release and checksum an earlier init wrote. */
+function asWiredEarlier(
+  content: string,
+  assets: PlainHtmlAssets,
+): PlainHtmlAssets {
+  if (assets.selfHosted) return assets;
+  const [, bootstrapSource, bootstrapIntegrity] =
+    /src="(https:\/\/cdn\.jsdelivr\.net\/npm\/@opencookie-dev\/vanilla@\d+\.\d+\.\d+\/dist\/auto\.iife\.js)" integrity="(sha384-[A-Za-z\d+/]{64})"/u.exec(
+      content,
+    ) ?? [];
+  if (bootstrapSource === undefined || bootstrapIntegrity === undefined) {
+    return assets;
+  }
+  return {
+    ...assets,
+    bootstrapIntegrity,
+    bootstrapSource,
+    markup: assets.markup
+      .replace(assets.bootstrapSource, bootstrapSource)
+      .replace(assets.bootstrapIntegrity, bootstrapIntegrity),
+  };
+}
+
 async function plainHtmlWiring(
   fileSystem: FileSystemPort,
   assets: PlainHtmlAssets,
@@ -3303,9 +3326,10 @@ async function plainHtmlWiring(
   const path = "index.html";
   const content = await fileSystem.readFile(path);
   const script = assets.markup;
+  const wired = asWiredEarlier(content, assets);
   if (
-    validateExistingMarker(path, content, { script }, () =>
-      isPlainHtmlWired(content, assets),
+    validateExistingMarker(path, content, { script: wired.markup }, () =>
+      isPlainHtmlWired(content, wired),
     )
   )
     return { edits: [], files: [] };
