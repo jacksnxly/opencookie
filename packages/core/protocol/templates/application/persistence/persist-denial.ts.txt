@@ -47,7 +47,7 @@ export interface DenialStatePersistenceCommand<State> {
    * may add to `cleanupStates`, which is read once every write has failed.
    */
   readonly rebase?:
-    | ((unconfirmed: number) => Promise<readonly [candidate: State, found: State] | undefined>)
+    | ((unconfirmed: number) => Promise<readonly [candidate: State, found: State | null] | undefined>)
     | undefined;
 }
 

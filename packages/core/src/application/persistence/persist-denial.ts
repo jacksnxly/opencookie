@@ -50,7 +50,9 @@ export interface DenialStatePersistenceCommand<State> {
   readonly rebase?:
     | ((
         unconfirmed: number,
-      ) => Promise<readonly [candidate: State, found: State] | undefined>)
+      ) => Promise<
+        readonly [candidate: State, found: State | null] | undefined
+      >)
     | undefined;
 }
 
