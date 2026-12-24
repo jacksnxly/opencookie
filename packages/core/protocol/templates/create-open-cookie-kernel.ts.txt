@@ -2409,6 +2409,9 @@ export function createOpenCookieKernel(
     const runtimeBefore = snapshot.runtime;
     const statusBefore = snapshot.lastPersistenceStatus;
     attempt.x = true;
+    // From here on what the store holds is known. A refusal that starts over
+    // would otherwise find the same difference again, without end.
+    attempt.C = undefined;
     blockAttempt(attempt);
     publish();
     return correction(attempt).then(() =>
