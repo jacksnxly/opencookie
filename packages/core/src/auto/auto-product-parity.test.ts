@@ -349,7 +349,7 @@ const rows: readonly ParityRow[] = [
     },
   },
   {
-    name: "a dropped write surfaces the same readback mismatch",
+    name: "a refusal whose write was dropped is saved by the same retry",
     scenario: async (harness) => {
       await harness.client.initialize();
       harness.storage.behavior.dropNextSet = true;
@@ -358,11 +358,14 @@ const rows: readonly ParityRow[] = [
     },
     verify: (run) => {
       const { denied } = run.auto.outcome as { denied: { outcome: string } };
-      expect(denied.outcome).toBe("degraded");
+      expect(denied.outcome).toBe("committed");
+      expect(storageEntries(run.auto.harness)[AUTO_TEST_STORAGE_KEY]).toContain(
+        '"method":"reject-all"',
+      );
     },
   },
   {
-    name: "a vanished write surfaces the same missing readback",
+    name: "a refusal whose write vanished is saved by the same retry",
     scenario: async (harness) => {
       await harness.client.initialize();
       harness.storage.behavior.vanishNextSet = true;
@@ -371,7 +374,10 @@ const rows: readonly ParityRow[] = [
     },
     verify: (run) => {
       const { denied } = run.auto.outcome as { denied: { outcome: string } };
-      expect(denied.outcome).toBe("degraded");
+      expect(denied.outcome).toBe("committed");
+      expect(storageEntries(run.auto.harness)[AUTO_TEST_STORAGE_KEY]).toContain(
+        '"method":"reject-all"',
+      );
     },
   },
   {
