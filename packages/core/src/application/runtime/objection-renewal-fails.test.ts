@@ -37,7 +37,12 @@ function browser(region: string) {
   if (!defined.ok) throw new Error("Resource policy must be valid.");
   const { resourcePolicy } = defined;
   const items = new Map<string, string>();
-  const disk = { full: false, now: 1_700_000_000_000, silent: false };
+  const disk = {
+    failures: 0,
+    full: false,
+    now: 1_700_000_000_000,
+    silent: false,
+  };
   let generated = 0;
   const load = async () => {
     const client = createOpenCookie({
@@ -66,7 +71,8 @@ function browser(region: string) {
             items.delete(key);
           },
           setItem: (key, value) => {
-            if (disk.full) throw new Error("quota exceeded");
+            if (disk.full || disk.failures-- > 0)
+              throw new Error("quota exceeded");
             items.set(key, value);
             if (disk.silent) throw new Error("the answer was lost");
           },
@@ -109,6 +115,24 @@ describe("a refusal that cannot be saved over a stored one", () => {
     });
     expect(items.size).toBe(1);
     await expect(permitted()).resolves.toEqual([]);
+  });
+
+  it("is stored by a second one made before the first has failed", async () => {
+    for (const region of ["US-CA", "DE"]) {
+      const { disk, items, load, permitted } = browser(region);
+      const client = await load();
+      disk.failures = 1;
+      const [first, second] = await Promise.all([
+        client.rejectAll(),
+        client.rejectAll(),
+      ]);
+      expect([first.outcome, second.outcome], region).toEqual([
+        "degraded",
+        "committed",
+      ]);
+      expect(items.size, region).toBe(1);
+      await expect(permitted()).resolves.toEqual([]);
+    }
   });
 
   it("still clears a stored acceptance it cannot replace", async () => {
