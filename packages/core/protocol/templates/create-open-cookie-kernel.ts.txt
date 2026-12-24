@@ -3218,6 +3218,7 @@ export function createOpenCookieKernel(
           decisionCommand &&
           pending?.m === method &&
           !pending.E &&
+          !pending.x &&
           pending.g.length === granted.length &&
           pending.g.every((id) => granted.includes(id));
         const active = decisionCommand
