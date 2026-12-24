@@ -3512,6 +3512,34 @@ export function createOpenCookieKernel(
             attempt.m = method;
             attempt.p = captured;
             reserveAttempt(attempt, false);
+            // What this choice turns off stops now, not when a slow store has
+            // answered. A failed write keeps the same overlap. All else stays:
+            // nothing looks saved yet, and a page that asks again still does.
+            if (
+              permitsMore(
+                snapshot.runtime,
+                runtimeFor(toConsentRecord(prepared.c), at),
+              )
+            ) {
+              const { effectiveAccess, permittedPurposeIds } = runtimeFor(
+                previousEffective
+                  ? toConsentRecord(narrowest(previousEffective, prepared.c))
+                  : undefined,
+                at,
+                // Without a record, only a region's default permits anything.
+                snapshot.runtime.permittedPurposeIds.filter((id) =>
+                  attempt.g.includes(id),
+                ),
+              );
+              amend({
+                grantActivation: "pending",
+                runtime: Object.freeze({
+                  ...snapshot.runtime,
+                  effectiveAccess,
+                  permittedPurposeIds,
+                }),
+              });
+            }
             return stageDecision(
               attempt,
               predecessors,
