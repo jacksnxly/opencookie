@@ -1386,6 +1386,9 @@ export function createOpenCookieKernel(
       if (pending === attempt) {
         if (adopt) holdState(state);
         else currentState = state;
+      } else if (same(currentState, attempt.a)) {
+        // An overtaken grant takes back what the page still knows as stored.
+        currentState = state;
       }
     });
   const rollbackActivation = async (attempt: Attempt) => {
@@ -3066,7 +3069,13 @@ export function createOpenCookieKernel(
     publicCompletion: boolean,
   ): Promise<TerminalPlan<ConsentRuntimeDecisionResult>> => {
     const written = await stage(attempt, predecessors, staged);
-    if (attempt.x) return { completion: correction(attempt) };
+    if (attempt.x) {
+      // Overtaken, but stored: the next choice is saved over this stage.
+      if (!written.f && same(currentState, attempt.C ?? null)) {
+        currentState = staged;
+      }
+      return { completion: correction(attempt) };
+    }
     if (written.f) {
       return failedStage(attempt, written, staged, previousEffective);
     }
@@ -3433,7 +3442,15 @@ export function createOpenCookieKernel(
             if (terminal || !widens(base)) {
               const plan = await terminalProgram(
                 active,
-                preparedTerminal(base, at, transitionId),
+                // A write of the replaced choice still under way would find
+                // an equal refusal and store itself over it.
+                preparedTerminal(
+                  terminal && active.D
+                    ? { ...base, revision: base.revision + 1 }
+                    : base,
+                  at,
+                  transitionId,
+                ),
                 terminal ? at : undefined,
                 intent,
               );
