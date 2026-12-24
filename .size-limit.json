@@ -14,7 +14,7 @@
   {
     "name": "core application ESM",
     "path": "packages/core/dist/application.js",
-    "limit": "14295 B",
+    "limit": "14075 B",
     "gzip": true
   },
   {
