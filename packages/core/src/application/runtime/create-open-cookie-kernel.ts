@@ -3595,7 +3595,8 @@ export function createOpenCookieKernel(
         // cannot see what to withdraw, or found the store empty in a listed
         // region, where the next page load would apply the default.
         const refuses =
-          // What an overtaken choice left staged would apply on a page load.
+          // What an overtaken choice left staged would apply on a page load, as
+          // below.
           pendingCandidate ||
           intent.i ||
           (unread &&
@@ -3622,7 +3623,8 @@ export function createOpenCookieKernel(
             : undefined;
         if (withdrawal?.ok) {
           const changed = withdrawal.outcome === "changed";
-          return changed || active
+          // What an overtaken choice left staged would apply on a page load.
+          return active || pendingCandidate || changed
             ? terminalProgram(
                 active,
                 preparedTerminal(withdrawal.record, at, transitionId, source),
