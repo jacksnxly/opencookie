@@ -2422,6 +2422,8 @@ function isPlainBootstrapScript(
   const integrity = attributes.get("integrity") ?? "";
   return (
     attributes.get("defer") === "" &&
+    // The loader finds its settings only as a classic script.
+    ["", "text/javascript"].includes(attributes.get("type") ?? "") &&
     (source === assets.bootstrapSource
       ? integrity === assets.bootstrapIntegrity
       : !assets.selfHosted &&

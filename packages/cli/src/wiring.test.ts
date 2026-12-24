@@ -281,6 +281,12 @@ describe("autonomous framework wiring", () => {
     ["an empty purpose", 'purpose-id="analytics"', 'purpose-id=""'],
     ["no crossorigin", ' crossorigin="anonymous"', ""],
     [
+      "a type no browser runs",
+      "<script defer",
+      '<script type="text/plain" defer',
+    ],
+    ["a module type", "<script defer", '<script type="module" defer'],
+    [
       "the loader outside its markers",
       /(<!-- opencookie:init:script -->\n)(<script defer.*<\/script>\n)/u,
       "$2$1",
