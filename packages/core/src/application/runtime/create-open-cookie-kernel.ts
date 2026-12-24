@@ -2524,6 +2524,7 @@ export function createOpenCookieKernel(
       );
     }
     const receiptAt = occurredAt;
+    const actedAt = highWater;
     const captured = ports();
     const candidate = frozenState({ record: prepared.c });
     const cleanupStates = (intent.j ??= []);
@@ -2669,12 +2670,9 @@ export function createOpenCookieKernel(
         const newer =
           last && (last.recordId !== c.recordId || last.revision >= c.revision);
         // This refusal may have been stored although that was not confirmed. A
-        // choice made after it stays; a withdrawal
-        // made again keeps the time of the first one in its record.
-        if (
-          found === undefined ||
-          (unconfirmed && at > Math.max(recordTime(c), receiptAt ?? 0))
-        ) {
+        // choice made after it stays. The record does
+        // not tell: a refusal made again can keep the time of the first one.
+        if (found === undefined || (unconfirmed && at > actedAt)) {
           return undefined;
         }
         // A refusal found there stays when this one cannot be saved over it.
