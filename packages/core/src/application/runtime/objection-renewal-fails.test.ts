@@ -365,6 +365,52 @@ describe("a refusal that cannot be saved over a stored one", () => {
     }
   });
 
+  it("is saved again over an older acceptance when it repeats a stored one", async () => {
+    const lost: string[] = [];
+    for (const region of ["US-CA", "DE"]) {
+      for (const again of ["rejectAll", "withdrawConsent"] as const) {
+        // How far the acceptance has come, and which read fails after that. At
+        // zero another tab's older acceptance lands over the refusal instead.
+        for (const steps of [8, 12]) {
+          for (const failing of [0, 2]) {
+            const { disk, items, load, permitted } = browser(region);
+            await (await load()).rejectAll();
+            const refused = [...items];
+            disk.now += 1_000;
+            await (await load()).acceptAll();
+            const older = [...items];
+            for (const [key, value] of refused) items.set(key, value);
+
+            const client = await load();
+            disk.now += 1_000;
+            const accepting = client.acceptAll();
+            for (let step = 0; step < steps; step += 1) await Promise.resolve();
+            disk.now += 1_000;
+            let reads = 0;
+            if (failing) {
+              disk.read = () => {
+                reads += 1;
+                if (reads === failing) throw new Error("read failed");
+              };
+            } else {
+              disk.written = () => {
+                disk.written = undefined;
+                for (const [key, value] of older) items.set(key, value);
+              };
+            }
+            await Promise.all([accepting, client[again]()]);
+            disk.read = undefined;
+            disk.written = undefined;
+            if ((await permitted()).length) {
+              lost.push([region, again, steps, failing].join(" "));
+            }
+          }
+        }
+      }
+    }
+    expect(lost).toEqual([]);
+  });
+
   it("does not look failed once it is found stored", async () => {
     for (const again of ["rejectAll", "withdrawConsent"] as const) {
       const { disk, load } = browser("US-CA");
