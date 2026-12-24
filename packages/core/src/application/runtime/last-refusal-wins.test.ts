@@ -195,21 +195,27 @@ describe.each(GRANTS)("a refusal, %s, then a refusal", (grant) => {
     },
   );
 
-  it.each(ORDERS)(
-    "ends on the last one however close they are: %s, %s",
-    async (first, last) => {
-      for (const started of [true, false]) {
-        for (let gap = 0; gap < 24; gap += 1) {
-          const current = await page(0, "accept");
-          const start = current.client.initialize();
-          if (started) await start;
-          const choices = [choose[first](current.client)];
-          await turns(gap);
-          choices.push(choose[grant](current.client));
-          await turns(gap % 5);
-          choices.push(choose[last](current.client));
-          await expectRefused(current, choices);
-        }
+  // Twelve gaps a test: all of them in one run into the time limit on a slow
+  // machine once the code is instrumented for mutation testing.
+  const CLOSE_ORDERS = ORDERS.flatMap(([first, last]) =>
+    (["started", "starting"] as const).flatMap((state) =>
+      [0, 12].map((from) => [first, last, state, from] as const),
+    ),
+  );
+
+  it.each(CLOSE_ORDERS)(
+    "ends on the last one however close they are: %s, %s, page %s, gaps from %i",
+    async (first, last, state, from) => {
+      for (let gap = from; gap < from + 12; gap += 1) {
+        const current = await page(0, "accept");
+        const start = current.client.initialize();
+        if (state === "started") await start;
+        const choices = [choose[first](current.client)];
+        await turns(gap);
+        choices.push(choose[grant](current.client));
+        await turns(gap % 5);
+        choices.push(choose[last](current.client));
+        await expectRefused(current, choices);
       }
     },
   );
