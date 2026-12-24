@@ -289,7 +289,7 @@ function recordTime(record: ConsentRecord | PersistedDecisionRecord) {
   return record.withdrawnAt ?? record.decidedAt;
 }
 
-function stateTime(state: PersistedConsentState | null) {
+function stateTime(state: PersistedConsentState | null | undefined) {
   if (!state) return 0;
   const pending = state.pendingGrant;
   return Math.max(
@@ -2644,26 +2644,26 @@ export function createOpenCookieKernel(
       rebase: async (unconfirmed) => {
         const { c } = prepared;
         if (grantedPurposeIds(c).length) return undefined;
-        const observed = await captured.store.read();
-        if (observed.status !== "stored") return undefined;
-        const found = frozenState(observed.state);
-        const last = found.record;
-        const own = last?.recordId === c.recordId;
-        const newer = last && (!own || last.revision >= c.revision);
-        // This refusal was stored although that was not confirmed, and what
-        // builds on it is a later choice.
-        if (unconfirmed && own && newer) {
+        const found = await look(captured.store);
+        const at = stateTime(found);
+        const last = found?.record;
+        const newer =
+          last &&
+          (last.recordId !== c.recordId || last.revision >= c.revision);
+        // This refusal may have been stored although that was not confirmed. A
+        // choice made after it stays.
+        if (found === undefined || (unconfirmed && at > recordTime(c))) {
           return undefined;
         }
         // A refusal found there stays when this one cannot be saved over it.
-        if (found.pendingGrant || (last && grantedPurposeIds(last).length)) {
+        if (found?.pendingGrant || (last && grantedPurposeIds(last).length)) {
           cleanupStates.push(found);
         }
         // The refusal is made again, by the rules of any choice, on the newer
         // of what the store holds and what this page knew.
-        const at = (highWater = Math.max(highWater, stateTime(found)));
+        highWater = Math.max(highWater, at);
         const base = newer ? toConsentRecord(last) : currentRecord;
-        prepared = refusal(base, c, at, prepared.e.transitionId);
+        prepared = refusal(base, c, highWater, prepared.e.transitionId);
         task.c = frozenState({ record: prepared.c });
         updateSignal(task, effectWith("pending"));
         return [task.c, found];
@@ -2896,13 +2896,22 @@ export function createOpenCookieKernel(
       runtime: runtimeFor(record, at),
     });
 
+  /**
+   * Whether the store holds just this decision, as far as this page knows. One
+   * whose write failed is not stored, and one a grant is staged over is not all
+   * it holds.
+   */
+  const stores = (record: ConsentRecord) =>
+    same(currentState, { record: toPersistedDecisionRecord(record) });
+
   const showUnchanged = (record: ConsentRecord, at: number) => {
     currentRecord = record;
     const result = unchanged(record, at);
     snapshot = makeSnapshot(
       "ready",
       result.runtime,
-      snapshot.lastPersistenceStatus,
+      // What is stored is saved, also when its own write reported a failure.
+      snapshot.lastPersistenceStatus && "confirmed",
     );
     publish();
     return result;
@@ -3543,11 +3552,8 @@ export function createOpenCookieKernel(
             // A refusal, and after an unread start a save that keeps nothing
             // on, is saved over a grant staged there.
             if (
-              // A refusal whose write failed is not what is stored.
-              (terminal && currentState?.record?.revision !== base.revision) ||
-              ((terminal || unread) &&
-                !kept.length &&
-                currentState?.pendingGrant !== undefined)
+              (terminal && !stores(base)) ||
+              (unread && !kept.length && currentState?.pendingGrant)
             ) {
               return terminalProgram(
                 undefined,
@@ -3595,18 +3601,19 @@ export function createOpenCookieKernel(
             ? withdrawConsent(source, at)
             : undefined;
         if (withdrawal?.ok) {
-          const changed = withdrawal.outcome === "changed";
           // What an overtaken choice left staged would apply on a page load.
-          return active ||
-            pendingCandidate ||
-            currentState?.record?.revision !== withdrawal.record.revision
+          const { record } = withdrawal;
+          return active || !stores(record)
             ? terminalProgram(
                 active,
-                preparedTerminal(withdrawal.record, at, transitionId, source),
-                changed ? at : undefined,
+                preparedTerminal(record, at, transitionId, source),
+                // One already stored had its receipt.
+                currentState?.record?.revision === record.revision
+                  ? undefined
+                  : at,
                 intent,
               )
-            : completed(showUnchanged(withdrawal.record, at));
+            : completed(showUnchanged(record, at));
         }
         if (withdrawal && !active) {
           return completed(
