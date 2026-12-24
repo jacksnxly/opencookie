@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { CONSENT_RECORD_SCHEMA_VERSION } from "../../domain/consent-decisioning/consent-record.js";
 import {
+  CONSENT_RECORD_SCHEMA_VERSION,
+  createLocalStorageDecisionStore,
+  createOpenCookie,
   createPolicySnapshot,
   definePolicy,
   defineResourcePolicy,
-} from "../../domain/policy-catalogue/index.js";
-import { createLocalStorageDecisionStore } from "../../infrastructure/storage/local-storage-decision-store.js";
+} from "../../index.js";
 import { completeTestPolicyDefinition } from "../../testing/policy-test-fixtures.test-helper.js";
-import { createOpenCookie } from "./create-open-cookie.js";
 
 // In a region a site lists as opt-out an empty store permits the default. A
 // refusal stored there must outlive a later one that cannot be saved.
