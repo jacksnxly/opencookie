@@ -83,7 +83,7 @@ function start(activationFails: boolean) {
     document.addEventListener(OPENCOOKIE_CHANGE_EVENT, (event) => {
       events.push((event as CustomEvent<OpenCookieChangeDetail>).detail);
       pendingAtDispatch.push(
-        started.client.getSnapshot().pendingGrant !== undefined,
+        started.client.getSnapshot().grantActivation === "pending",
       );
     });
   };
