@@ -1,9 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import {
   createOpenCookie,
   type DecisionStore,
-  type OpenCookie,
   type PersistedConsentState,
 } from "../../index.js";
 import {
@@ -14,9 +13,9 @@ import {
 import { completeTestPolicyDefinition } from "../../testing/policy-test-fixtures.test-helper.js";
 import { persistedConsentStatesEqual } from "./persisted-consent-record.js";
 
-// The visitor's last choice counts, also when it repeats an earlier one that a
-// choice in between has overtaken. It must not end together with that earlier
-// one and leave the choice in between to be saved.
+// The visitor's last choice counts, on the page and on the next page load, also
+// while a slow store still answers an earlier choice. The delays below are the
+// smallest that once ended on another choice.
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -30,16 +29,24 @@ const pause = (milliseconds: number) =>
     setTimeout(resolve, milliseconds);
   });
 
-/** A page whose store answers read number n after `reads[n]` milliseconds. */
-function page(reads: readonly number[]) {
+interface Delays {
+  /** Milliseconds after read number n was asked. */
+  readonly reads?: readonly number[];
+  /** Milliseconds before write number n is stored. */
+  readonly writes?: readonly number[];
+}
+
+/** A site's store with delays, and the pages that load over it. */
+function site({ reads = [], writes = [] }: Delays) {
   const catalogue = definePolicy(
     completeTestPolicyDefinition({
       purposes: [{ id: "analytics" }, { id: "marketing" }],
     }),
   );
   if (!catalogue.ok) throw new Error("Policy must be valid.");
-  const resources = defineResourcePolicy({
-    policy: catalogue.policy,
+  const { policy } = catalogue;
+  const defined = defineResourcePolicy({
+    policy,
     resources: [
       {
         access: "optional",
@@ -50,13 +57,15 @@ function page(reads: readonly number[]) {
     ],
     services: [{ id: "metrics" }],
   });
-  if (!resources.ok) throw new Error("Resource policy must be valid.");
+  if (!defined.ok) throw new Error("Resource policy must be valid.");
+  const { resourcePolicy } = defined;
   let durable: PersistedConsentState | null = null;
   const equal = (expected: PersistedConsentState | null) =>
     durable === null || expected === null
       ? durable === expected
       : persistedConsentStatesEqual(durable, expected);
   let read = 0;
+  let write = 0;
   const store: DecisionStore = {
     clear: () => {
       durable = null;
@@ -67,10 +76,12 @@ function page(reads: readonly number[]) {
       durable = null;
       return Promise.resolve("cleared");
     },
-    compareAndSet: (expected, candidate) => {
-      if (!equal(expected)) return Promise.resolve({ status: "conflict" });
+    compareAndSet: async (expected, candidate) => {
+      const delay = writes[write++];
+      if (delay) await pause(delay);
+      if (!equal(expected)) return { status: "conflict" };
       durable = candidate;
-      return Promise.resolve({ status: "written" });
+      return { status: "written" };
     },
     read: async () => {
       const found = durable;
@@ -82,59 +93,116 @@ function page(reads: readonly number[]) {
     },
   };
   let generated = 0;
-  const client = createOpenCookie({
-    broadcast: () => Promise.resolve(),
-    consentDurationMs: 86_400_000,
-    idGenerator: (kind) => `${kind}-${String(++generated)}`,
-    now: () => 1_000,
-    policySnapshot: createPolicySnapshot({
-      catalogueRevision: "catalogue-1",
-      policy: catalogue.policy,
-      policyVersion: "policy-1",
-    }),
-    reconcile: () => Promise.resolve(),
-    resourcePolicy: resources.resourcePolicy,
-    store,
-  });
-  return { client, stored: () => durable?.record?.decisions };
-}
-
-/** Makes the choices with `gaps[n]` milliseconds after choice number n. */
-async function choose(
-  client: OpenCookie,
-  choices: readonly (readonly string[])[],
-  gaps: readonly number[],
-) {
-  await client.initialize();
-  const outcomes = [];
-  for (const [index, choice] of choices.entries()) {
-    outcomes.push(client.savePreferences(choice));
-    const gap = gaps[index];
-    if (gap) await pause(gap);
-  }
-  return Promise.all(outcomes);
+  const load = async () => {
+    const client = createOpenCookie({
+      broadcast: () => Promise.resolve(),
+      consentDurationMs: 86_400_000,
+      idGenerator: (kind) => `${kind}-${String(++generated)}`,
+      now: () => 1_000,
+      policySnapshot: createPolicySnapshot({
+        catalogueRevision: "catalogue-1",
+        policy,
+        policyVersion: "policy-1",
+      }),
+      reconcile: () => Promise.resolve(),
+      resourcePolicy,
+      store,
+    });
+    await client.initialize();
+    return client;
+  };
+  return { load };
 }
 
 const BOTH = ["analytics", "marketing"];
+const ONE = ["analytics"];
+const OTHER = ["marketing"];
+const NONE: readonly string[] = [];
 
-describe("a save that repeats an earlier one a newer save has overtaken", () => {
-  it.each([
-    ["narrower", BOTH, ["analytics"]],
-    ["wider", ["analytics"], BOTH],
-    ["other", ["marketing"], ["analytics"]],
-  ])("is the one that counts: %s", async (_, between, last) => {
-    const { client, stored } = page([0, 0, 1, 0, 0, 0, 1]);
-    const chosen = choose(client, [between, last, between, last], [0, 1, 1]);
-    await vi.advanceTimersByTimeAsync(20);
+/** Choices, the milliseconds after each one, and the store's delays. */
+type Schedule = readonly [
+  name: string,
+  choices: readonly (readonly string[])[],
+  gaps: readonly number[],
+  delays: Delays,
+];
 
-    const results = await chosen;
+const REPEATED = { reads: [0, 0, 1, 0, 0, 0, 1] };
+const SCHEDULES: readonly Schedule[] = [
+  [
+    "a narrower save that repeats an overtaken one",
+    [BOTH, ONE, BOTH, ONE],
+    [0, 1, 1],
+    REPEATED,
+  ],
+  [
+    "a wider save that repeats an overtaken one",
+    [ONE, BOTH, ONE, BOTH],
+    [0, 1, 1],
+    REPEATED,
+  ],
+  [
+    "another save that repeats an overtaken one",
+    [OTHER, ONE, OTHER, ONE],
+    [0, 1, 1],
+    REPEATED,
+  ],
+  [
+    "a refusal repeated while an acceptance is being written",
+    [NONE, BOTH, NONE],
+    [0, 1],
+    { writes: [0, 1] },
+  ],
+  [
+    "the same acceptance after a refusal",
+    [BOTH, NONE, BOTH],
+    [1, 0],
+    { reads: [0, 0, 0, 1, 1, 0, 1] },
+  ],
+  [
+    "a narrower save after a refusal",
+    [BOTH, NONE, ONE],
+    [1, 0],
+    { reads: [0, 0, 0, 1, 1, 1] },
+  ],
+  [
+    "a save after a refusal that overtook two others",
+    [BOTH, OTHER, NONE, ONE],
+    [0, 1, 0],
+    { reads: [0, 0, 0, 1, 1] },
+  ],
+];
+
+it.each(SCHEDULES)(
+  "counts on the page and after a reload: %s",
+  async (...schedule) => {
+    const [, choices, gaps, delays] = schedule;
+    const { load } = site(delays);
+    const first = load();
+    const chosen = first.then(async (client) => {
+      const outcomes = [];
+      for (const [index, choice] of choices.entries()) {
+        outcomes.push(
+          choice.length ? client.savePreferences(choice) : client.rejectAll(),
+        );
+        const gap = gaps[index];
+        if (gap) await pause(gap);
+      }
+      return Promise.all(outcomes);
+    });
+    await vi.advanceTimersByTimeAsync(50);
+
+    const outcomes = await chosen;
+    const last = choices.at(-1);
+    const client = await first;
     expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual(last);
-    expect(results[3]?.outcome).toBe("committed");
     expect(client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
-    expect(
-      Object.entries(stored() ?? {})
-        .filter(([, decision]) => decision === "granted")
-        .map(([id]) => id),
-    ).toEqual(last);
-  });
-});
+    expect(outcomes.at(-1)?.outcome).toBe("committed");
+
+    const reloaded = load();
+    await vi.advanceTimersByTimeAsync(50);
+    expect((await reloaded).getSnapshot().runtime.permittedPurposeIds).toEqual(
+      last,
+    );
+  },
+);
