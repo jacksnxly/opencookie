@@ -56,8 +56,12 @@ function policyIdentity(
   kind: "catalogue" | "decision-surface",
   canonical: string,
 ): string {
+  // A bundler may write an escaped NUL in a template raw, and the HTML parser
+  // replaces a raw one, so a page with an inline script would get other digests.
   return `${POLICY_IDENTITY_PREFIX}${sha256Hex(
-    `opencookie-policy-identity-v1\u0000${kind}\u0000${canonical}`,
+    ["opencookie-policy-identity-v1", kind, canonical].join(
+      String.fromCharCode(0),
+    ),
   )}`;
 }
 
