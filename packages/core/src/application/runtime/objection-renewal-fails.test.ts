@@ -330,6 +330,24 @@ describe("a refusal that cannot be saved over a stored one", () => {
     }
   });
 
+  it("never looks saved in a store that drops every write", async () => {
+    for (const region of ["US-CA", "DE"]) {
+      const { disk, items, load } = browser(region);
+      const client = await load();
+      disk.written = () => {
+        items.clear();
+      };
+      await expect(client.rejectAll(), region).resolves.toMatchObject({
+        diagnostics: [{ code: "denial-readback-mismatch" }],
+        outcome: "degraded",
+      });
+      expect(client.getSnapshot()).toMatchObject({
+        lastPersistenceStatus: "failed",
+        runtime: { permittedPurposeIds: [] },
+      });
+    }
+  });
+
   it("is saved over an acceptance still on its way when one read fails", async () => {
     for (const region of ["US-CA", "DE"]) {
       const { disk, load, permitted } = browser(region);
