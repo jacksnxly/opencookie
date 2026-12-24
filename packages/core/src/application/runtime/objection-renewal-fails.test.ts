@@ -42,6 +42,7 @@ function browser(region: string, optOutPurposeIds = ["analytics"]) {
     failures: number;
     full: boolean;
     now: number;
+    read?: (() => void) | undefined;
     silent: boolean;
     written?: (() => void) | undefined;
   } = {
@@ -51,6 +52,7 @@ function browser(region: string, optOutPurposeIds = ["analytics"]) {
     silent: false,
   };
   let generated = 0;
+  const receipts: string[] = [];
   const load = async () => {
     const client = createOpenCookie({
       broadcast: () => Promise.resolve(),
@@ -62,6 +64,10 @@ function browser(region: string, optOutPurposeIds = ["analytics"]) {
         policy,
         policyVersion: "policy-1",
       }),
+      receipt: ({ method, persistenceStatus }) => {
+        receipts.push(`${method} ${persistenceStatus}`);
+        return Promise.resolve();
+      },
       reconcile: () => Promise.resolve(),
       regionProfile: {
         optOutPurposeIds,
@@ -73,7 +79,10 @@ function browser(region: string, optOutPurposeIds = ["analytics"]) {
         key: "opencookie.consent",
         schemaVersion: CONSENT_RECORD_SCHEMA_VERSION,
         storage: {
-          getItem: (key) => items.get(key) ?? null,
+          getItem: (key) => {
+            disk.read?.();
+            return items.get(key) ?? null;
+          },
           removeItem: (key) => {
             items.delete(key);
           },
@@ -94,7 +103,7 @@ function browser(region: string, optOutPurposeIds = ["analytics"]) {
   };
   const permitted = async () =>
     (await load()).getSnapshot().runtime.permittedPurposeIds;
-  return { disk, items, load, permitted };
+  return { disk, items, load, permitted, receipts };
 }
 
 describe("a refusal that cannot be saved over a stored one", () => {
@@ -213,9 +222,10 @@ describe("a refusal that cannot be saved over a stored one", () => {
   it("is stored by a withdrawal repeated after a failed one", async () => {
     for (const region of ["US-CA", "DE"]) {
       for (const together of [true, false]) {
-        const { disk, items, load, permitted } = browser(region);
+        const { disk, items, load, permitted, receipts } = browser(region);
         await (await load()).savePreferences(["marketing"]);
         const client = await load();
+        receipts.length = 0;
         disk.failures = 1;
         const first = client.withdrawConsent();
         if (!together) await first;
@@ -224,6 +234,8 @@ describe("a refusal that cannot be saved over a stored one", () => {
           [(await first).outcome, second.outcome],
           `${region} ${String(together)}`,
         ).toEqual(["degraded", "committed"]);
+        expect(receipts.at(-1)).toBe("withdrawal confirmed");
+        expect(client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
         expect(items.size).toBe(1);
         await expect(permitted()).resolves.toEqual([]);
       }
@@ -234,6 +246,7 @@ describe("a refusal that cannot be saved over a stored one", () => {
     // The other tab's choice, as that tab stores it over the refusal.
     const other = browser("US-CA", ["analytics", "marketing"]);
     await (await other.load()).rejectAll();
+    other.disk.now += 1_000;
     await (await other.load()).savePreferences(["marketing"]);
     const later = [...other.items];
 
@@ -247,6 +260,102 @@ describe("a refusal that cannot be saved over a stored one", () => {
     await client.rejectAll();
     expect(writes).toBe(1);
     expect([...items]).toEqual(later);
+  });
+
+  it("is saved over an older acceptance another tab wrote over it", async () => {
+    for (const region of ["US-CA", "DE"]) {
+      const { disk, items, load, permitted } = browser(region);
+      await (await load()).savePreferences(["marketing"]);
+      const client = await load();
+      const before = [...items];
+      disk.now += 1_000;
+      await (await load()).acceptAll();
+      const accepted = [...items];
+      for (const [key, value] of before) items.set(key, value);
+
+      disk.now += 60_000;
+      disk.written = () => {
+        disk.written = undefined;
+        for (const [key, value] of accepted) items.set(key, value);
+      };
+      await expect(client.rejectAll(), region).resolves.toMatchObject({
+        outcome: "committed",
+      });
+      await expect(permitted(), region).resolves.toEqual([]);
+    }
+  });
+
+  it("is saved when the store cannot confirm it at once", async () => {
+    for (const region of ["US-CA", "DE"]) {
+      const { disk, items, load, permitted } = browser(region);
+      const client = await load();
+      disk.written = () => {
+        disk.written = undefined;
+        disk.read = () => {
+          disk.read = undefined;
+          throw new Error("read failed");
+        };
+      };
+      await expect(client.rejectAll(), region).resolves.toMatchObject({
+        outcome: "committed",
+      });
+      expect(items.size, region).toBe(1);
+      await expect(permitted(), region).resolves.toEqual([]);
+    }
+  });
+
+  it("is saved over an acceptance still on its way when one read fails", async () => {
+    for (const region of ["US-CA", "DE"]) {
+      const { disk, load, permitted } = browser(region);
+      const client = await load();
+      disk.read = () => {
+        disk.read = undefined;
+        throw new Error("read failed");
+      };
+      const accepted = client.acceptAll();
+      await expect(client.rejectAll(), region).resolves.toMatchObject({
+        outcome: "committed",
+      });
+      await accepted;
+      await expect(permitted(), region).resolves.toEqual([]);
+    }
+  });
+
+  it("does not look failed once it is found stored", async () => {
+    for (const again of ["rejectAll", "withdrawConsent"] as const) {
+      const { disk, load } = browser("US-CA");
+      await (await load()).acceptAll();
+      const client = await load();
+      disk.now += 5_000;
+      disk.silent = true;
+      await client[again]();
+      expect(client.getSnapshot().lastPersistenceStatus).toBe("failed");
+      disk.silent = false;
+      await expect(client[again](), again).resolves.toMatchObject({
+        outcome: "unchanged",
+      });
+      expect(client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
+    }
+  });
+
+  it("is not taken for stored because another decision has its revision", async () => {
+    const { disk, items, load, permitted } = browser("US-CA");
+    await (await load()).acceptAll();
+    disk.now += 5_000;
+    await (await load()).rejectAll();
+    const client = await load();
+    items.clear();
+    disk.now += 5_000;
+    await (await load()).acceptAll();
+
+    disk.now += 5_000;
+    disk.failures = 1;
+    const [, second] = await Promise.all([
+      client.rejectAll(),
+      client.rejectAll(),
+    ]);
+    expect(second.outcome).toBe("committed");
+    await expect(permitted()).resolves.toEqual([]);
   });
 
   it("still clears a stored acceptance it cannot replace", async () => {
