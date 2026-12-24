@@ -388,7 +388,8 @@ describe("createOpenCookie persistence failure correction", () => {
       ["analytics-script", "blocked"],
       ["personalization-script", "blocked"],
     ]);
-    expect(notifications).toBe(1);
+    // When the save starts, and when it has failed.
+    expect(notifications).toBe(2);
     expect(effects.map(access)).toEqual([
       {
         "analytics-script": "blocked",
