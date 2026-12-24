@@ -3052,7 +3052,8 @@ export function createOpenCookieKernel(
     const written = await stage(attempt, predecessors, staged);
     if (attempt.x) {
       // Overtaken, but stored: the next choice is saved over this stage.
-      if (!written.f && same(currentState, attempt.C ?? null)) {
+      // A failed refusal leaves nothing known, which is not an empty store.
+      if (!written.f && currentState && same(currentState, attempt.C ?? null)) {
         currentState = staged;
       }
       return { completion: correction(attempt) };
