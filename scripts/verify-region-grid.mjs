@@ -411,8 +411,18 @@ function situations(name, address) {
         await tab(context, address),
         await tab(context, address),
       ];
+      // A tab that stays open follows the other one, without a new page load.
+      const follows = async (page, expected, what) => {
+        const end = Date.now() + 10_000;
+        while ((await page.runs()) !== expected && Date.now() < end) {
+          await new Promise((done) => setTimeout(done, 100));
+        }
+        expect(await page.runs(), expected, what);
+      };
       await one.yes();
+      expect(await one.runs(), true, "the first tab after its yes");
       await two.no();
+      await follows(one, false, "the open first tab after the other's no");
       await Promise.all([one.load(), two.load()]);
       expect(await one.runs(), false, "the first tab after the other's no");
       expect(await two.runs(), false, "the second tab after its no");
@@ -420,6 +430,8 @@ function situations(name, address) {
         await Promise.all([one.yes(), two.no()]);
         await one.evaluate(() => new Promise((done) => setTimeout(done, 500)));
         const granted = /"analytics":"granted"/u.test(await one.stored());
+        await follows(one, granted, "the open first tab follows the store");
+        await follows(two, granted, "the open second tab follows the store");
         await Promise.all([one.load(), two.load()]);
         expect(await one.runs(), granted, "the first tab follows the store");
         expect(await two.runs(), granted, "the second tab follows the store");
