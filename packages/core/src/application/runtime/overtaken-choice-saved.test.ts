@@ -97,6 +97,7 @@ function site({ fails, reads = [], writes = [] }: Delays) {
     },
   };
   let generated = 0;
+  const receipts: number[] = [];
   const load = async () => {
     const client = createOpenCookie({
       broadcast: () => Promise.resolve(),
@@ -108,6 +109,10 @@ function site({ fails, reads = [], writes = [] }: Delays) {
         policy,
         policyVersion: "policy-1",
       }),
+      receipt: ({ revision }) => {
+        receipts.push(revision);
+        return Promise.resolve();
+      },
       reconcile: () => Promise.resolve(),
       resourcePolicy,
       store,
@@ -115,7 +120,7 @@ function site({ fails, reads = [], writes = [] }: Delays) {
     await client.initialize();
     return client;
   };
-  return { load };
+  return { load, receipts, stored: () => durable?.record };
 }
 
 const BOTH = ["analytics", "marketing"];
@@ -195,6 +200,12 @@ const SCHEDULES: readonly Schedule[] = [
     { reads: [0, 1], writes: [0, 1, 0, 1] },
   ],
   [
+    "a withdrawal while a refusal still ends two acceptances",
+    [OTHER, BOTH, NONE, WITHDRAW],
+    [0, 1, 1],
+    { reads: [0, 0, 0, 1], writes: [0, 1] },
+  ],
+  [
     "a refusal repeated after one that could not be saved",
     [ONE, NONE, NONE],
     [1, 0],
@@ -239,3 +250,20 @@ it.each(SCHEDULES)(
     );
   },
 );
+
+it("leaves a receipt for the revision a repeated refusal stores", async () => {
+  const { load, receipts, stored } = site({ writes: [0, 3] });
+  const loaded = load();
+  await vi.advanceTimersByTimeAsync(1);
+  const client = await loaded;
+  await client.rejectAll();
+  const saved = client.savePreferences(BOTH);
+  await vi.advanceTimersByTimeAsync(1);
+  const withdrawn = client.withdrawConsent();
+  await vi.advanceTimersByTimeAsync(20);
+
+  await expect(saved).resolves.toMatchObject({ outcome: "invalidated" });
+  await expect(withdrawn).resolves.toMatchObject({ outcome: "committed" });
+  expect(stored()?.revision).toBe(2);
+  expect(receipts).toEqual([1, 2]);
+});
