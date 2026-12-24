@@ -30,6 +30,8 @@ const pause = (milliseconds: number) =>
   });
 
 interface Delays {
+  /** Milliseconds after conditional clear number n was asked. */
+  readonly clears?: readonly number[];
   /** Milliseconds after read number n was asked. */
   readonly reads?: readonly number[];
   /** Milliseconds before write number n is stored. */
@@ -39,7 +41,7 @@ interface Delays {
 }
 
 /** A site's store with delays, and the pages that load over it. */
-function site({ fails, reads = [], writes = [] }: Delays) {
+function site({ clears = [], fails, reads = [], writes = [] }: Delays) {
   const catalogue = definePolicy(
     completeTestPolicyDefinition({
       purposes: [{ id: "analytics" }, { id: "marketing" }],
@@ -66,6 +68,7 @@ function site({ fails, reads = [], writes = [] }: Delays) {
     durable === null || expected === null
       ? durable === expected
       : persistedConsentStatesEqual(durable, expected);
+  let clear = 0;
   let read = 0;
   let write = 0;
   const store: DecisionStore = {
@@ -73,10 +76,12 @@ function site({ fails, reads = [], writes = [] }: Delays) {
       durable = null;
       return Promise.resolve();
     },
-    clearIfCurrent: (expected) => {
-      if (!equal(expected)) return Promise.resolve("conflict");
+    clearIfCurrent: async (expected) => {
+      const delay = clears[clear++];
+      if (delay) await pause(delay);
+      if (!equal(expected)) return "conflict";
       durable = null;
-      return Promise.resolve("cleared");
+      return "cleared";
     },
     compareAndSet: async (expected, candidate) => {
       const number = write++;
@@ -206,6 +211,12 @@ const SCHEDULES: readonly Schedule[] = [
     { reads: [0, 0, 0, 1], writes: [0, 1] },
   ],
   [
+    "a withdrawal repeated while an overtaken acceptance is staged",
+    [NONE, BOTH, OTHER, WITHDRAW, WITHDRAW],
+    [5, 0, 2, 1],
+    { reads: [0, 0, 0, 3, 3], writes: [0, 0, 0, 0, 2, 1, 1] },
+  ],
+  [
     "a refusal repeated after one that could not be saved",
     [ONE, NONE, NONE],
     [1, 0],
@@ -267,3 +278,27 @@ it("leaves a receipt for the revision a repeated refusal stores", async () => {
   expect(stored()?.revision).toBe(2);
   expect(receipts).toEqual([1, 2]);
 });
+
+it.each([
+  ["refusal", "rejectAll"],
+  ["withdrawal", "withdrawConsent"],
+] as const)(
+  "permits nothing after a reload when a repeated %s cannot be saved",
+  async (_, refuse) => {
+    const { load } = site({ clears: [0, 0, 1], fails: 2, writes: [0, 2] });
+    const loaded = load();
+    await vi.advanceTimersByTimeAsync(1);
+    const client = await loaded;
+    await client.rejectAll();
+    void client.savePreferences(BOTH);
+    await vi.advanceTimersByTimeAsync(1);
+    const refused = client[refuse]();
+    await vi.advanceTimersByTimeAsync(50);
+
+    await expect(refused).resolves.toMatchObject({ outcome: "degraded" });
+    const reloaded = load();
+    await vi.advanceTimersByTimeAsync(50);
+    const { runtime } = (await reloaded).getSnapshot();
+    expect(runtime.permittedPurposeIds).toEqual([]);
+  },
+);
