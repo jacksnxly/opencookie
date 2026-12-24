@@ -14,6 +14,8 @@ a changeset in your pull request is all a release needs from you.
   the line in `packages/adapters/vanilla/README.md` that says `main` is ahead
   of the latest release; a re-pin between releases adds that line back. The
   docs snippets stay on the last published release until section 4.
+- [ ] When vanilla's version moves, `opencookie` moves too: `init` writes that
+  exact version into plain HTML pages. If no pending changeset names it, add one.
 - [ ] Pack every package that changes with `pnpm pack` (never `npm pack`: it
   leaves `workspace:^` specifiers in the manifest) into
   `artifacts/release-<version>-candidate-<C>/`.
