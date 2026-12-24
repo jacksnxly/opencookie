@@ -276,15 +276,13 @@ function same(
 }
 
 function unique(states: readonly (PersistedConsentState | null)[]) {
-  return Object.freeze(
-    states.filter(
-      (state, index) => states.findIndex((candidate) => same(candidate, state)) === index,
-    ),
+  return states.filter(
+    (state, index) => states.findIndex((candidate) => same(candidate, state)) === index,
   );
 }
 
 function frontier(states: readonly (PersistedConsentState | null)[]) {
-  return Object.freeze(unique(states).slice(0, 3));
+  return unique(states).slice(0, 3);
 }
 
 function recordTime(record: ConsentRecord | PersistedDecisionRecord) {
@@ -442,7 +440,7 @@ function descriptor(
     i: undefined,
     j: false,
     k: "decision",
-    l: Object.freeze([staged]),
+    l: [staged],
     m: undefined,
     n: 0,
     o: false,
@@ -1363,7 +1361,7 @@ export function createOpenCookieKernel(
     const lineage = attempt.l;
     const activationStates = frontier([attempt.a, attempt.s]);
     const restaging = (missing = false) => {
-      if (missing) attempt.l = Object.freeze([null]);
+      if (missing) attempt.l = [null];
       attempt.z ??= EMPTY;
       if (pending === attempt && snapshot.pendingGrant) {
         snapshot = Object.freeze({
@@ -1381,7 +1379,7 @@ export function createOpenCookieKernel(
       !restored.f ||
       same(restored.p ?? null, attempt.s)
     ) {
-      attempt.l = Object.freeze([attempt.s]);
+      attempt.l = [attempt.s];
       await settleCurrentState(attempt, attempt.s);
       return;
     }
@@ -1399,7 +1397,7 @@ export function createOpenCookieKernel(
       }
       if (found) {
         if (same(found, attempt.s)) {
-          attempt.l = Object.freeze([attempt.s]);
+          attempt.l = [attempt.s];
           await settleCurrentState(attempt, attempt.s);
           return;
         }
@@ -1416,7 +1414,7 @@ export function createOpenCookieKernel(
           await settleCurrentState(attempt, found, true);
           return;
         }
-        attempt.l = Object.freeze([known]);
+        attempt.l = [known];
       }
     } catch {
       // Exact conditional cleanup below is the remaining fail-closed path.
@@ -1428,7 +1426,7 @@ export function createOpenCookieKernel(
       effective,
     );
     if (cleared) {
-      attempt.l = Object.freeze([null]);
+      attempt.l = [null];
       await settleCurrentState(attempt, null);
     } else {
       attempt.l = remaining;
@@ -1471,7 +1469,7 @@ export function createOpenCookieKernel(
         ? retain
           ? attempt.l.length
             ? frontier(attempt.l)
-            : Object.freeze([staged])
+            : [staged]
           : EMPTY
         : frontier([expected, staged]);
     attempt.z = Object.freeze([failure]);
@@ -1504,7 +1502,7 @@ export function createOpenCookieKernel(
         () => attempt.x,
       );
       if (cleared) {
-        attempt.l = Object.freeze([null]);
+        attempt.l = [null];
         await settleCurrentState(attempt, null);
       } else {
         attempt.l = remaining;
@@ -2152,9 +2150,9 @@ export function createOpenCookieKernel(
               ? [attempt.s, attempt.a, ...attempt.l]
               : attempt.l),
           ])
-      : Object.freeze(
-          lastExpired === currentState ? [null, currentState] : [currentState],
-        );
+      : lastExpired === currentState
+        ? [null, currentState]
+        : [currentState];
   const command = (): CommandIntent => ({ n: (commandGeneration += 1) });
   const ownsCommand = (intent: CommandIntent) =>
     intent.a === true && authorityOrder === intent.n;
@@ -2498,19 +2496,30 @@ export function createOpenCookieKernel(
       active._ ? [active._] : [],
     );
     const captured = ports();
-    const candidate = frozenState({ record: prepared.c });
+    // A write of a replaced choice still under way would find an equal refusal
+    // and store itself over it, so this one is stored as the next revision.
+    const next = () => {
+      const { revision } = prepared.c;
+      if (tracked.some(({ C }) => C?.record?.revision === revision)) {
+        prepared = preparedTerminal(
+          { ...prepared.e.record, revision: revision + 1 },
+          highWater,
+          prepared.e.transitionId,
+        );
+      }
+      return frozenState({ record: prepared.c });
+    };
+    const candidate = next();
     const cleanupStates = (intent.j ??= []);
     const previousTerminal = terminalPending;
     const predecessors = frontier([
       ...(previousTerminal ? [previousTerminal.c] : EMPTY),
       ...physical(pending ?? attempt ?? intent.p),
     ]);
-    const retiredStates = Object.freeze(
-      unique([
-        ...tracked.flatMap((active) => [active.s, active.a, ...active.l]),
-        ...predecessors,
-      ]).filter((state): state is PersistedConsentState => state !== null),
-    );
+    const retiredStates = unique([
+      ...tracked.flatMap((active) => [active.s, active.a, ...active.l]),
+      ...predecessors,
+    ]).filter((state): state is PersistedConsentState => state !== null);
     const pendingEffect = () =>
       Object.freeze({ ...prepared.e, persistenceStatus: "pending" as const });
     let finalSnapshot: OpenCookieSnapshot | undefined;
@@ -2658,7 +2667,7 @@ export function createOpenCookieKernel(
             ? toConsentRecord(last)
             : currentRecord;
         prepared = refusal(base, c, at, prepared.e.transitionId);
-        task.c = frozenState({ record: prepared.c });
+        task.c = next();
         updateSignal(task, pendingEffect());
         return [task.c, found];
       },
@@ -3049,11 +3058,12 @@ export function createOpenCookieKernel(
     previousEffective: PersistedDecisionRecord | null,
     publicCompletion: boolean,
   ): Promise<TerminalPlan<ConsentRuntimeDecisionResult>> => {
+    const before = currentState;
     const written = await stage(attempt, predecessors, staged);
     if (attempt.x) {
-      // Overtaken, but stored: the next choice is saved over this stage.
-      // A failed refusal leaves nothing known, which is not an empty store.
-      if (!written.f && currentState && same(currentState, attempt.C ?? null)) {
+      // Overtaken, but stored: the next choice is saved over this stage,
+      // unless a newer choice was stored since.
+      if (!written.f && before && currentState === before) {
         currentState = staged;
       }
       return { completion: correction(attempt) };
@@ -3418,15 +3428,7 @@ export function createOpenCookieKernel(
             if (terminal || !widens(base)) {
               const plan = await terminalProgram(
                 active,
-                // A write of the replaced choice still under way would find
-                // an equal refusal and store itself over it.
-                preparedTerminal(
-                  terminal && active.D
-                    ? { ...base, revision: base.revision + 1 }
-                    : base,
-                  at,
-                  transitionId,
-                ),
+                preparedTerminal(base, at, transitionId),
                 terminal ? at : undefined,
                 intent,
               );
@@ -3721,7 +3723,7 @@ export function createOpenCookieKernel(
         return { completion: correction(attempt, { error }) };
       }
       const persistenceRetry = attempt.z !== undefined;
-      const lineage = persistenceRetry ? attempt.l : Object.freeze([attempt.s]);
+      const lineage = persistenceRetry ? attempt.l : [attempt.s];
       const receipt =
         attempt.k === "decision" ? at : undefined;
       const staged =
@@ -3784,7 +3786,7 @@ export function createOpenCookieKernel(
           true,
         );
       }
-      next.l = Object.freeze([staged]);
+      next.l = [staged];
       install(next, staged);
       return { completion: schedule(next) };
     });
