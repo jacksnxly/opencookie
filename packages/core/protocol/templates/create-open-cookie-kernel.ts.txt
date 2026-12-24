@@ -2586,7 +2586,13 @@ export function createOpenCookieKernel(
         }
       },
       completions: EMPTY,
-      equals: persistedConsentStatesEqual,
+      // Under the opt-out default an empty store permits what a stored refusal
+      // does not.
+      keeps: ({ pendingGrant, record }) =>
+        !!context.optOut &&
+        !pendingGrant &&
+        !!record &&
+        !grantedPurposeIds(record).length,
       finalize: (status, diagnostics) => {
         const finalEffect = Object.freeze({
           ...prepared.e,

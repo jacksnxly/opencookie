@@ -105,7 +105,7 @@ export interface SupersedingDenialTransitionProgram<State, Pending, Result> {
   readonly cleanupStates?: readonly State[] | undefined;
   readonly commit: (status: "confirmed" | "failed") => void;
   readonly completions: readonly Promise<unknown>[];
-  readonly equals: (left: State, right: State) => boolean;
+  readonly keeps?: ((state: State) => boolean) | undefined;
   readonly finalize: (
     status: "confirmed" | "failed",
     diagnostics: readonly DenialTransitionProgramDiagnostic[],
@@ -259,13 +259,7 @@ export async function executeDenialTransitionProgram<
       "commit-pending": () => undefined,
       "notify-final": () => undefined,
       persist: async () => {
-        const persistence = await persistDenialState(program.store, {
-          candidate: program.candidate,
-          cleanupStates: program.cleanupStates,
-          equals: program.equals,
-          predecessors: program.predecessors,
-          rebase: program.rebase,
-        });
+        const persistence = await persistDenialState(program.store, program);
         status = persistence.status;
         diagnostics.push(...persistence.diagnostics);
         program.commit(status);
