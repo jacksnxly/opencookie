@@ -1571,15 +1571,20 @@ export function mountOpenCookieHost(
     // A client that has not read the store announces nothing, whatever it
     // started from.
     if (promptHeldBack()) return;
-    // Nor does one that is applying a choice: what it still permits is no
-    // longer what the visitor wants.
-    if (choiceApplying()) return;
     const previous = announcedPermitted;
+    // While a choice is applied, only what it turns off is announced.
+    const applying = choiceApplying();
+    if (applying && !previous) return;
     const kept = withoutPermitted(keptPurposes());
-    const permittedPurposeIds =
+    let permittedPurposeIds =
       kept.length === 0
         ? permittedNow()
         : Object.freeze([...permittedNow(), ...kept].sort());
+    if (applying) {
+      permittedPurposeIds = Object.freeze(
+        permittedPurposeIds.filter((id) => previous?.includes(id)),
+      );
+    }
     if (
       previous?.length === permittedPurposeIds.length &&
       previous.every(
