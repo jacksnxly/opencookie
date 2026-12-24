@@ -3548,7 +3548,8 @@ export function createOpenCookieKernel(
             // A refusal, and after an unread start a save that keeps nothing
             // on, is saved over a grant staged there.
             if (
-              (terminal && failed) ||
+              // The page can know that nothing is stored before it says so.
+              (terminal && (failed || !currentState)) ||
               ((terminal || unread) &&
                 !kept.length &&
                 currentState?.pendingGrant !== undefined)
