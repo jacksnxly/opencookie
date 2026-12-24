@@ -57,6 +57,9 @@ jobs:
       - name: Install the browser that 0.7.0 pins
         run: pnpm exec playwright install chromium
         working-directory: previous
+        env:
+          # Without this, the install deletes the image's newer browser.
+          PLAYWRIGHT_SKIP_BROWSER_GC: "1"
 
       - name: Measure both, three times each
         run: |
@@ -66,7 +69,7 @@ jobs:
               ( cd "$d"; node scripts/verify-tier.mjs release --only cdn-performance > "$RUNNER_TEMP/out.log" 2>&1; e=$?
                 echo "RESULT attempt $n dir $d exit $e load $(cut -d' ' -f1 /proc/loadavg)"
                 [ "$e" = 0 ] || tail -n 60 "$RUNNER_TEMP/out.log" )
-              grep -E "Cold run|CDN PERFORMANCE|mean|verify-performance|VERIFY" "$RUNNER_TEMP/out.log"
+              grep -E "^Cold run|^CDN PERFORMANCE|^Enabled mean|verify-performance|^VERIFY" "$RUNNER_TEMP/out.log"
             done
           done
           true
