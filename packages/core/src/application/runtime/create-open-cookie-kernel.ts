@@ -413,7 +413,7 @@ function descriptor(
     H: false,
     a: active,
     b: effect(
-      Object.freeze({ events: EMPTY, record, runtime: prepared.b }),
+      { events: EMPTY, record, runtime: prepared.b },
       "pending",
       transitionId,
     ),
@@ -421,7 +421,7 @@ function descriptor(
     d: prepared.d,
     e: prepared.e,
     f: effect(
-      Object.freeze({
+      {
         events: createConsentEventBatch({
           committed: true,
           previousRecord: prior,
@@ -429,7 +429,7 @@ function descriptor(
         }),
         record,
         runtime: prepared.e.runtime,
-      }),
+      },
       "confirmed",
       transitionId,
     ),
@@ -472,11 +472,11 @@ function resumed(
       c: candidate,
       d: context,
       e: effect(
-        Object.freeze({
+        {
           events: EMPTY,
           record,
           runtime: projectRuntimeFor(context, record, at),
-        }),
+        },
         "pending",
         pending.transitionId,
       ),
@@ -1250,7 +1250,7 @@ export function createOpenCookieKernel(
     );
     const record = toConsentRecord(candidate);
     const runtime = projectRuntimeFor(context, record, at);
-    const prepared = Object.freeze({
+    const prepared = {
       events: createConsentEventBatch({
         committed: true,
         previousRecord: renewal ? result.record : result.previousRecord,
@@ -1258,7 +1258,7 @@ export function createOpenCookieKernel(
       }),
       record,
       runtime,
-    });
+    };
     if (
       Object.values(candidate.decisions).every((value) => value === "denied")
     ) {
@@ -1272,11 +1272,7 @@ export function createOpenCookieKernel(
       b: projectRuntimeFor(context, undefined, at),
       c: candidate,
       d: context,
-      e: effect(
-        Object.freeze({ events: EMPTY, record, runtime }),
-        "pending",
-        transitionId,
-      ),
+      e: effect({ events: EMPTY, record, runtime }, "pending", transitionId),
       k: "grant",
     };
   };
@@ -1357,11 +1353,11 @@ export function createOpenCookieKernel(
   const blockAttempt = (attempt: Attempt) => {
     const record = toConsentRecord(narrowest(null, attempt.c));
     attempt.b = effect(
-      Object.freeze({
+      {
         events: EMPTY,
         record,
         runtime: projectRuntimeFor(attempt.d, undefined, attempt.h),
-      }),
+      },
       "pending",
       attempt.t,
     );
@@ -1461,10 +1457,7 @@ export function createOpenCookieKernel(
     } else {
       attempt.l = remaining;
     }
-    attempt.z = Object.freeze([
-      ...(attempt.z ?? EMPTY),
-      ...(diagnostic ? [diagnostic] : []),
-    ]);
+    attempt.z = [...(attempt.z ?? EMPTY), ...(diagnostic ? [diagnostic] : [])];
     restaging();
   };
   const failedStage = (
@@ -1502,16 +1495,16 @@ export function createOpenCookieKernel(
             : [staged]
           : EMPTY
         : frontier([expected, staged]);
-    attempt.z = Object.freeze([failure]);
+    attempt.z = [failure];
     let clockFailure: { readonly error: unknown } | undefined;
     try {
       const at = Math.max(now(), attempt.h);
       attempt.b = effect(
-        Object.freeze({
+        {
           events: EMPTY,
           record: safe,
           runtime: projectRuntimeFor(attempt.d, safe, at),
-        }),
+        },
         "pending",
         attempt.t,
       );
@@ -1537,10 +1530,7 @@ export function createOpenCookieKernel(
       } else {
         attempt.l = remaining;
       }
-      attempt.z = Object.freeze([
-        failure,
-        ...(cleanupDiagnostic ? [cleanupDiagnostic] : []),
-      ]);
+      attempt.z = [failure, ...(cleanupDiagnostic ? [cleanupDiagnostic] : [])];
     };
     return { completion: correction(attempt, clockFailure, cleanup) };
   };
@@ -2296,11 +2286,11 @@ export function createOpenCookieKernel(
     if (!shouldBlock) return ownsCommand(intent);
     blockAttempt(active);
     const blockedGrant = effect(
-      Object.freeze({
+      {
         events: EMPTY,
         record: active.z ? active.b.record : active.e.record,
         runtime: active.b.runtime,
-      }),
+      },
       "pending",
       active.t,
     );
@@ -2521,21 +2511,23 @@ export function createOpenCookieKernel(
     const preconditions = tracked.flatMap((active) =>
       active._ ? [active._] : [],
     );
+    // A write of a replaced choice still under way would find an equal refusal,
+    // one that changes nothing, and store itself over it. So this one is stored
+    // as the next revision, with a receipt of its own.
+    if (
+      !prepared.e.events.length &&
+      tracked.some(({ C }) => C?.record?.revision === prepared.c.revision)
+    ) {
+      occurredAt ??= highWater;
+      prepared = preparedTerminal(
+        { ...prepared.e.record, revision: prepared.c.revision + 1 },
+        highWater,
+        prepared.e.transitionId,
+      );
+    }
+    const receiptAt = occurredAt;
     const captured = ports();
-    // A write of a replaced choice still under way would find an equal refusal
-    // and store itself over it, so this one is stored as the next revision.
-    const next = () => {
-      const { revision } = prepared.c;
-      if (tracked.some(({ C }) => C?.record?.revision === revision)) {
-        prepared = preparedTerminal(
-          { ...prepared.e.record, revision: revision + 1 },
-          highWater,
-          prepared.e.transitionId,
-        );
-      }
-      return frozenState({ record: prepared.c });
-    };
-    const candidate = next();
+    const candidate = frozenState({ record: prepared.c });
     const cleanupStates = (intent.j ??= []);
     const previousTerminal = terminalPending;
     const predecessors = frontier([
@@ -2655,13 +2647,13 @@ export function createOpenCookieKernel(
         snapshot = finalSnapshot;
         publish();
       },
-      ...(occurredAt === undefined
+      ...(receiptAt === undefined
         ? {}
         : {
             receipt: (status: "confirmed" | "failed") =>
               captured.aftercare(
                 Object.freeze({
-                  occurredAt: Math.max(occurredAt, recordTime(prepared.c)),
+                  occurredAt: Math.max(receiptAt, recordTime(prepared.c)),
                   persistenceStatus: status,
                   record: prepared.c,
                   transitionId: prepared.e.transitionId,
@@ -2692,7 +2684,7 @@ export function createOpenCookieKernel(
             ? toConsentRecord(last)
             : currentRecord;
         prepared = refusal(base, c, at, prepared.e.transitionId);
-        task.c = next();
+        task.c = frozenState({ record: prepared.c });
         updateSignal(task, pendingEffect());
         return [task.c, found];
       },
@@ -2807,8 +2799,8 @@ export function createOpenCookieKernel(
               attempt.l =
                 written.p !== undefined
                   ? frontier([written.p, staged])
-                  : Object.freeze([result.state]);
-              attempt.z = Object.freeze([{ code: written.f }]);
+                  : [result.state];
+              attempt.z = [{ code: written.f }];
             }
             install(attempt, written.f !== undefined ? result.state : staged);
             return {
@@ -2945,13 +2937,13 @@ export function createOpenCookieKernel(
   ): Extract<Prepared, { k: "terminal" }> => ({
     c: toPersistedDecisionRecord(record),
     e: effect(
-      Object.freeze({
+      {
         events: previousRecord
           ? createConsentEventBatch({ committed: true, previousRecord, record })
           : EMPTY,
         record,
         runtime: runtimeFor(record, at),
-      }),
+      },
       "confirmed",
       transitionId,
     ),
@@ -3066,7 +3058,7 @@ export function createOpenCookieKernel(
       attempt.o = false;
     }
     if (diagnostics.length) {
-      attempt.z = Object.freeze([...(attempt.z ?? EMPTY), ...diagnostics]);
+      attempt.z = [...(attempt.z ?? EMPTY), ...diagnostics];
     }
   };
 
@@ -3603,6 +3595,8 @@ export function createOpenCookieKernel(
         // cannot see what to withdraw, or found the store empty in a listed
         // region, where the next page load would apply the default.
         const refuses =
+          // What an overtaken choice left staged would apply on a page load.
+          pendingCandidate ||
           intent.i ||
           (unread &&
             !persisted.state &&
