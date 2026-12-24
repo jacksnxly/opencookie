@@ -63,10 +63,10 @@ function uniqueStates<State>(
   const unique: (State | null)[] = [];
   for (const state of states) {
     if (
-      !unique.some((existing) =>
-        existing === null || state === null
-          ? existing === state
-          : existing === state || equals?.(existing, state) === true,
+      !unique.some(
+        (existing) =>
+          existing === state ||
+          (existing !== null && state !== null && equals?.(existing, state)),
       )
     ) {
       unique.push(state);
@@ -112,10 +112,15 @@ export async function persistDenialState<State>(
   let cleared = false;
   let unavailable = typeof clear !== "function";
   if (typeof clear === "function") {
-    const cleanup = uniqueStates(
-      [command.candidate, ...predecessors, ...(command.cleanupStates ?? [])],
-      command.equals,
-    );
+    // The predecessors come twice: a write still under way can land one of them
+    // between two clears.
+    const cleanup = [
+      ...uniqueStates(
+        [command.candidate, ...predecessors, ...(command.cleanupStates ?? [])],
+        command.equals,
+      ),
+      ...predecessors,
+    ];
     for (const state of cleanup) {
       if (state === null) continue;
       try {
