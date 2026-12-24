@@ -3029,16 +3029,10 @@ export function createOpenCookieKernel(
     const diagnostics: ConsentRuntimeDecisionDiagnostic[] = [];
     attempt.o = true;
     try {
-      const replayPorts = ["broadcast", "reconcile"] as const;
-      for (const [index, port] of replayPorts.entries()) {
+      for (const port of ["broadcast", "reconcile"] as const) {
         if (pending !== attempt || attempt.x) break;
         try {
-          await call(
-            attempt,
-            port,
-            attempt.b,
-            index === replayPorts.length - 1,
-          );
+          await call(attempt, port, attempt.b, port === "reconcile");
         } catch {
           diagnostics.push({
             code:
