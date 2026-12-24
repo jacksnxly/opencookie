@@ -1824,10 +1824,14 @@ export function createOpenCookieKernel(
       code,
       settle: () => rollbackActivation(attempt),
     });
+    // A choice this page replaced writes over nothing: what it finds can be
+    // what the newer choice stored.
+    const holds = (state: PersistedConsentState) =>
+      !attempt.x && holdsBase(state, attempt.s);
     const found = await look(attempt.p.store);
     if (!found) return unconfirmed("grant-activation-unconfirmed");
     const already = same(found, attempt.a);
-    if (!already && !same(found, attempt.s) && !holdsBase(found, attempt.s)) {
+    if (!already && !same(found, attempt.s) && !holds(found)) {
       return unconfirmed("grant-activation-conflict");
     }
     let runtime!: ConsentRuntimeProjection;
@@ -1869,7 +1873,7 @@ export function createOpenCookieKernel(
         }
         const stored = stateIn(await attempt.p.store.read());
         if (!stored || !same(stored, attempt.a)) {
-          return retries && stored && holdsBase(stored, attempt.s)
+          return retries && stored && holds(stored)
             ? await activation(attempt, atomicBoundary, retries - 1)
             : unconfirmed(
                 conflict
