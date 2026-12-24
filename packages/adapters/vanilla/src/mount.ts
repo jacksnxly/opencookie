@@ -1241,8 +1241,9 @@ export function mountOpenCookieHost(
         const chosen = [...selectedPurposes].sort();
         closeDialog(false);
         // Under the opt-out default, switches that equal what it permits are
-        // no choice: nothing is stored and the default stays.
-        if (optOutDefault) {
+        // no choice: nothing is stored and the default stays. While another
+        // choice is being saved they are one, and the last choice counts.
+        if (optOutDefault && !choicesRunning && !choiceApplying()) {
           const permitted = supported(permittedNow());
           if (
             permitted.size === chosen.length &&
