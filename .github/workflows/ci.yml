@@ -19,7 +19,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    # A change to the kernel retests about a thousand mutants, over 3.5 hours.
+    timeout-minutes: 355
     container:
       image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
       # --init: GitHub starts job containers with `tail -f /dev/null` as PID 1,
