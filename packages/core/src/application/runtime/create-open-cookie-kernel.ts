@@ -1056,8 +1056,8 @@ export function createOpenCookieKernel(
     ) {
       const current = signalOwner;
       if (current.d) return;
-      const observedGeneration = current.n;
-      const observedVersion = current.v;
+      generation = current.n;
+      version = current.v;
       const observedEffect = current.e;
       const repairs =
         port === "broadcast" &&
@@ -1065,16 +1065,20 @@ export function createOpenCookieKernel(
           ? (["broadcast", "reconcile"] as const)
           : ([port] as const);
       for (const repair of repairs) {
+        const grants = repair === "reconcile" && grantsAccess(observedEffect);
+        // Reconcile hears only what counts: for an acceptance that is still being
+        // saved, what it falls back to. An outdated one is not started again.
+        if (grants && signalOwner.e !== observedEffect) break;
         try {
-          await captured[repair](observedEffect);
+          await captured[repair](
+            grants && running?.y === 0 ? running.b : observedEffect,
+          );
           delete current.f?.[repair];
         } catch (error) {
           owe(current, captured, repair);
           failure ??= { error };
         }
       }
-      generation = observedGeneration;
-      version = observedVersion;
     }
     if (failure) throw failure.error as Error;
   };
