@@ -93,6 +93,9 @@ jobs:
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build what the tests import, as the tier does before this step
+        run: pnpm build
+
       - name: Test every mutant of this part, none from a cache
         env:
           FILES: ${{ matrix.files }}
