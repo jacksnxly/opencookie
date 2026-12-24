@@ -413,15 +413,14 @@ describe("createOpenCookie terminal storage authority", () => {
     },
   );
 
-  it("does not let an older reconcile repair restore access after a newer grant is blocked", async () => {
+  it("does not let an older reconcile start a newer grant that ends blocked", async () => {
     const completed = completedAnalyticsRecord();
     const memory = exactStore({ record: completed });
     const cancellationReconcileStarted = deferred();
     const releaseCancellationReconcile = deferred();
     const newerGrantBroadcastStarted = deferred();
     const releaseNewerGrantBroadcast = deferred();
-    const staleRepairStarted = deferred();
-    const releaseStaleRepair = deferred();
+    let staleRepairs = 0;
     let failBroaderGrantStage = false;
     let holdCancellationReconcile = false;
     let holdNewerGrantBroadcast = false;
@@ -460,10 +459,7 @@ describe("createOpenCookie terminal storage authority", () => {
           effect.record?.method === "accept-all" &&
           effectAccess(effect) === "allowed"
         ) {
-          holdCancellationReconcile = false;
-          staleRepairStarted.resolve();
-          await releaseStaleRepair.promise;
-          enforced = "allowed";
+          staleRepairs += 1;
         }
       },
       ...runtimePolicy(),
@@ -508,7 +504,8 @@ describe("createOpenCookie terminal storage authority", () => {
         "newer intended grant broadcast",
       );
       releaseCancellationReconcile.resolve();
-      await within(staleRepairStarted.promise, "stale allowed repair");
+      await within(cancellation, "same-choice cancellation completion");
+      expect(staleRepairs).toBe(0);
 
       now = 2_301;
       releaseNewerGrantBroadcast.resolve();
@@ -520,15 +517,13 @@ describe("createOpenCookie terminal storage authority", () => {
       expect(accessOf(client)).toBe("blocked");
       expect(enforced).toBe("blocked");
 
-      releaseStaleRepair.resolve();
-      await within(cancellation, "stale cancellation repair completion");
-
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(staleRepairs).toBe(0);
       expect(accessOf(client)).toBe("blocked");
       expect(enforced).toBe("blocked");
     } finally {
       releaseCancellationReconcile.resolve();
       releaseNewerGrantBroadcast.resolve();
-      releaseStaleRepair.resolve();
       await Promise.allSettled(
         newerGrant === undefined ? [cancellation] : [cancellation, newerGrant],
       );
