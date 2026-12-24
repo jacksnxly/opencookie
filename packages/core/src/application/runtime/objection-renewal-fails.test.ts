@@ -177,6 +177,67 @@ describe("a refusal that cannot be saved over a stored one", () => {
     }
   });
 
+  it("leaves a partial objection that the page load could not finish restoring", async () => {
+    const both = ["analytics", "marketing"];
+    const { disk, items, load, permitted } = browser("US-CA", both);
+    await (await load()).savePreferences(["marketing"]);
+
+    disk.now += 5_000;
+    // A page load marks the stored choice first, and the storage fills up then.
+    disk.written = () => {
+      disk.full = true;
+    };
+    const client = await load();
+    expect(items.get("opencookie.consent")).toContain("pendingGrant");
+    await expect(client.rejectAll()).resolves.toMatchObject({
+      outcome: "degraded",
+    });
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(items.size).toBe(1);
+    disk.written = undefined;
+    disk.full = false;
+    await expect(permitted()).resolves.toEqual(["marketing"]);
+  });
+
+  it("is stored again when an older acceptance is back in the store", async () => {
+    for (const region of ["US-CA", "DE"]) {
+      for (const again of ["rejectAll", "withdrawConsent"] as const) {
+        const { disk, items, load, permitted } = browser(region);
+        const client = await load();
+        await client.savePreferences(["marketing"]);
+        await client.acceptAll();
+        const accepted = [...items];
+        disk.now += 1_000;
+        await client[again]();
+        await expect(permitted()).resolves.toEqual([]);
+
+        // A tab that was loading writes back what it had read.
+        for (const [key, value] of accepted) items.set(key, value);
+        disk.now += 1_000;
+        await client[again]();
+        await expect(permitted(), `${region} ${again}`).resolves.toEqual([]);
+      }
+    }
+  });
+
+  it("leaves an acceptance made after two of them", async () => {
+    for (const first of ["rejectAll", "withdrawConsent"] as const) {
+      const { load, permitted } = browser("DE");
+      await (await load()).savePreferences(["marketing"]);
+      const client = await load();
+      const results = await Promise.all([
+        client[first](),
+        client.rejectAll(),
+        client.acceptAll(),
+      ]);
+      expect(results[2].outcome, first).toBe("committed");
+      await expect(permitted(), first).resolves.toEqual([
+        "analytics",
+        "marketing",
+      ]);
+    }
+  });
+
   it("lets a choice made behind it be stored", async () => {
     const { disk, load, permitted } = browser("US-CA");
     await (await load()).rejectAll();
