@@ -122,11 +122,12 @@ const BOTH = ["analytics", "marketing"];
 const ONE = ["analytics"];
 const OTHER = ["marketing"];
 const NONE: readonly string[] = [];
+const WITHDRAW = "withdraw";
 
 /** Choices, the milliseconds after each one, and the store's delays. */
 type Schedule = readonly [
   name: string,
-  choices: readonly (readonly string[])[],
+  choices: readonly (readonly string[] | typeof WITHDRAW)[],
   gaps: readonly number[],
   delays: Delays,
 ];
@@ -176,6 +177,24 @@ const SCHEDULES: readonly Schedule[] = [
     { reads: [0, 0, 0, 1, 1] },
   ],
   [
+    "a withdrawal while an acceptance is being written",
+    [NONE, BOTH, WITHDRAW],
+    [0, 1],
+    { writes: [0, 1] },
+  ],
+  [
+    "a save after a withdrawal that overtook another",
+    [NONE, ONE, WITHDRAW, OTHER],
+    [0, 1, 0],
+    { reads: [0, 1] },
+  ],
+  [
+    "a save after a refusal that overtook another being written",
+    [NONE, ONE, NONE, OTHER],
+    [0, 1, 0],
+    { reads: [0, 1], writes: [0, 1, 0, 1] },
+  ],
+  [
     "a refusal repeated after one that could not be saved",
     [ONE, NONE, NONE],
     [1, 0],
@@ -193,7 +212,11 @@ it.each(SCHEDULES)(
       const outcomes = [];
       for (const [index, choice] of choices.entries()) {
         outcomes.push(
-          choice.length ? client.savePreferences(choice) : client.rejectAll(),
+          choice === WITHDRAW
+            ? client.withdrawConsent()
+            : choice.length
+              ? client.savePreferences(choice)
+              : client.rejectAll(),
         );
         const gap = gaps[index];
         if (gap) await pause(gap);
@@ -203,7 +226,7 @@ it.each(SCHEDULES)(
     await vi.advanceTimersByTimeAsync(50);
 
     const outcomes = await chosen;
-    const last = choices.at(-1);
+    const last = choices.at(-1) === WITHDRAW ? NONE : choices.at(-1);
     const client = await first;
     expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual(last);
     expect(client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
