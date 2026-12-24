@@ -1988,7 +1988,8 @@ export function createOpenCookieKernel(
               expiryPreparing = false;
               snapshot = makeSnapshot(
                 "ready",
-                activated.effect.runtime,
+                // A refusal that waits for this step keeps the page blocked.
+                attempt.H ? snapshot.runtime : activated.effect.runtime,
                 "confirmed",
                 EMPTY,
                 prompt(activated.effect.runtime) ||
@@ -2373,14 +2374,9 @@ export function createOpenCookieKernel(
     try {
       const read = intent.R ?? options.store.read();
       let settled = false;
-      void read.then(
-        () => {
-          settled = true;
-        },
-        () => {
-          settled = true;
-        },
-      );
+      onSettled(read, () => {
+        settled = true;
+      });
       await Promise.resolve();
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- the read callback can settle during the yielded microtask
       if (!settled) {
