@@ -1365,11 +1365,13 @@ export function mountOpenCookieHost(
   // withdrawal takes effect here before it is stored, so announcing it then
   // would reload the others onto the decision it replaces. A tab that only
   // restores its stored decision announces nothing.
+  // Two tabs that choose at once both store the same revision, so a decision is
+  // told apart by what it answers too.
   const decisionIdentity = (): string => {
     const { record } = client.getSnapshot();
     return record === undefined
       ? ""
-      : `${record.recordId}:${String(record.revision)}`;
+      : `${record.recordId}:${String(record.revision)}:${record.decisions.map(({ value }) => value).join()}`;
   };
   const Channel = resolvedDocument.defaultView?.BroadcastChannel;
   const decisionChannel =

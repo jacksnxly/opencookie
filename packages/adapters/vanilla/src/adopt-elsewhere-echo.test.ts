@@ -223,7 +223,7 @@ describe("an adopted decision is not announced again", () => {
     ).toContain(
       record === undefined
         ? ""
-        : `${record.recordId}:${String(record.revision)}`,
+        : `${record.recordId}:${String(record.revision)}:denied`,
     );
 
     await new Promise((resolve) => setTimeout(resolve, 60));
