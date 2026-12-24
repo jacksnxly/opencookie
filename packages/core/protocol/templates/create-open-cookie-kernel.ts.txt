@@ -2378,7 +2378,10 @@ export function createOpenCookieKernel(
         };
       }
       if (
-        intent.d === true &&
+        intent.d &&
+        // A second look goes by what the store holds, also when this page
+        // replaced it before.
+        !intent.R &&
         !same(result.state, kept.state) &&
         retired(intent, result.state)
       ) {
@@ -2571,7 +2574,8 @@ export function createOpenCookieKernel(
       return !!(
         defaults &&
         granted &&
-        !state.pendingGrant &&
+        // A page load marks the choice it restores.
+        !stagedCandidate(state) &&
         granted.length < defaults.length &&
         granted.every((id) => defaults.includes(id))
       );
@@ -2651,10 +2655,15 @@ export function createOpenCookieKernel(
         const newer =
           last &&
           (last.recordId !== c.recordId || last.revision >= c.revision);
-        // This refusal may have been stored although that was not confirmed. A
-        // choice made after it stays. The record does
-        // not tell: a refusal made again can keep the time of the first one.
-        if (found === undefined || (unconfirmed && at > actedAt)) {
+        // A choice made here since then is saved by its own steps. This refusal
+        // may have been stored although that was not confirmed, and a choice made
+        // after it stays. The record does not tell: a refusal made again can keep
+        // the time of the first one.
+        if (
+          found === undefined ||
+          (unconfirmed && at > actedAt) ||
+          !ownsCommand(intent)
+        ) {
           return undefined;
         }
         // A refusal found there stays when this one cannot be saved over it.
