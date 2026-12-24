@@ -64,6 +64,7 @@ export async function persistDenialState<State>(
 ): Promise<DenialStatePersistenceResult> {
   const { predecessors } = command;
   const diagnostics: DenialPersistenceDiagnostic[] = [];
+  let mismatch = false;
   for (let index = 0; index <= predecessors.length; index += 1) {
     try {
       let candidate = command.candidate;
@@ -77,25 +78,26 @@ export async function persistDenialState<State>(
       if (result.status === "written") {
         return { diagnostics: Object.freeze(diagnostics), status: "confirmed" };
       }
-      if (result.status === "readback-mismatch") {
-        diagnostics.push({ code: "denial-readback-mismatch" });
-        break;
-      }
+      // A store that holds nothing reports this for a predecessor it was
+      // expected to hold, so the next one is tried.
+      if (result.status === "readback-mismatch") mismatch = true;
     } catch {
       diagnostics.push({ code: "denial-persistence-failed" });
       break;
     }
   }
   if (diagnostics.length === 0) {
-    diagnostics.push({ code: "denial-persistence-conflict" });
+    diagnostics.push({
+      code: mismatch
+        ? "denial-readback-mismatch"
+        : "denial-persistence-conflict",
+    });
   }
 
   const clear = store.clearIfCurrent;
   let cleared = false;
   let unavailable = typeof clear !== "function";
   if (typeof clear === "function") {
-    // The predecessors come twice: a write still under way can land one of them
-    // between two clears.
     // The predecessors come twice: a write still under way can land one of them
     // between two clears.
     const cleanup = [
