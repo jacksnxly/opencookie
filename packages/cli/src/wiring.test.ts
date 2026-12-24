@@ -277,6 +277,19 @@ describe("autonomous framework wiring", () => {
     ["another host", "cdn.jsdelivr.net", "cdn.example.test"],
     ["another file", "auto.iife.js", "index.js"],
     ["no fixed version", "vanilla@0.1.0", "vanilla@latest"],
+    ["no storage key", ' data-oc-storage-key="opencookie.consent"', ""],
+    ["an empty purpose", 'purpose-id="analytics"', 'purpose-id=""'],
+    ["no crossorigin", ' crossorigin="anonymous"', ""],
+    [
+      "the loader outside its markers",
+      /(<!-- opencookie:init:script -->\n)(<script defer.*<\/script>\n)/u,
+      "$2$1",
+    ],
+    [
+      "a second loader",
+      /(<script defer.*<\/script>\n)([^]*init:script -->\n)/u,
+      "$1$2$1",
+    ],
   ])(
     "refuses an earlier plain HTML page with %s",
     async (_, original, changed) => {
@@ -331,6 +344,44 @@ describe("autonomous framework wiring", () => {
       initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
     ).resolves.toBeDefined();
     expect(fixture.files.get("src/routes/+layout.svelte")).toBe(layout);
+  });
+
+  const shopResource =
+    '<script type="text/plain" data-src="/shop.js" data-oc-resource="shop" data-oc-category="statistics"></script>';
+
+  it("leaves a plain HTML page with its own settings and resources unchanged", async () => {
+    const fixture = await plainHtmlWiredBy("0.1.0", `sha384-${"a".repeat(64)}`);
+    const page = (fixture.files.get("index.html") ?? "")
+      .replace('"policy-1"', '"shop-2"')
+      .replace('"opencookie.consent"', '"shop.consent"')
+      .replace('purpose-id="analytics"', 'purpose-id="statistics"')
+      .replace("Understand aggregate site usage.", "Count visits.")
+      .replace(/<script type="text\/plain".*<\/script>/u, shopResource);
+    expect(page).toContain(shopResource);
+    expect(page).toContain('data-oc-policy-version="shop-2"');
+    fixture.files.set("index.html", page);
+    const before = new Map(fixture.files);
+    await expect(
+      initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+    ).resolves.toEqual({ framework: "plain-html", status: "unchanged" });
+    expect(fixture.files).toEqual(before);
+  });
+
+  it("refuses this release's plain HTML loader with another checksum", async () => {
+    const fixture = fixturePorts({
+      "index.html": "<!doctype html>\n<body></body>\n",
+    });
+    await initializeProject(fixture.ports, { projectRoot: "/app", yes: true });
+    fixture.files.set(
+      "index.html",
+      (fixture.files.get("index.html") ?? "").replace(
+        /sha384-[A-Za-z\d+/]{64}/u,
+        `sha384-${"a".repeat(64)}`,
+      ),
+    );
+    await expect(
+      initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+    ).rejects.toMatchObject({ paths: ["index.html"] });
   });
 
   it("keeps a SvelteKit layout's own $lib imports and wires it once", async () => {
