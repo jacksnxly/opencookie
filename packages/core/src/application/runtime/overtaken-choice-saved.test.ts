@@ -34,10 +34,12 @@ interface Delays {
   readonly reads?: readonly number[];
   /** Milliseconds before write number n is stored. */
   readonly writes?: readonly number[];
+  /** The number of the write that fails. */
+  readonly fails?: number;
 }
 
 /** A site's store with delays, and the pages that load over it. */
-function site({ reads = [], writes = [] }: Delays) {
+function site({ fails, reads = [], writes = [] }: Delays) {
   const catalogue = definePolicy(
     completeTestPolicyDefinition({
       purposes: [{ id: "analytics" }, { id: "marketing" }],
@@ -77,8 +79,10 @@ function site({ reads = [], writes = [] }: Delays) {
       return Promise.resolve("cleared");
     },
     compareAndSet: async (expected, candidate) => {
-      const delay = writes[write++];
+      const number = write++;
+      const delay = writes[number];
       if (delay) await pause(delay);
+      if (number === fails) throw new Error("The store failed.");
       if (!equal(expected)) return { status: "conflict" };
       durable = candidate;
       return { status: "written" };
@@ -170,6 +174,12 @@ const SCHEDULES: readonly Schedule[] = [
     [BOTH, OTHER, NONE, ONE],
     [0, 1, 0],
     { reads: [0, 0, 0, 1, 1] },
+  ],
+  [
+    "a refusal repeated after one that could not be saved",
+    [ONE, NONE, NONE],
+    [1, 0],
+    { fails: 1, reads: [0, 1], writes: [1] },
   ],
 ];
 
