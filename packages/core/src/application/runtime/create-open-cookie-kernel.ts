@@ -381,6 +381,28 @@ function frozenState(input: PersistedConsentState) {
   return captured.state;
 }
 
+/** The answer to a choice whose steps have ended. */
+function settled<Status extends "confirmed" | "failed", Diagnostic>(
+  effect: ConsentRuntimeTransitionEffect,
+  persistenceStatus: Status,
+  record: PersistedDecisionRecord,
+  diagnostics: readonly Diagnostic[],
+) {
+  const transition = Object.freeze({
+    persistenceStatus,
+    record,
+    transitionId: effect.transitionId,
+  });
+  return diagnostics.length
+    ? Object.freeze({
+        diagnostics: Object.freeze(diagnostics),
+        effect,
+        outcome: "degraded" as const,
+        transition,
+      })
+    : Object.freeze({ effect, outcome: "committed" as const, transition });
+}
+
 function effect(
   prepared: PreparedRuntimeEffect,
   persistenceStatus: ConsentRuntimeTransitionEffect["persistenceStatus"],
@@ -1391,14 +1413,12 @@ export function createOpenCookieKernel(
       if (missing) attempt.l = [null];
       attempt.z ??= EMPTY;
       if (pending === attempt && snapshot.pendingGrant) {
-        snapshot = Object.freeze({
-          ...snapshot,
+        amend({
           pendingGrant: Object.freeze({
             ...snapshot.pendingGrant,
             phase: "persistence",
           }),
         });
-        publish();
       }
     };
     const restored = await restage(attempt.p.store, [attempt.a], attempt.s);
@@ -2089,23 +2109,7 @@ export function createOpenCookieKernel(
       if (!active) {
         throw new TypeError("Invalid runtime state.");
       }
-      const transition = Object.freeze({
-        persistenceStatus: "confirmed" as const,
-        record: attempt.c,
-        transitionId: attempt.t,
-      });
-      return diagnostics.length
-        ? Object.freeze({
-            diagnostics: Object.freeze(diagnostics),
-            effect: active.effect,
-            outcome: "degraded" as const,
-            transition,
-          })
-        : Object.freeze({
-            effect: active.effect,
-            outcome: "committed" as const,
-            transition,
-          });
+      return settled(active.effect, "confirmed", attempt.c, diagnostics);
     } finally {
       attempt.o = false;
       if (running === attempt) running = undefined;
@@ -2532,15 +2536,18 @@ export function createOpenCookieKernel(
       ...tracked.flatMap((active) => [active.s, active.a, ...active.l]),
       ...predecessors,
     ]).filter((state): state is PersistedConsentState => state !== null);
-    const pendingEffect = () =>
-      Object.freeze({ ...prepared.e, persistenceStatus: "pending" as const });
+    const effectWith = (status: RecordedEffect["persistenceStatus"]) =>
+      effect(prepared.e, status, prepared.e.transitionId);
     let finalSnapshot: OpenCookieSnapshot | undefined;
-    const task: TerminalTask = Object.assign(claimSignal(pendingEffect()), {
-      c: candidate,
-      i: intent,
-      p: captured,
-      s: undefined,
-    });
+    const task: TerminalTask = Object.assign(
+      claimSignal(effectWith("pending")),
+      {
+        c: candidate,
+        i: intent,
+        p: captured,
+        s: undefined,
+      },
+    );
     if (intent.s) task.d = true;
     terminalPending = task;
     pending = undefined;
@@ -2574,6 +2581,19 @@ export function createOpenCookieKernel(
       }
       if (failure) throw failure.error as Error;
     };
+    // Under the opt-out default an empty store permits more than a stored
+    // choice that grants only a part of it.
+    const { optOut: defaults } = context;
+    const keeps = (state: PersistedConsentState) => {
+      const granted = state.record && grantedPurposeIds(state.record);
+      return !!(
+        defaults &&
+        granted &&
+        !state.pendingGrant &&
+        granted.length < defaults.length &&
+        granted.every((id) => defaults.includes(id))
+      );
+    };
     return executeDenialTransitionProgram<
       PersistedConsentState,
       ConsentRuntimeTransitionEffect,
@@ -2586,7 +2606,8 @@ export function createOpenCookieKernel(
       commit: (status) => {
         if (terminalPending === task) {
           if (status === "confirmed") intent.k = retiredStates;
-          currentState = status === "confirmed" ? task.c : null;
+          if (status === "confirmed") currentState = task.c;
+          else if (currentState && !keeps(currentState)) currentState = null;
           currentRecord = prepared.e.record;
           finalSnapshot = makeSnapshot(
             "ready",
@@ -2602,38 +2623,12 @@ export function createOpenCookieKernel(
         }
       },
       completions: EMPTY,
-      // Under the opt-out default an empty store permits what a stored refusal
-      // does not.
-      keeps: ({ pendingGrant, record }) =>
-        !!context.optOut &&
-        !pendingGrant &&
-        !!record &&
-        !grantedPurposeIds(record).length,
+      keeps,
       finalize: (status, diagnostics) => {
-        const finalEffect = Object.freeze({
-          ...prepared.e,
-          persistenceStatus: status,
-        });
-        const transition = Object.freeze({
-          persistenceStatus: status,
-          record: prepared.c,
-          transitionId: prepared.e.transitionId,
-        });
-        return diagnostics.length
-          ? Object.freeze({
-              diagnostics,
-              effect: finalEffect,
-              outcome: "degraded" as const,
-              transition,
-            })
-          : Object.freeze({
-              effect: finalEffect,
-              outcome: "committed" as const,
-              transition,
-            });
+        return settled(effectWith(status), status, prepared.c, diagnostics);
       },
       kind: "superseding",
-      pending: pendingEffect(),
+      pending: effectWith("pending"),
       preconditions,
       predecessors,
       publish: () => {
@@ -2665,27 +2660,31 @@ export function createOpenCookieKernel(
       // the next revision of it. Nothing has gone out yet, so the signals and
       // the receipt name the record that is stored. A choice that keeps
       // something on never replaces what this tab has not seen.
-      rebase: async () => {
-        if (grantedPurposeIds(prepared.c).length) return undefined;
+      rebase: async (unconfirmed) => {
+        const { c } = prepared;
+        if (grantedPurposeIds(c).length) return undefined;
         const observed = await captured.store.read();
         if (observed.status !== "stored") return undefined;
         const found = frozenState(observed.state);
         const last = found.record;
+        const own = last?.recordId === c.recordId;
+        const newer = last && (!own || last.revision >= c.revision);
+        // This refusal was stored although that was not confirmed, and what
+        // builds on it is a later choice.
+        if (unconfirmed && own && newer) {
+          return undefined;
+        }
         // A refusal found there stays when this one cannot be saved over it.
         if (found.pendingGrant || (last && grantedPurposeIds(last).length)) {
           cleanupStates.push(found);
         }
         // The refusal is made again, by the rules of any choice, on the newer
         // of what the store holds and what this page knew.
-        const { c } = prepared;
         const at = (highWater = Math.max(highWater, stateTime(found)));
-        const base =
-          last && (last.recordId !== c.recordId || last.revision >= c.revision)
-            ? toConsentRecord(last)
-            : currentRecord;
+        const base = newer ? toConsentRecord(last) : currentRecord;
         prepared = refusal(base, c, at, prepared.e.transitionId);
         task.c = frozenState({ record: prepared.c });
-        updateSignal(task, pendingEffect());
+        updateSignal(task, effectWith("pending"));
         return [task.c, found];
       },
       reconcile: () => terminalPort("reconcile", task.e),
@@ -3570,8 +3569,8 @@ export function createOpenCookieKernel(
             // A refusal, and after an unread start a save that keeps nothing
             // on, is saved over a grant staged there.
             if (
-              // The page can know that nothing is stored before it says so.
-              (terminal && (failed || !currentState)) ||
+              // A refusal whose write failed is not what is stored.
+              (terminal && currentState?.record?.revision !== base.revision) ||
               ((terminal || unread) &&
                 !kept.length &&
                 currentState?.pendingGrant !== undefined)
@@ -3625,7 +3624,9 @@ export function createOpenCookieKernel(
         if (withdrawal?.ok) {
           const changed = withdrawal.outcome === "changed";
           // What an overtaken choice left staged would apply on a page load.
-          return active || pendingCandidate || changed
+          return active ||
+            pendingCandidate ||
+            currentState?.record?.revision !== withdrawal.record.revision
             ? terminalProgram(
                 active,
                 preparedTerminal(withdrawal.record, at, transitionId, source),

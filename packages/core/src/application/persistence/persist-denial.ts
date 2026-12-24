@@ -48,7 +48,9 @@ export interface DenialStatePersistenceCommand<State> {
    * may add to `cleanupStates`, which is read once every write has failed.
    */
   readonly rebase?:
-    | (() => Promise<readonly [candidate: State, found: State] | undefined>)
+    | ((
+        unconfirmed: number,
+      ) => Promise<readonly [candidate: State, found: State] | undefined>)
     | undefined;
 }
 
@@ -64,40 +66,36 @@ export async function persistDenialState<State>(
 ): Promise<DenialStatePersistenceResult> {
   const { predecessors } = command;
   const diagnostics: DenialPersistenceDiagnostic[] = [];
-  let mismatch = false;
   for (let index = 0; index <= predecessors.length; index += 1) {
     try {
       let candidate = command.candidate;
       let expected = predecessors[index];
       if (expected === undefined) {
-        const rebased = await command.rebase?.();
-        if (rebased === undefined) break;
+        const rebased = await command.rebase?.(diagnostics.length);
+        if (!rebased) break;
         [candidate, expected] = rebased;
       }
       const result = await store.compareAndSet(expected, candidate);
       if (result.status === "written") {
-        return { diagnostics: Object.freeze(diagnostics), status: "confirmed" };
+        return { diagnostics: [], status: "confirmed" };
       }
       // A store that holds nothing reports this for a predecessor it was
       // expected to hold, so the next one is tried.
-      if (result.status === "readback-mismatch") mismatch = true;
+      if (result.status === "readback-mismatch") {
+        diagnostics[0] = { code: "denial-readback-mismatch" };
+      }
     } catch {
       diagnostics.push({ code: "denial-persistence-failed" });
       break;
     }
   }
-  if (diagnostics.length === 0) {
-    diagnostics.push({
-      code: mismatch
-        ? "denial-readback-mismatch"
-        : "denial-persistence-conflict",
-    });
+  if (!diagnostics.length) {
+    diagnostics.push({ code: "denial-persistence-conflict" });
   }
 
-  const clear = store.clearIfCurrent;
   let cleared = false;
-  let unavailable = typeof clear !== "function";
-  if (typeof clear === "function") {
+  const available = typeof store.clearIfCurrent === "function";
+  if (typeof store.clearIfCurrent === "function") {
     // The predecessors come twice: a write still under way can land one of them
     // between two clears.
     const cleanup = [
@@ -111,18 +109,15 @@ export async function persistDenialState<State>(
     cleared = !cleanup.length;
     for (const state of cleanup) {
       try {
-        if ((await clear.call(store, state)) === "cleared") {
-          cleared = true;
-          break;
-        }
+        cleared ||= (await store.clearIfCurrent(state)) === "cleared";
       } catch {
-        unavailable = typeof store.clearIfCurrent !== "function";
+        // The next state is tried.
       }
     }
   }
   if (!cleared) {
     diagnostics.push({
-      code: unavailable ? "denial-clear-unavailable" : "denial-clear-failed",
+      code: available ? "denial-clear-failed" : "denial-clear-unavailable",
     });
   }
   return { diagnostics: Object.freeze(diagnostics), status: "failed" };
