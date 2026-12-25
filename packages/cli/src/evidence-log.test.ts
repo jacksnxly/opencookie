@@ -218,6 +218,8 @@ describe("durable consent evidence", () => {
   it.each([
     ["a receipt that is not an object", 42],
     ["a receipt that is a list", []],
+    ["a receipt that is null", null],
+    ["a receipt that is missing", undefined],
     ["a blank catalogue digest", receipt({ catalogueDigest: "  " })],
     [
       "a missing decision surface digest",
@@ -239,6 +241,13 @@ describe("durable consent evidence", () => {
     ["a locale that is present but blank", receipt({ locale: "" })],
     ["decisions that are not a list", receipt({ decisions: {} })],
     ["a decision that is not an object", receipt({ decisions: [7] })],
+    ["a decision that is null", receipt({ decisions: [null] })],
+    [
+      "a bad decision after a good one",
+      receipt({
+        decisions: [{ decision: "granted", purposeId: "analytics" }, 7],
+      }),
+    ],
     [
       "a decision carrying an extra field",
       receipt({
@@ -259,6 +268,28 @@ describe("durable consent evidence", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.issue.kind).toBe("malformed-receipt");
+  });
+
+  it.each([
+    ...["accept-all", "granular", "imported", "reject-all", "withdrawal"].map(
+      (method) => ({ method }),
+    ),
+    ...["confirmed", "failed", "failed-conservative"].map(
+      (persistenceStatus) => ({ persistenceStatus }),
+    ),
+    ...["denied", "granted"].map((decision) => ({
+      decisions: [{ decision, purposeId: "analytics" }],
+    })),
+    { decidedAt: 0, occurredAt: 0, revision: 0 },
+  ])("accepts a receipt with %j", (fields) => {
+    expect(ingestReceipts(emptyEvidenceLog(), [receipt(fields)])).toMatchObject(
+      { ingested: 1, ok: true },
+    );
+  });
+
+  it("counts a receipt that is in one batch twice as a duplicate", () => {
+    const result = ingestReceipts(emptyEvidenceLog(), [receipt(), receipt()]);
+    expect(result).toMatchObject({ duplicates: 1, ingested: 1, ok: true });
   });
 
   it("accepts a receipt that leaves out the optional consent id and locale", () => {

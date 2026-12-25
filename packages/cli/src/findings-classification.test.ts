@@ -268,4 +268,43 @@ describe("findings classification", () => {
     expect(byKind.get("script")?.classification).toBe("classified");
     expect(byKind.get("cookie")?.classification).toBe("unclassified");
   });
+
+  const patterned = (name: string, matchPattern: string) => {
+    const imported = importObservedFindings(emptyFindingsInventory(), [
+      { ...OBSERVATION, kind: "script", name },
+    ]);
+    if (!imported.ok) throw new Error("fixture import must succeed");
+    return classifyFinding(imported.inventory, {
+      ...DECISION,
+      decidedAt: "2026-09-21T12:00:00.000Z",
+      kind: "script",
+      matchPattern,
+      name,
+      necessary: false,
+      purposeId: "analytics",
+    });
+  };
+
+  it("takes an address pattern for http as well as https", () => {
+    for (const origin of ["http://cdn.test", "https://cdn.test"]) {
+      expect(patterned(`${origin}/v/1/tag.js`, `${origin}/v/*/tag.js`).ok).toBe(
+        true,
+      );
+    }
+  });
+
+  it.each([
+    "see https://cdn.test/v/*/tag.js",
+    "https://cdn.test/v/*/tag.js?v=1",
+    "https://cdn.test/v/*/tag.js#top",
+  ])("refuses the address pattern %s", (pattern) => {
+    expect(patterned("https://cdn.test/v/1/tag.js", pattern)).toEqual({
+      issue: {
+        kind: "invalid-pattern",
+        pattern,
+        reason: "it must be an http or https address with a literal origin",
+      },
+      ok: false,
+    });
+  });
 });
