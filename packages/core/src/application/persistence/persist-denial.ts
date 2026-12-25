@@ -40,7 +40,7 @@ export interface DenialStatePersistenceCommand<State> {
   readonly candidate: State;
   readonly cleanupStates?: readonly State[] | undefined;
   /** Whether a state stays stored even when the candidate cannot be saved. */
-  readonly keeps?: ((state: State) => boolean) | undefined;
+  readonly keeps?: ((state: State) => boolean | undefined) | undefined;
   readonly predecessors: readonly (State | null)[];
   /**
    * Runs once every known predecessor conflicts. Reads what the store holds and

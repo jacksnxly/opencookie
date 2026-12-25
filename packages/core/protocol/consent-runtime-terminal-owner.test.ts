@@ -1093,9 +1093,9 @@ describe("generated terminal transition ownership", () => {
     });
     expect(clientHarness.read()).toBeNull();
     expect(executorHarness.read()).toBeNull();
+    // The page leaves its own refusal alone, should it be stored after all.
     expect(clientHarness.order).toEqual([
       "persist:withdrawal",
-      "clear:withdrawal",
       "clear:accept-all",
       "broadcast:withdrawal",
       "reconcile:withdrawal",
