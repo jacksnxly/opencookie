@@ -118,8 +118,12 @@ function isReceipt(value: unknown): value is ConsentReceipt {
   );
 }
 
+/** Every key of a receipt and of its decisions, in one fixed order. */
+const CANONICAL_KEYS = [...KNOWN_KEYS, "decision", "purposeId"];
+
 function canonical(receipt: ConsentReceipt): string {
-  return JSON.stringify(receipt, Object.keys(receipt).sort());
+  // A key that is not on the list is left out at every level.
+  return JSON.stringify(receipt, CANONICAL_KEYS);
 }
 
 /** @public */
