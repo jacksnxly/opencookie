@@ -357,11 +357,14 @@ function sendDeniedDefaultForRefusedGoogle(input: unknown): void {
     typeof command === "function" &&
     !establishedGoogleCommands.has(command)
   ) {
-    uncheckedGoogleConsentModeBroadcaster({
-      command: (...call) => {
-        Reflect.apply(command, input, call);
+    uncheckedGoogleConsentModeBroadcaster(
+      {
+        command: (...call) => {
+          Reflect.apply(command, input, call);
+        },
       },
-    }).establishDeniedDefaults();
+      "basic",
+    ).establishDeniedDefaults();
   }
 }
 
@@ -403,13 +406,15 @@ export function establishAutoGoogleConsentDefaults(
     const [command, mapping, mode, adsDataRedaction] =
       captureAutoGoogleValues(input);
     refuseNonBooleanAdsDataRedaction(adsDataRedaction);
-    const broadcaster = uncheckedGoogleConsentModeBroadcaster({
-      // A missing value leaves it off; anything but a boolean was refused
-      // above.
-      adsDataRedaction: adsDataRedaction as boolean,
-      command,
+    const broadcaster = uncheckedGoogleConsentModeBroadcaster(
+      {
+        // A missing value leaves it off; anything but a boolean was refused
+        // above.
+        adsDataRedaction: adsDataRedaction as boolean,
+        command,
+      },
       mode,
-    });
+    );
     // Once the defaults are attempted, a failure sends nothing more.
     defaultsAttempted = true;
     const defaults = broadcaster.establishDeniedDefaults();
@@ -517,13 +522,15 @@ export function createAutoOpenCookieFactory(
       let broadcaster: GoogleConsentModeBroadcaster | undefined;
       if (google !== undefined) {
         refuseNonBooleanAdsDataRedaction(google[3]);
-        broadcaster = uncheckedGoogleConsentModeBroadcaster({
-          // A missing value leaves it off; anything but a boolean was refused
-          // above.
-          adsDataRedaction: google[3] as boolean,
-          command: google[0],
-          mode: google[2],
-        });
+        broadcaster = uncheckedGoogleConsentModeBroadcaster(
+          {
+            // A missing value leaves it off; anything but a boolean was refused
+            // above.
+            adsDataRedaction: google[3] as boolean,
+            command: google[0],
+          },
+          google[2],
+        );
         // Once the defaults are attempted, a failure sends nothing more.
         defaultsAttempted = true;
         const defaults = broadcaster.establishDeniedDefaults();
