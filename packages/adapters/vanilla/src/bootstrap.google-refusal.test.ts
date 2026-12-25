@@ -269,4 +269,58 @@ describe("a start the bootstrap refuses for another reason", () => {
     );
     expect(calls).toEqual([]);
   });
+
+  it.each([
+    ["is missing", undefined],
+    [
+      "throws",
+      () => {
+        throw new Error("gtag is not ready");
+      },
+    ],
+  ])(
+    "names a command that %s before the other fault",
+    async (_label, command) => {
+      const { document, window } = parsedPage();
+      const options = {
+        document,
+        googleConsentMode: { command, purposeMapping: MAPPED },
+        policyDefinition: POLICY,
+        policyVersion: " ",
+      } as unknown as BootstrapOpenCookieOptions;
+      const message =
+        "Google Consent Mode defaults failed with status command-failed.";
+
+      expect(() => bootstrapOpenCookie(options)).toThrow(message);
+      await expect(bootstrapOpenCookieFromHead(options)).rejects.toThrow(
+        message,
+      );
+      window.close();
+    },
+  );
+
+  it("starts on the page it found, whatever the command does to the options", async () => {
+    for (const start of [bootstrapOpenCookie, bootstrapOpenCookieFromHead]) {
+      const first = parsedPage();
+      const other = parsedPage();
+      const options = {
+        document: first.document,
+        googleConsentMode: {
+          command: () => {
+            options.document = other.document;
+          },
+          purposeMapping: MAPPED,
+        },
+        policyDefinition: POLICY,
+      };
+
+      const started = await start(options);
+      await started.ready;
+      expect(first.document.querySelector("[data-oc-root]")).not.toBeNull();
+      expect(other.document.querySelector("[data-oc-root]")).toBeNull();
+      started.destroy();
+      first.window.close();
+      other.window.close();
+    }
+  });
 });
