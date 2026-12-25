@@ -102,6 +102,44 @@ describe("durable consent evidence", () => {
     },
   );
 
+  it.each([
+    ["catalogueDigest", "sha256-other"],
+    ["consentId", "visitor-2"],
+    ["consentId", undefined],
+    ["decidedAt", 2_000],
+    ["decisionSurfaceDigest", "sha256-other"],
+    ["locale", "de"],
+    ["occurredAt", 2_000],
+    ["persistenceStatus", "failed"],
+    ["policyVersion", "2.0.0"],
+    ["revision", 2],
+    ["transitionId", "transition-2"],
+  ])(
+    "refuses a reused idempotency key when only %s differs: %s",
+    (field, value) => {
+      const first = ingestReceipts(emptyEvidenceLog(), [receipt()]);
+      if (!first.ok) throw new Error("fixture must ingest");
+      expect(ingestReceipts(first.log, [receipt({ [field]: value })])).toEqual({
+        issue: { idempotencyKey: "key-1", kind: "idempotency-conflict" },
+        ok: false,
+      });
+    },
+  );
+
+  it("refuses a reused idempotency key when the decisions come in another order", () => {
+    const decisions = [
+      { decision: "granted", purposeId: "analytics" },
+      { decision: "denied", purposeId: "marketing" },
+    ];
+    const first = ingestReceipts(emptyEvidenceLog(), [receipt({ decisions })]);
+    if (!first.ok) throw new Error("fixture must ingest");
+    expect(
+      ingestReceipts(first.log, [
+        receipt({ decisions: [...decisions].reverse() }),
+      ]),
+    ).toMatchObject({ issue: { kind: "idempotency-conflict" }, ok: false });
+  });
+
   it("queries by consent id and time range", () => {
     const seeded = ingestReceipts(emptyEvidenceLog(), [
       receipt(),
