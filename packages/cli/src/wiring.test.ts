@@ -247,6 +247,11 @@ export default function App({ Component, pageProps }: AppProps) {
 `;
 
 describe("autonomous framework wiring", () => {
+  /** The checksum npm and jsDelivr give for the 0.1.0 loader. */
+  const LOADER_0_1_0 =
+    "sha384-uRQ40i7Slw9+H0ObFJMG9Zlxum1EUNq5mnzxKr0vBEwgW8/OM9oVT/q1tO6PwUXo";
+  const OTHER_CHECKSUM = `sha384-${"a".repeat(64)}`;
+
   /** A plain HTML site as the release with this version and checksum wired it. */
   async function plainHtmlWiredBy(version: string, integrity: string) {
     const fixture = fixturePorts({
@@ -264,7 +269,7 @@ describe("autonomous framework wiring", () => {
   }
 
   it("leaves a plain HTML page wired by an earlier release unchanged", async () => {
-    const fixture = await plainHtmlWiredBy("0.1.0", `sha384-${"a".repeat(64)}`);
+    const fixture = await plainHtmlWiredBy("0.1.0", LOADER_0_1_0);
     const before = new Map(fixture.files);
     await expect(
       initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
@@ -275,10 +280,7 @@ describe("autonomous framework wiring", () => {
   it.each(["", "text/javascript", " Application/JavaScript "])(
     "accepts a plain HTML loader the browser runs as type %j",
     async (type) => {
-      const fixture = await plainHtmlWiredBy(
-        "0.1.0",
-        `sha384-${"a".repeat(64)}`,
-      );
+      const fixture = await plainHtmlWiredBy("0.1.0", LOADER_0_1_0);
       const page = (fixture.files.get("index.html") ?? "").replace(
         "<script defer",
         `<script type="${type}" defer`,
@@ -292,7 +294,7 @@ describe("autonomous framework wiring", () => {
   );
 
   it.each([
-    ["an incomplete checksum", /sha384-a+/u, "sha384-a"],
+    ["an incomplete checksum", LOADER_0_1_0, LOADER_0_1_0.slice(0, -1)],
     ["another host", "cdn.jsdelivr.net", "cdn.example.test"],
     ["another file", "auto.iife.js", "index.js"],
     ["no fixed version", "vanilla@0.1.0", "vanilla@latest"],
@@ -323,10 +325,7 @@ describe("autonomous framework wiring", () => {
   ])(
     "refuses an earlier plain HTML page with %s",
     async (_, original, changed) => {
-      const fixture = await plainHtmlWiredBy(
-        "0.1.0",
-        `sha384-${"a".repeat(64)}`,
-      );
+      const fixture = await plainHtmlWiredBy("0.1.0", LOADER_0_1_0);
       const page = fixture.files.get("index.html") ?? "";
       const edited = page.replace(original, changed);
       expect(edited).not.toBe(page);
@@ -337,6 +336,46 @@ describe("autonomous framework wiring", () => {
       expect(fixture.files.get("index.html")).toBe(edited);
     },
   );
+
+  it("refuses an earlier loader whose checksum is not the published one, and names that one", async () => {
+    const fixture = await plainHtmlWiredBy("0.1.0", OTHER_CHECKSUM);
+    const before = new Map(fixture.files);
+    await expect(
+      initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+    ).rejects.toMatchObject({
+      hint: expect.stringMatching(
+        new RegExp(
+          `vanilla@0\\.1\\.0.*${LOADER_0_1_0.replaceAll("+", "\\+")}`,
+          "u",
+        ),
+      ) as string,
+      paths: ["index.html"],
+    });
+    expect(fixture.files).toEqual(before);
+  });
+
+  it("names the right checksum when this release's loader was changed", async () => {
+    const fixture = fixturePorts({
+      "index.html": "<!doctype html>\n<body>\n<h1>Shop</h1>\n</body>\n",
+    });
+    await initializeProject(fixture.ports, { projectRoot: "/app", yes: true });
+    const page = fixture.files.get("index.html") ?? "";
+    const [checksum = ""] = /sha384-[A-Za-z\d+/]{64}/u.exec(page) ?? [];
+    fixture.files.set("index.html", page.replace(checksum, OTHER_CHECKSUM));
+    await expect(
+      initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+    ).rejects.toMatchObject({
+      hint: expect.stringContaining(checksum) as string,
+      paths: ["index.html"],
+    });
+  });
+
+  it("leaves the loader of a release it does not know unchanged", async () => {
+    const fixture = await plainHtmlWiredBy("99.0.0", OTHER_CHECKSUM);
+    await expect(
+      initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+    ).resolves.toEqual({ framework: "plain-html", status: "unchanged" });
+  });
 
   it("leaves a SvelteKit layout wired by an earlier release unchanged", async () => {
     const layout = `<!-- opencookie:init:generated -->\n<script lang="ts">\n  // opencookie:init:import\n  import OpenCookieProvider from "$lib/OpenCookieProvider.svelte";\n  // /opencookie:init:import\n  let { children } = $props();\n</script>\n\n<OpenCookieProvider>\n  {@render children()}\n</OpenCookieProvider>\n<!-- /opencookie:init:generated -->\n`;
@@ -380,7 +419,7 @@ describe("autonomous framework wiring", () => {
     '<script type="text/plain" data-src="/shop.js" data-oc-resource="shop" data-oc-category="statistics"></script>';
 
   it("leaves a plain HTML page with its own settings and resources unchanged", async () => {
-    const fixture = await plainHtmlWiredBy("0.1.0", `sha384-${"a".repeat(64)}`);
+    const fixture = await plainHtmlWiredBy("0.1.0", LOADER_0_1_0);
     const page = (fixture.files.get("index.html") ?? "")
       .replace('"policy-1"', '"shop-2"')
       .replace('"opencookie.consent"', '"shop.consent"')
