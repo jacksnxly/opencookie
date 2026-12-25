@@ -175,27 +175,28 @@ export function projectGoogleConsentModePurposeState(
   });
 }
 
+const DENIED: GoogleConsentModePayload = Object.freeze({
+  ad_storage: "denied",
+  ad_user_data: "denied",
+  ad_personalization: "denied",
+  analytics_storage: "denied",
+});
+
 /**
  * Creates a broadcaster that sends Google Consent Mode calls through
- * `command`: the all-denied default, then updates. It refuses an
- * `adsDataRedaction` that is not a boolean and a `waitForUpdateMs` that is
- * not a positive integer or is set in basic mode, the default. Before it
- * throws, it sends the all-denied default through `command`, when that is
- * a function the options hold as their own plain property, not inherited or
- * defined by a getter.
+ * `command`: the all-denied default, then updates. It refuses a `mode` other
+ * than `basic` or `advanced`, an `adsDataRedaction` that is not a boolean and
+ * a `waitForUpdateMs` that is not a positive integer or is set in basic mode,
+ * the default. Before it throws, it sends the all-denied default through
+ * `command`, when that is a function the options hold as their own plain
+ * property, not inherited or defined by a getter.
  *
  * @public
  */
 export function createGoogleConsentModeBroadcaster(
   options: GoogleConsentModeBroadcasterOptions,
 ): GoogleConsentModeBroadcaster {
-  const mode = options.mode ?? "basic";
-  const denied: GoogleConsentModePayload = Object.freeze({
-    ad_storage: "denied",
-    ad_user_data: "denied",
-    ad_personalization: "denied",
-    analytics_storage: "denied",
-  });
+  const mode: unknown = options.mode ?? "basic";
   // The all-denied default goes out before the TypeError, with no wait time
   // and no ads data redaction setting. `command` is read once as a data
   // property so a getter never runs, then called with `options` as its
@@ -208,13 +209,16 @@ export function createGoogleConsentModeBroadcaster(
         captureDataProperty(options, "command")
           ?.value as GoogleConsentModeCommand,
         options,
-        ["consent", "default", denied],
+        ["consent", "default", DENIED],
       );
     } catch {
       // Not a function, or the command threw.
     }
     throw new TypeError(message);
   };
+  if (mode !== "basic" && mode !== "advanced") {
+    refuse("Consent Mode mode must be basic or advanced.");
+  }
   if (
     options.waitForUpdateMs !== undefined &&
     (!Number.isSafeInteger(options.waitForUpdateMs) ||
@@ -231,7 +235,18 @@ export function createGoogleConsentModeBroadcaster(
   ) {
     refuse("Consent Mode adsDataRedaction must be a boolean.");
   }
+  return uncheckedGoogleConsentModeBroadcaster(options);
+}
 
+/**
+ * The broadcaster without the checks, for a caller that has made them. The
+ * drop-in's entry captures and refuses its own options.
+ *
+ * @internal
+ */
+export function uncheckedGoogleConsentModeBroadcaster(
+  options: GoogleConsentModeBroadcasterOptions,
+): GoogleConsentModeBroadcaster {
   let defaultsEstablished = false;
 
   return Object.freeze({
@@ -240,9 +255,9 @@ export function createGoogleConsentModeBroadcaster(
 
       const payload: GoogleConsentModePayload =
         options.waitForUpdateMs === undefined
-          ? denied
+          ? DENIED
           : Object.freeze({
-              ...denied,
+              ...DENIED,
               wait_for_update: options.waitForUpdateMs,
             });
       // The defaults count as established only once every call returned: a
@@ -264,7 +279,7 @@ export function createGoogleConsentModeBroadcaster(
       defaultsEstablished = true;
       return { status: "sent" };
     },
-    mode,
+    mode: options.mode ?? "basic",
     update(state: GoogleConsentModeState): GoogleConsentModeBroadcastResult {
       if (!defaultsEstablished) {
         return { status: "defaults-not-established" };
