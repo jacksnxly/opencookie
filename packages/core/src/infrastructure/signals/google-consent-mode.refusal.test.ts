@@ -53,6 +53,7 @@ describe("a broadcaster that refuses its options", () => {
     ['mode "Advanced"', { mode: "Advanced" }, MODE],
     ['mode ""', { mode: "" }, MODE],
     ["mode true", { mode: true }, MODE],
+    ["mode null", { mode: null }, MODE],
     [
       'waitForUpdateMs 500 with mode "advance"',
       { mode: "advance", waitForUpdateMs: 500 },
@@ -98,6 +99,19 @@ describe("a broadcaster that refuses its options", () => {
 
     expect(() => create({ ...options, command })).toThrow(error);
     expect(calls).toEqual([DEFAULT]);
+  });
+
+  it("keeps the mode it checked when a getter changes it", () => {
+    const { command } = recorder();
+    const modes = ["advanced", "advance"];
+    const broadcaster = create({
+      command,
+      get mode() {
+        return modes.shift();
+      },
+    });
+
+    expect(broadcaster.mode).toBe("advanced");
   });
 
   it("sends neither the wait time nor the ads data redaction setting", () => {
