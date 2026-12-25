@@ -12,6 +12,7 @@ import {
   type OperatorRequest,
   type OperatorSessionStore,
 } from "./index.js";
+import { readFindingsInventory } from "./findings-command.js";
 
 function harness(initial: Readonly<Record<string, string>> = {}) {
   const files = new Map<string, string>(Object.entries(initial));
@@ -1704,9 +1705,9 @@ describe("deciding what a finding is, from the console", () => {
     };
   }
 
-  async function withFinding() {
+  async function withFinding(observed = observations("_ga")) {
     const context = harness({
-      "observations.json": observations("_ga"),
+      "observations.json": observed,
       "opencookie/sites.json": REGISTRY,
     });
     const selected = await selectSite(context.fileSystem, ["--site", "shop"]);
@@ -1717,6 +1718,15 @@ describe("deciding what a finding is, from the console", () => {
     );
     if (!imported.ok) throw new Error(imported.message ?? "import refused");
     return context;
+  }
+
+  async function decidedNames(context: ReturnType<typeof harness>) {
+    const selected = await selectSite(context.fileSystem, ["--site", "shop"]);
+    if (!selected.ok) throw new Error(selected.message);
+    const inventory = await readFindingsInventory(selected.fileSystem);
+    return inventory?.findings
+      .filter((finding) => finding.decision !== undefined)
+      .map(({ name }) => name);
   }
 
   const decision = {
@@ -1772,6 +1782,88 @@ describe("deciding what a finding is, from the console", () => {
     expect(listed.body).toContain("classified");
     expect(listed.body).toContain("Example Analytics");
   });
+
+  // A browser turns every line break in a form field into CR LF, and a CR in
+  // the markup into LF. The decision must still reach the exact name.
+  it.each([0, 1, 2])(
+    "records the page's decision for storage name %i of three that differ in a line break",
+    async (picked) => {
+      const names = ["local:a\nb", "local:a\rb", "local:a\r\nb"];
+      const context = await withFinding(
+        JSON.stringify(
+          names.map((name) => ({
+            browser: "chromium",
+            kind: "storage",
+            name,
+            observedAt: "2026-09-21T10:00:00.000Z",
+            source: "https://shop.example.com/",
+            trigger: "observed-in-session",
+            uncertainty: "observed",
+          })),
+        ),
+      );
+      const page = await handleOperatorRequest(
+        request({
+          headers: { authorization: `Bearer ${TOKEN}` },
+          path: "/sites/shop/findings",
+        }),
+        ports(context),
+      );
+      const form = page.body
+        .split("<form ")
+        .filter((part) => part.includes("/findings/classify"))[picked];
+      const sent = new URLSearchParams(decision);
+      sent.delete("name");
+      for (const [, field = "", value = ""] of (form ?? "").matchAll(
+        /<input type="hidden" name="([^"]*)" value="([^"]*)">/gu,
+      )) {
+        sent.set(
+          field,
+          value
+            .replaceAll("&quot;", '"')
+            .replaceAll("&amp;", "&")
+            .replace(/\r\n?|\n/gu, "\r\n"),
+        );
+      }
+
+      const recorded = await handleOperatorRequest(
+        request({
+          body: sent.toString(),
+          headers: { authorization: `Bearer ${TOKEN}` },
+          method: "POST",
+          path: "/sites/shop/findings/classify",
+        }),
+        ports(context),
+      );
+
+      expect(recorded.status).toBe(303);
+      expect(await decidedNames(context)).toEqual([names[picked]]);
+    },
+  );
+
+  it.each(["{", "5", '""'])(
+    "refuses a decision whose encoded name is %s",
+    async (nameJson) => {
+      const context = await withFinding();
+      const sent = new URLSearchParams(decision);
+      sent.delete("name");
+      sent.set("nameJson", nameJson);
+
+      const response = await handleOperatorRequest(
+        request({
+          body: sent.toString(),
+          headers: { authorization: `Bearer ${TOKEN}` },
+          method: "POST",
+          path: "/sites/shop/findings/classify",
+        }),
+        ports(context),
+      );
+
+      expect(response.status).toBe(400);
+      expect(response.body).toContain("--name");
+      expect(await decidedNames(context)).toEqual([]);
+    },
+  );
 
   // The console holds no rules of its own about what a decision must contain.
   it("reports the domain's refusal of an incomplete decision", async () => {
