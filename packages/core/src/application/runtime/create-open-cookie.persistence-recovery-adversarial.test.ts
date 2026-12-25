@@ -312,10 +312,7 @@ describe("createOpenCookie persistence recovery adversarial cases", () => {
     await client.initialize();
 
     await expect(client.rejectAll()).resolves.toMatchObject({
-      diagnostics: [
-        { code: "denial-persistence-failed" },
-        { code: "denial-clear-failed" },
-      ],
+      diagnostics: [{ code: "denial-persistence-failed" }],
       outcome: "degraded",
     });
     expect(durable).toEqual({ record: future });

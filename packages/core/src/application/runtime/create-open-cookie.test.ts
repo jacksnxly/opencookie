@@ -786,10 +786,7 @@ describe("createOpenCookie", () => {
     await client.initialize();
 
     await expect(client.rejectAll()).resolves.toMatchObject({
-      diagnostics: [
-        { code: "denial-persistence-failed" },
-        { code: "denial-clear-failed" },
-      ],
+      diagnostics: [{ code: "denial-persistence-failed" }],
       outcome: "degraded",
     });
     expect(client.getSnapshot()).toMatchObject({

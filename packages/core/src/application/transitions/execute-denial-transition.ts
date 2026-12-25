@@ -105,7 +105,7 @@ export interface SupersedingDenialTransitionProgram<State, Pending, Result> {
   readonly cleanupStates?: readonly State[] | undefined;
   readonly commit: (status: "confirmed" | "failed") => void;
   readonly completions: readonly Promise<unknown>[];
-  readonly keeps?: ((state: State) => boolean) | undefined;
+  readonly keeps?: ((state: State) => boolean | undefined) | undefined;
   readonly finalize: (
     status: "confirmed" | "failed",
     diagnostics: readonly DenialTransitionProgramDiagnostic[],

@@ -2586,12 +2586,14 @@ export function createOpenCookieKernel(
       if (failure) throw failure.error as Error;
     };
     // Under the opt-out default an empty store permits more than a stored
-    // choice that grants only a part of it.
-    const { optOut: defaults } = context;
+    // choice that grants only a part of it. Elsewhere a stored refusal stays,
+    // since a later page may be in a listed region: it grants less than one
+    // purpose. An older choice still under way would land its write over it, so
+    // then nothing stays.
+    const { optOut: defaults = tracked.length ? EMPTY : [""] } = context;
     const keeps = (state: PersistedConsentState) => {
       const granted = state.record && grantedPurposeIds(state.record);
-      return !!(
-        defaults &&
+      return (
         granted &&
         // A page load marks the choice it restores.
         !stagedCandidate(state) &&
@@ -2610,9 +2612,10 @@ export function createOpenCookieKernel(
       cleanupStates,
       commit: (status) => {
         if (terminalPending === task) {
-          if (status === "confirmed") intent.k = retiredStates;
-          if (status === "confirmed") currentState = task.c;
-          else if (currentState && !keeps(currentState)) currentState = null;
+          if (status === "confirmed") {
+            intent.k = retiredStates;
+            currentState = task.c;
+          } else if (currentState && !keeps(currentState)) currentState = null;
           currentRecord = prepared.e.record;
           finalSnapshot = makeSnapshot(
             "ready",
