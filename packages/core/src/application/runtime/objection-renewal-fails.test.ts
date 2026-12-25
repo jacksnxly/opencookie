@@ -53,7 +53,8 @@ function browser(region: string, optOutPurposeIds = ["analytics"]) {
   };
   let generated = 0;
   const receipts: string[] = [];
-  const load = async () => {
+  // A visitor can come back from elsewhere, and to a changed policy.
+  const load = async (from: string | undefined = region, version = 1) => {
     const client = createOpenCookie({
       broadcast: () => Promise.resolve(),
       consentDurationMs: 86_400_000,
@@ -62,7 +63,7 @@ function browser(region: string, optOutPurposeIds = ["analytics"]) {
       policySnapshot: createPolicySnapshot({
         catalogueRevision: "catalogue-1",
         policy,
-        policyVersion: "policy-1",
+        policyVersion: `policy-${String(version)}`,
       }),
       receipt: ({ method, persistenceStatus }) => {
         receipts.push(`${method} ${persistenceStatus}`);
@@ -72,7 +73,7 @@ function browser(region: string, optOutPurposeIds = ["analytics"]) {
       regionProfile: {
         optOutPurposeIds,
         optOutRegions: ["US"],
-        region,
+        region: from,
       },
       resourcePolicy,
       store: createLocalStorageDecisionStore({
@@ -123,6 +124,29 @@ describe("a refusal that cannot be saved over a stored one", () => {
     expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
     expect([...items]).toEqual(stored);
     await expect(permitted()).resolves.toEqual([]);
+  });
+
+  it("leaves the stored refusal on a page outside the listed regions", async () => {
+    for (const elsewhere of ["DE", undefined]) {
+      for (const again of ["rejectAll", "withdrawConsent"] as const) {
+        const { disk, items, load } = browser("US-CA");
+        await (await load()).rejectAll();
+        const stored = [...items];
+
+        // The policy has changed, so the refusal is made and stored again.
+        disk.now += 5_000;
+        disk.full = true;
+        const client = await load(elsewhere ?? "", 2);
+        await client[again]();
+        expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+        const name = `${String(elsewhere)} ${again}`;
+        expect([...items], name).toEqual(stored);
+        const home = await load("US-CA", 2);
+        expect(home.getSnapshot().runtime.permittedPurposeIds, name).toEqual(
+          [],
+        );
+      }
+    }
   });
 
   it("leaves an objection that was stored although its write reported a failure", async () => {
