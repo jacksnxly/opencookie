@@ -288,7 +288,8 @@ Save it and run
 
 Every key becomes an `observed` finding named for its store, `local:` or
 `session:`, so one key name in both stores stays two findings with different
-lifetimes. The browser is given on the command line, not guessed, because a
+lifetimes. A browser allows an empty key too; its finding is the store name
+alone. The browser is given on the command line, not guessed, because a
 finding records where it was seen and a snapshot cannot name a browser for
 itself. A snapshot with no page, a page that is not a web address, entries that
 are not key names, or no keys at all is refused, and nothing is imported.
