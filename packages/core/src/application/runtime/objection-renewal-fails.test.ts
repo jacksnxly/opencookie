@@ -149,6 +149,28 @@ describe("a refusal that cannot be saved over a stored one", () => {
     }
   });
 
+  it("leaves the stored refusal after an acceptance that could not be saved either", async () => {
+    for (const again of ["rejectAll", "withdrawConsent"] as const) {
+      const { disk, items, load } = browser("US-CA");
+      await (await load()).rejectAll();
+      const stored = [...items];
+
+      disk.now += 5_000;
+      disk.full = true;
+      const client = await load("DE", 2);
+      await expect(client.acceptAll()).resolves.toMatchObject({
+        outcome: "pending",
+      });
+      await expect(client[again]()).resolves.toMatchObject({
+        outcome: "degraded",
+      });
+      expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+      expect([...items], again).toEqual(stored);
+      const home = await load("US-CA", 2);
+      expect(home.getSnapshot().runtime.permittedPurposeIds, again).toEqual([]);
+    }
+  });
+
   it("leaves an objection that was stored although its write reported a failure", async () => {
     const { disk, items, load, permitted } = browser("US-CA");
     disk.silent = true;
