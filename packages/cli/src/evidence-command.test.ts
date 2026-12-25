@@ -110,6 +110,35 @@ describe("opencookie evidence", () => {
     expect(test.files.has(EVIDENCE_STORE_PATH)).toBe(false);
   });
 
+  it("refuses a stored receipt that comes back with another decision and keeps the store", async () => {
+    const test = harness({
+      "changed.json": JSON.stringify([
+        receipt({ idempotencyKey: "key-2", transitionId: "transition-2" }),
+        receipt({
+          decisions: [{ decision: "denied", purposeId: "analytics" }],
+        }),
+      ]),
+      "in.json": JSON.stringify([receipt()]),
+    });
+    await runEvidenceCommand(test.ports, ["ingest", "--from", "in.json"]);
+    const before = test.files.get(EVIDENCE_STORE_PATH);
+
+    const result = await runEvidenceCommand(test.ports, [
+      "ingest",
+      "--from",
+      "changed.json",
+    ]);
+
+    expect(result).toMatchObject({
+      message: expect.stringContaining(
+        "key-1 is already stored with different content",
+      ) as string,
+      ok: false,
+    });
+    expect(test.files.get(EVIDENCE_STORE_PATH)).toBe(before);
+    expect(before).toContain("granted");
+  });
+
   it("queries one visitor's evidence", async () => {
     const test = harness({
       "in.json": JSON.stringify([
