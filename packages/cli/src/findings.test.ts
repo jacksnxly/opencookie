@@ -220,4 +220,15 @@ describe("findings import boundary", () => {
       "script",
     ]);
   });
+
+  // A name with a colon parses as a URL that has no origin.
+  it("keeps two storage names apart that differ only before a colon", () => {
+    const names = ["shop:id", "tracker:id"];
+    const inventory = importOrThrow(
+      emptyFindingsInventory(),
+      names.map((name) => ({ ...OBSERVATION, kind: "storage", name })),
+    );
+
+    expect(inventory.findings.map(({ name }) => name)).toEqual(names);
+  });
 });
