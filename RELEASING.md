@@ -55,9 +55,11 @@ a changeset in your pull request is all a release needs from you.
   with `VERIFY release PARTIAL` and skip only `cdn-performance`.
   CI can run the same tier instead: push `C` to a branch of its own, such as
   `release/<version>-gates`, and start the CI workflow there by hand
-  (`gh workflow run ci.yml --ref release/<version>-gates`). Its release jobs
-  skip `candidate`, which section 1 ran, and `cdn-performance`. Never start it
-  on `main`, which can move past `C` while the gates run.
+  (`gh workflow run ci.yml --ref release/<version>-gates`). Every job must
+  pass: `release-gates` leaves the mutation step to the `release-mutation-part`
+  jobs, and `release-mutation` holds their common score to the minimum. The
+  release jobs skip `candidate`, which section 1 ran, and `cdn-performance`.
+  Never start it on `main`, which can move past `C` while the gates run.
 - [ ] Run the timing-bound step on a quiet desktop machine:
   `node scripts/verify-tier.mjs release --only cdn-performance`.
 - [ ] Check choices in every kind of region, with storage full, blocked,

@@ -20,7 +20,7 @@ test("one workflow runs the change tier on pull requests and pushes to main", as
 
 test("the release jobs run only on a release tag or by hand", async () => {
   const workflow = await readFile(workflowUrl, "utf8");
-  assert.equal(workflow.split(RELEASE_CONDITION).length - 1, 2);
+  assert.equal(workflow.split(RELEASE_CONDITION).length - 1, 4);
   assert.match(workflow, /browser: \[chromium, firefox, webkit\]/u);
   assert.match(
     workflow,
@@ -28,7 +28,7 @@ test("the release jobs run only on a release tag or by hand", async () => {
   );
   assert.match(
     workflow,
-    /node scripts\/verify-tier\.mjs release --skip browser --skip cdn-performance --skip candidate/u,
+    /node scripts\/verify-tier\.mjs release --skip mutation --skip browser --skip cdn-performance --skip candidate/u,
   );
 });
 
@@ -54,11 +54,12 @@ test("a push cannot cancel a run started by hand on the same ref", async () => {
   assert.notEqual(group("push", main), group("workflow_dispatch", main));
 });
 
-// The full mutation run has taken from 4 to more than 5 hours. GitHub stops a
-// hosted job at 6 hours; the 5 minutes left are for saving the caches.
-test("the release gates may use nearly all the time GitHub gives a job", async () => {
+// In one piece the full mutation run no longer fits into the 6 hours after
+// which GitHub stops a hosted job; the slowest part takes under 2. The 5
+// minutes left are for saving the report.
+test("a part of the mutation run may use nearly all the time GitHub gives a job", async () => {
   const workflow = await readFile(workflowUrl, "utf8");
-  const job = workflow.slice(workflow.indexOf("\n  release-gates:\n"));
+  const job = workflow.slice(workflow.indexOf("\n  release-mutation-part:\n"));
   assert.equal(/^ {4}timeout-minutes: (\d+)$/mu.exec(job)?.[1], "355");
 });
 
