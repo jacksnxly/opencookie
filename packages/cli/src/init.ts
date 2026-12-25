@@ -2413,14 +2413,8 @@ const CDN_BOOTSTRAP_SOURCE =
 const CLASSIC_SCRIPT_TYPE =
   /^(?:|\s*(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|text\/(?:javascript1\.[0-5]|jscript|livescript))\s*)$/iu;
 
-/**
- * This release's bootstrap script, or one an earlier release pinned. The
- * settings in its `data-oc-*` attributes belong to the site.
- */
-function isPlainBootstrapScript(
-  node: MarkupNode,
-  assets: PlainHtmlAssets,
-): boolean {
+/** A bootstrap script of any release. Its `data-oc-*` settings belong to the site. */
+function isPlainLoader(node: MarkupNode, assets: PlainHtmlAssets): boolean {
   if (node.tagName !== "script") return false;
   const attributes = markupAttributes(node);
   const source = attributes.get("src") ?? "";
@@ -2429,8 +2423,7 @@ function isPlainBootstrapScript(
     // The loader finds its settings only as a classic script.
     CLASSIC_SCRIPT_TYPE.test(attributes.get("type") ?? "") &&
     (assets.selfHosted
-      ? source === assets.bootstrapSource &&
-        attributes.get("integrity") === assets.bootstrapIntegrity
+      ? source === assets.bootstrapSource
       : CDN_BOOTSTRAP_SOURCE.test(source)) &&
     attributes.get("crossorigin") === "anonymous" &&
     ["policy-version", "storage-key", "purpose-id"].every((name) =>
@@ -2439,53 +2432,72 @@ function isPlainBootstrapScript(
   );
 }
 
-/** The page's one loader, when it stands directly in a complete body. */
-function wiredPlainLoader(
-  content: string,
+/**
+ * The checksums a loader may carry: the published one first, then the one of
+ * this build, which `init` writes. Empty for a release this version does not
+ * know.
+ */
+function loaderChecksums(
+  source: string,
   assets: PlainHtmlAssets,
-): MarkupNode | undefined {
+): readonly string[] {
+  const version = CDN_BOOTSTRAP_SOURCE.exec(source)?.[1] ?? "";
+  const published = PUBLISHED_LOADERS[version];
+  return [
+    ...(published === undefined ? [] : [published]),
+    ...(source === assets.bootstrapSource ? [assets.bootstrapIntegrity] : []),
+  ];
+}
+
+/** A loader with the checksum of its release. */
+function isPlainBootstrapScript(
+  node: MarkupNode,
+  assets: PlainHtmlAssets,
+): boolean {
+  if (!isPlainLoader(node, assets)) return false;
+  const attributes = markupAttributes(node);
+  const integrity = attributes.get("integrity") ?? "";
+  const known = loaderChecksums(attributes.get("src") ?? "", assets);
+  return known.length === 0
+    ? /^sha384-[A-Za-z\d+/]{64}$/u.test(integrity)
+    : known.includes(integrity);
+}
+
+/** Whether init's own block holds one loader. A wrong checksum is named. */
+function isPlainLoaderBlock(
+  path: string,
+  block: string,
+  assets: PlainHtmlAssets,
+): boolean {
+  const loaders = markupVisits(parseMarkup(block, false))
+    .map(({ node }) => node)
+    .filter((node) => isPlainLoader(node, assets));
+  const wrong = loaders.find((node) => !isPlainBootstrapScript(node, assets));
+  if (wrong !== undefined && !assets.selfHosted) {
+    const source = markupAttributes(wrong).get("src") ?? "";
+    const [checksum] = loaderChecksums(source, assets);
+    throw new CliConflictError(
+      [path],
+      checksum &&
+        `The integrity of the OpenCookie script is not the one of ${source}. Set it to ${checksum}.`,
+    );
+  }
+  return wrong === undefined && loaders.length === 1;
+}
+
+function isPlainHtmlWired(content: string, assets: PlainHtmlAssets): boolean {
   const root = parseMarkup(content, false);
   const body = markupVisits(root).filter(({ node }) => node.tagName === "body");
   if (
     body.length !== 1 ||
     body[0]?.node.sourceCodeLocation?.endTag === undefined
   ) {
-    return undefined;
+    return false;
   }
-  const loaders = (body[0].node.childNodes ?? []).filter((node) =>
-    isPlainBootstrapScript(node, assets),
+  const children = body[0].node.childNodes ?? [];
+  return (
+    children.filter((node) => isPlainBootstrapScript(node, assets)).length === 1
   );
-  return loaders.length === 1 ? loaders[0] : undefined;
-}
-
-/**
- * Refuses a CDN loader whose checksum is not the one of its release. For a
- * release this version does not know, any complete checksum is left alone.
- */
-function assertPublishedChecksum(
-  path: string,
-  loader: MarkupNode,
-  assets: PlainHtmlAssets,
-): void {
-  if (assets.selfHosted) return;
-  const attributes = markupAttributes(loader);
-  const source = attributes.get("src") ?? "";
-  const integrity = attributes.get("integrity") ?? "";
-  const version = CDN_BOOTSTRAP_SOURCE.exec(source)?.[1] ?? "";
-  const published =
-    source === assets.bootstrapSource
-      ? assets.bootstrapIntegrity
-      : PUBLISHED_LOADERS[version];
-  if (published === undefined) {
-    if (/^sha384-[A-Za-z\d+/]{64}$/u.test(integrity)) return;
-    throw new CliConflictError([path]);
-  }
-  if (integrity !== published) {
-    throw new CliConflictError(
-      [path],
-      `The integrity of the OpenCookie script is not the published one of @opencookie-dev/vanilla@${version}. Set it to ${published}.`,
-    );
-  }
 }
 
 function hasSvelteProviderImport(
@@ -3343,23 +3355,17 @@ async function plainHtmlWiring(
   const path = "index.html";
   const content = await fileSystem.readFile(path);
   const script = assets.markup;
-  const loader = wiredPlainLoader(content, assets);
   if (
     validateExistingMarker(
       path,
       content,
       {
-        script: (block) =>
-          markupVisits(parseMarkup(block, false)).filter(({ node }) =>
-            isPlainBootstrapScript(node, assets),
-          ).length === 1,
+        script: (block) => isPlainLoaderBlock(path, block, assets),
       },
-      () => loader !== undefined,
+      () => isPlainHtmlWired(content, assets),
     )
-  ) {
-    if (loader) assertPublishedChecksum(path, loader, assets);
+  )
     return { edits: [], files: [] };
-  }
   const root = parseMarkup(content, false);
   const bodies = markupVisits(root).filter(
     ({ node }) => node.tagName === "body",
