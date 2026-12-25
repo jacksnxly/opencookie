@@ -1,5 +1,6 @@
 import {
   CONSENT_RECORD_SCHEMA_VERSION,
+  isNonBlankString,
   rehydrateConsentRecord,
   snapshotStoredConsentRecord,
   type ConsentDecisionMethod,
@@ -158,10 +159,6 @@ function snapshotPersistedDecisionRecord(
   return snapshot.ok ? toPersistedDecisionRecord(snapshot.record) : undefined;
 }
 
-function nonBlankString(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
-}
-
 function snapshotPendingGrant(
   value: unknown,
   record: PersistedDecisionRecord | undefined,
@@ -176,7 +173,7 @@ function snapshotPendingGrant(
       !Object.values(record.decisions).includes("granted") ||
       captured?.size !== 2 ||
       !captured.has("transitionId") ||
-      !nonBlankString(captured.get("transitionId"))
+      !isNonBlankString(captured.get("transitionId"))
     ) {
       return undefined;
     }
@@ -191,7 +188,7 @@ function snapshotPendingGrant(
     !captured.has("candidate") ||
     !captured.has("receiptOccurredAt") ||
     !captured.has("transitionId") ||
-    !nonBlankString(captured.get("transitionId"))
+    !isNonBlankString(captured.get("transitionId"))
   ) {
     return undefined;
   }
