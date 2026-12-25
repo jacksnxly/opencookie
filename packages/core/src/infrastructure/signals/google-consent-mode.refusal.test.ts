@@ -26,7 +26,7 @@ const BOOLEAN = new TypeError(
 const POSITIVE = new TypeError(
   "Consent Mode wait time must be a positive integer.",
 );
-const MODE = new TypeError('Consent Mode mode must be "basic" or "advanced".');
+const MODE = new TypeError("Consent Mode mode must be basic or advanced.");
 const ADVANCED_ONLY = new TypeError(
   "Consent Mode wait time is only meaningful in advanced mode.",
 );

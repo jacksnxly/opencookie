@@ -28,8 +28,8 @@ import {
   type EnforcementOperationResult,
 } from "../infrastructure/enforcement/reconcile-access.js";
 import {
-  createGoogleConsentModeBroadcaster,
   projectGoogleConsentModeState,
+  uncheckedGoogleConsentModeBroadcaster,
   type GoogleConsentModeBroadcaster,
   type GoogleConsentModeCommand,
 } from "../infrastructure/signals/google-consent-mode.js";
@@ -357,7 +357,7 @@ function sendDeniedDefaultForRefusedGoogle(input: unknown): void {
     typeof command === "function" &&
     !establishedGoogleCommands.has(command)
   ) {
-    createGoogleConsentModeBroadcaster({
+    uncheckedGoogleConsentModeBroadcaster({
       command: (...call) => {
         Reflect.apply(command, input, call);
       },
@@ -365,11 +365,12 @@ function sendDeniedDefaultForRefusedGoogle(input: unknown): void {
   }
 }
 
-// The broadcaster refuses a non-boolean adsDataRedaction too, but only after
-// it sends the all-denied default through any command, one
-// establishAutoGoogleConsentDefaults returned included. Refused here first, at
-// the point where the broadcaster would refuse it, the value takes the path of
-// any other refused option: sendDeniedDefaultForRefusedGoogle, which sends
+// The public broadcaster refuses its own options, but only after it sends the
+// all-denied default through any command, one
+// establishAutoGoogleConsentDefaults returned included. So this entry makes the
+// broadcaster without those checks: the capture refuses an unknown mode, this
+// a non-boolean adsDataRedaction, and there is no wait time. A refusal here
+// takes the path of any other: sendDeniedDefaultForRefusedGoogle, which sends
 // nothing through an established command.
 function refuseNonBooleanAdsDataRedaction(value: unknown): void {
   if (value !== undefined && typeof value !== "boolean") {
@@ -402,9 +403,9 @@ export function establishAutoGoogleConsentDefaults(
     const [command, mapping, mode, adsDataRedaction] =
       captureAutoGoogleValues(input);
     refuseNonBooleanAdsDataRedaction(adsDataRedaction);
-    const broadcaster = createGoogleConsentModeBroadcaster({
+    const broadcaster = uncheckedGoogleConsentModeBroadcaster({
       // A missing value leaves it off; anything but a boolean was refused
-      // above, so the broadcaster refuses nothing here.
+      // above.
       adsDataRedaction: adsDataRedaction as boolean,
       command,
       mode,
@@ -516,9 +517,9 @@ export function createAutoOpenCookieFactory(
       let broadcaster: GoogleConsentModeBroadcaster | undefined;
       if (google !== undefined) {
         refuseNonBooleanAdsDataRedaction(google[3]);
-        broadcaster = createGoogleConsentModeBroadcaster({
+        broadcaster = uncheckedGoogleConsentModeBroadcaster({
           // A missing value leaves it off; anything but a boolean was refused
-          // above, so the broadcaster refuses nothing here.
+          // above.
           adsDataRedaction: google[3] as boolean,
           command: google[0],
           mode: google[2],
