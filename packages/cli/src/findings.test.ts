@@ -224,6 +224,7 @@ describe("findings import boundary", () => {
   // A name with a colon parses as a URL that has no origin.
   it.each([
     ["one key in both stores", ["local:visitor", "session:visitor"]],
+    ["an empty key in both stores", ["local:", "session:"]],
     ["keys that differ after a ?", ["local:id?a", "local:id?b"]],
     ["keys that differ after a #", ["local:id#a", "local:id#b"]],
     ["names that differ before a colon", ["shop:id", "tracker:id"]],
