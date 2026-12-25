@@ -2,7 +2,12 @@ import type { PolicyDefinition } from "@opencookie-dev/core";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 
-import { bootstrapOpenCookie, bootstrapOpenCookieFromHead } from "./index.js";
+import {
+  bootstrapOpenCookie,
+  bootstrapOpenCookieFromHead,
+  type BootstrapOpenCookieOptions,
+  type VanillaGoogleConsentModeOptions,
+} from "./index.js";
 
 // The bootstrap hands its googleConsentMode option to the Consent Mode
 // broadcaster, so a wait time the broadcaster refuses still sends the
@@ -153,5 +158,115 @@ describe("a wait time refused from <head> while the page is parsing", () => {
     expect(calls).toEqual([DEFAULT]);
     expect(document.querySelector("[data-oc-root]")).toBeNull();
     window.close();
+  });
+});
+
+// Google applies no restriction to a consent type nobody has set. So a start
+// that is refused for any reason, not only for its Consent Mode options, sends
+// the all-denied default first.
+const MAPPED = { analyticsStoragePurposeIds: ["analytics"] };
+const OTHER_REFUSALS: readonly (readonly [
+  string,
+  Partial<BootstrapOpenCookieOptions>,
+  Partial<VanillaGoogleConsentModeOptions>,
+  string,
+])[] = [
+  ["no mapping", {}, {}, "exactly one of mapping and purposeMapping"],
+  [
+    "both mappings",
+    {},
+    { mapping: {}, purposeMapping: MAPPED },
+    "exactly one of mapping and purposeMapping",
+  ],
+  [
+    "a mapping with an invalid identifier",
+    {},
+    { mapping: { analyticsStorageResourceIds: ["track\u200Ber"] } },
+    "resource mapping is invalid",
+  ],
+  [
+    "a blank policy version",
+    { policyVersion: " " },
+    { purposeMapping: MAPPED },
+    "Policy version cannot be blank.",
+  ],
+  [
+    "a consent duration of 0",
+    { consentDurationMs: 0 },
+    { purposeMapping: MAPPED },
+    "Consent duration must be a positive safe integer.",
+  ],
+  [
+    "a signal for an unknown purpose",
+    { globalPrivacyControl: { purposeIds: ["unknown"] } },
+    { purposeMapping: MAPPED },
+    "globalPrivacyControl.purposeIds must name purposes of the policy.",
+  ],
+  [
+    "a link that is not one",
+    { links: [{ href: "", label: "" }] },
+    { purposeMapping: MAPPED },
+    "link",
+  ],
+];
+
+describe("a start the bootstrap refuses for another reason", () => {
+  it.each(OTHER_REFUSALS)(
+    "sends one all-denied default, then refuses %s",
+    async (_label, options, google, message) => {
+      for (const start of [
+        async (configured: BootstrapOpenCookieOptions) => {
+          await Promise.resolve();
+          return bootstrapOpenCookie(configured);
+        },
+        bootstrapOpenCookieFromHead,
+      ]) {
+        const { calls, gtag } = recorder();
+        const { document, window } = parsedPage();
+
+        await expect(
+          start({
+            document,
+            googleConsentMode: { ...google, command: gtag },
+            policyDefinition: POLICY,
+            ...options,
+          }),
+        ).rejects.toThrow(message);
+        expect(calls).toEqual([DEFAULT]);
+        expect(document.querySelector("[data-oc-root]")).toBeNull();
+        window.close();
+      }
+    },
+  );
+
+  it("sends the default when bootstrapOpenCookie runs before the body exists", () => {
+    const { calls, gtag } = recorder();
+    const { document, window } = parsingHead();
+
+    expect(() =>
+      bootstrapOpenCookie({
+        document,
+        googleConsentMode: { command: gtag, purposeMapping: MAPPED },
+        policyDefinition: POLICY,
+      }),
+    ).toThrow("requires a browser document with a body");
+    expect(calls).toEqual([DEFAULT]);
+    window.close();
+  });
+
+  it("calls nothing where there is no page", async () => {
+    const { calls, gtag } = recorder();
+    const options = {
+      googleConsentMode: { command: gtag, purposeMapping: MAPPED },
+      policyDefinition: POLICY,
+    };
+
+    expect(() => bootstrapOpenCookie(options)).toThrow(
+      "requires a browser document",
+    );
+    await expect(bootstrapOpenCookieFromHead(options)).rejects.toThrow(
+      "requires a browser document",
+    );
+    expect(calls).toEqual([]);
   });
 });
