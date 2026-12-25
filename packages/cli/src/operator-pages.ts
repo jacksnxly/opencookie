@@ -1,4 +1,5 @@
 import { escapeHtml } from "./operator-escape.js";
+import { shownName } from "./shown-name.js";
 import type { SiteRegistry } from "./site-registry.js";
 
 /**
@@ -130,6 +131,8 @@ export function classifyForm(options: {
     `<label>${escapeHtml(label)} ${input}</label>`;
   return `<form method="post" action="/sites/${encodeURIComponent(options.site)}/findings/classify">
       ${hiddenFormToken(options.formToken)}
+      <fieldset>
+      <legend>${escapeHtml(`${options.kind} ${shownName(options.name)}`)}</legend>
       <input type="hidden" name="nameJson" value="${escapeHtml(JSON.stringify(options.name))}">
       <input type="hidden" name="kind" value="${escapeHtml(options.kind)}">
       ${field("Purpose", '<input name="purpose" required>')}
@@ -149,6 +152,7 @@ export function classifyForm(options: {
       )}
       ${field("Strictly necessary", '<input type="checkbox" name="necessary" value="yes">')}
       <button type="submit">Record this decision</button>
+      </fieldset>
     </form>`;
 }
 

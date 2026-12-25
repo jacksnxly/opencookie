@@ -12,6 +12,7 @@ import {
   type FindingKind,
   type FindingsInventory,
 } from "./findings.js";
+import { shownName } from "./shown-name.js";
 import { scanHtml } from "./html-scan.js";
 import { scanHar, type SessionScanObservation } from "./har-scan.js";
 import { scanStorageSnapshot } from "./storage-scan.js";
@@ -214,7 +215,7 @@ function describeFinding(finding: Finding): readonly string[] {
       ? ""
       : ` -> ${finding.decision.purposeId}${finding.decision.necessary ? ", necessary" : ""} decided ${finding.decision.decidedAt}`;
   const lines = [
-    `${finding.kind} ${finding.name} [${finding.classification}, ${finding.uncertainty}]${decision}`,
+    `${finding.kind} ${shownName(finding.name)} [${finding.classification}, ${finding.uncertainty}]${decision}`,
   ];
   if (finding.decision !== undefined) {
     const { categoryIds, cleanup, disclosure, retention, service, vendor } =
@@ -501,12 +502,12 @@ async function run(
     }
     for (const observation of optional) {
       ports.writeLine(
-        `loaded after rejection: ${observation.kind} ${observation.name}`,
+        `loaded after rejection: ${observation.kind} ${shownName(observation.name)}`,
       );
     }
     for (const observation of undecided) {
       ports.writeLine(
-        `not decided: ${observation.kind} ${observation.name}. Classify it, or it is neither allowed nor blocked by any decision.`,
+        `not decided: ${observation.kind} ${shownName(observation.name)}. Classify it, or it is neither allowed nor blocked by any decision.`,
       );
     }
     ports.writeLine(
@@ -608,7 +609,7 @@ async function run(
       );
     }
     await writeInventory(ports, classified.inventory);
-    ports.writeLine(`Classified ${kind} ${name} as ${purposeId}.`);
+    ports.writeLine(`Classified ${kind} ${shownName(name)} as ${purposeId}.`);
     return { ok: true };
   }
 
