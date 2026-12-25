@@ -37,3 +37,10 @@ minimumReleaseAgeExclude:
   - tar@8.0.5
 preferWorkspacePackages: false
 saveWorkspaceProtocol: rolling
+patchedDependencies:
+  # The full mutation run stopped before its first mutant: Stryker sent the type
+  # checker every mutant with the ids of its covering tests in one message, longer
+  # than a Node string can be. The patch leaves those ids out, as
+  # https://github.com/stryker-mutator/stryker-js/pull/6320 proposes (Apache-2.0).
+  # Drop it once the installed Stryker has that change.
+  "@stryker-mutator/core@10.1.1": patches/@stryker-mutator__core@10.1.1.patch

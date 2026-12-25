@@ -1,0 +1,29 @@
+diff --git a/dist/src/checker/checker-facade.js b/dist/src/checker/checker-facade.js
+index 7c57e974180853299f076c3a157bfc83c022f3a5..8af5196f65fdd4b9e4b370628b89a5574b9df77b 100644
+--- a/dist/src/checker/checker-facade.js
++++ b/dist/src/checker/checker-facade.js
+@@ -2,9 +2,14 @@ import { ResourceDecorator } from '../concurrent/index.js';
+ function toMap(mutantRunPlans) {
+     return new Map(mutantRunPlans.map((mutant) => [mutant.mutant.id, mutant]));
+ }
++// Checkers decide on the mutated code alone and do not need the ids of the tests.
++function toCheckerMutant({ mutant }) {
++    const { coveredBy, killedBy, ...checkerMutant } = mutant;
++    return checkerMutant;
++}
+ export class CheckerFacade extends ResourceDecorator {
+     async check(checkerName, mutantRunPlans) {
+-        const innerCheckerResult = Object.entries(await this.innerResource.check(checkerName, mutantRunPlans.map((mr) => mr.mutant)));
++        const innerCheckerResult = Object.entries(await this.innerResource.check(checkerName, mutantRunPlans.map(toCheckerMutant)));
+         // Check if the checker returned all the mutants that was given
+         // When a mutant is missing this will be found in the map underneath
+         const mutantRunPlanMap = toMap(mutantRunPlans);
+@@ -26,7 +31,7 @@ export class CheckerFacade extends ResourceDecorator {
+         return results;
+     }
+     async group(checkerName, mutantRunPlans) {
+-        const mutantIdGroups = await this.innerResource.group(checkerName, mutantRunPlans.map((mr) => mr.mutant));
++        const mutantIdGroups = await this.innerResource.group(checkerName, mutantRunPlans.map(toCheckerMutant));
+         // Check if the checker returned all the mutants that was given
+         // When a mutant is missing this will be found in the map underneath
+         const mutantRunPlanMap = toMap(mutantRunPlans);
