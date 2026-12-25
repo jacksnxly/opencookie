@@ -88,14 +88,15 @@ export async function mutatedFiles(config, root) {
   return [...new Set(files)].sort();
 }
 
-/** What tells one mutant of a file from another, in Stryker's report. */
-export function mutantKey({
-  location: { end, start },
-  mutatorName,
-  replacement,
-}) {
+/**
+ * What tells one mutant of a file from another, in Stryker's report. A mutant
+ * that only a report ignores is another one, so no setting can leave it out.
+ */
+export function mutantKey({ location, mutatorName, replacement, status }) {
+  const { end, start } = location;
   const range = [start.line, start.column, end.line, end.column].join(":");
-  return `${range} ${mutatorName} ${replacement}`;
+  const ignored = status === "Ignored" ? "ignored " : "";
+  return `${ignored}${range} ${mutatorName} ${replacement}`;
 }
 
 /** The mutants Stryker makes of each file, without running a test. */
@@ -114,7 +115,7 @@ export async function listMutants(root, files) {
     isDebugEnabled: () => false,
     warn: silent,
   });
-  // Mutants that settings ignore are in a report too, so this needs none.
+  // No mutator is left out; a mutant is ignored only by a comment in the file.
   const options = { excludedMutations: [], ignorers: [], plugins: null };
   // Stryker counts lines and columns from 0, its report from 1.
   const shift = ({ column, line }) => ({ column: column + 1, line: line + 1 });

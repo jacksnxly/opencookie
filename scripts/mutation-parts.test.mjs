@@ -127,13 +127,19 @@ const at = (line) => ({
   mutatorName: "BooleanLiteral",
   replacement: "false",
 });
-const listed = (count) =>
-  Array.from({ length: count }, (_, index) => mutantKey(at(index))).sort();
+const listed = (count, ignored = 0) =>
+  Array.from({ length: count }, (_, index) =>
+    mutantKey({
+      ...at(index),
+      // A comment in the source told the tool to leave out the last ones.
+      status: index < count - ignored ? undefined : "Ignored",
+    }),
+  ).sort();
 const expected = {
   "src/a.ts": listed(89),
   "src/b.ts": listed(5),
   "src/c.ts": listed(12),
-  "src/d.ts": listed(7),
+  "src/d.ts": listed(7, 4),
   "src/types.ts": [],
 };
 const mutants = (counts) =>
@@ -269,6 +275,13 @@ for (const [setting, value] of [
     `rest: ran with other settings: ${setting}`,
   );
 }
+fails(
+  "a mutant that a setting left out",
+  ({ two }) => {
+    two.files["src/c.ts"].mutants[0].status = "Ignored";
+  },
+  "src/c.ts: not each of its 12 mutants has one result",
+);
 fails(
   "a file counted twice",
   ({ rest }) => {
