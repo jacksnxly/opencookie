@@ -178,6 +178,20 @@ function parseFindingPattern(
 }
 
 /**
+ * An address's identity without its kind: its origin and path. Undefined for
+ * any other name. A storage key such as `shop:id` parses as a URL too, but one
+ * without an origin, so its scheme would be lost.
+ */
+function urlIdentity(name: string): string | undefined {
+  try {
+    const { origin, pathname } = new URL(name);
+    return origin === "null" ? undefined : `${origin}${pathname}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * What makes two sightings the same resource.
  *
  * A tag is routinely cache-busted, so the query string of an address changes
@@ -185,23 +199,8 @@ function parseFindingPattern(
  * and path, and everything else, such as a cookie name, is compared exactly.
  * The full address is still what the finding records.
  */
-/** A URL's identity without its kind, or undefined for a name that is not one. */
-function urlIdentity(name: string): string | undefined {
-  try {
-    const url = new URL(name);
-    return `${url.origin}${url.pathname}`;
-  } catch {
-    return undefined;
-  }
-}
-
 function resourceIdentity(kind: FindingKind, name: string): string {
-  try {
-    const url = new URL(name);
-    return `${kind}\u001f${url.origin}${url.pathname}`;
-  } catch {
-    return `${kind}\u001f${name}`;
-  }
+  return `${kind}\u001f${urlIdentity(name) ?? name}`;
 }
 
 /**
