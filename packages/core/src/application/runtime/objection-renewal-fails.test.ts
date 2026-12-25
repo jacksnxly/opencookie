@@ -14,10 +14,14 @@ import { completeTestPolicyDefinition } from "../../testing/policy-test-fixtures
 // refusal stored there must outlive a later one that cannot be saved.
 
 /** A browser's storage that can be full, and the pages that load over it. */
-function browser(region: string, optOutPurposeIds = ["analytics"]) {
+function browser(
+  region: string,
+  optOutPurposeIds = ["analytics"],
+  purposeIds = ["analytics", "marketing"],
+) {
   const catalogue = definePolicy(
     completeTestPolicyDefinition({
-      purposes: [{ id: "analytics" }, { id: "marketing" }],
+      purposes: purposeIds.map((id) => ({ id })),
     }),
   );
   if (!catalogue.ok) throw new Error("Policy must be valid.");
@@ -220,6 +224,26 @@ describe("a refusal that cannot be saved over a stored one", () => {
       // A page confirms a stored grant with a write.
       disk.full = false;
       await expect(permitted()).resolves.toEqual(["marketing"]);
+    }
+  });
+
+  it("still clears a stored choice that permits a purpose the default does not", async () => {
+    for (const again of ["rejectAll", "withdrawConsent"] as const) {
+      const { disk, items, load } = browser(
+        "US-CA",
+        ["analytics", "comfort"],
+        ["analytics", "comfort", "marketing"],
+      );
+      await (await load()).savePreferences(["marketing"]);
+
+      disk.now += 5_000;
+      disk.full = true;
+      const client = await load();
+      await expect(client[again]()).resolves.toMatchObject({
+        outcome: "degraded",
+      });
+      expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+      expect(items.size, again).toBe(0);
     }
   });
 
