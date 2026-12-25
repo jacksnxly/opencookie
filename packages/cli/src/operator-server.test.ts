@@ -1812,6 +1812,13 @@ describe("deciding what a finding is, from the console", () => {
       const form = page.body
         .split("<form ")
         .filter((part) => part.includes("/findings/classify"))[picked];
+      const shown = [
+        "&quot;local:a\\nb&quot;",
+        "&quot;local:a\\rb&quot;",
+        "&quot;local:a\\r\\nb&quot;",
+      ][picked];
+      expect(form).toContain(`<legend>storage ${shown ?? ""}</legend>`);
+      expect(page.body).toContain(`<li>storage ${shown ?? ""} [unclassified`);
       const sent = new URLSearchParams(decision);
       sent.delete("name");
       for (const [, field = "", value = ""] of (form ?? "").matchAll(
