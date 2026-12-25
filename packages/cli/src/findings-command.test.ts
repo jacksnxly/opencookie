@@ -253,6 +253,29 @@ describe("findings command", () => {
 });
 
 describe("findings classify command", () => {
+  it("spells out a line break in a name it lists or classifies", async () => {
+    const [observation] = JSON.parse(observationsDocument()) as unknown[];
+    const test = harness({
+      [OBSERVATIONS]: JSON.stringify([
+        { ...(observation as object), kind: "storage", name: "local:a\nb" },
+      ]),
+    });
+    await runFindingsCommand(test.ports, ["import", "--from", OBSERVATIONS]);
+    const classified = await runFindingsCommand(test.ports, [
+      "classify",
+      ...["--kind", "storage", "--name", "local:a\nb"],
+      ...["--purpose", "analytics", "--vendor", "Example", "--service", "Tag"],
+      ...["--category", "usage-data", "--cleanup", "deleted"],
+      ...["--disclosure", "Counts visits.", "--retention", "session"],
+    ]);
+    await runFindingsCommand(test.ports, ["list"]);
+
+    expect(classified.ok).toBe(true);
+    const shown = test.lines.join("\n");
+    expect(shown).toContain('Classified storage "local:a\\nb" as analytics.');
+    expect(shown).toContain('storage "local:a\\nb" [classified, observed]');
+  });
+
   it("classifies an imported finding and shows the decision when listing", async () => {
     const test = harness({ [OBSERVATIONS]: observationsDocument() });
     await runFindingsCommand(test.ports, ["import", "--from", OBSERVATIONS]);
