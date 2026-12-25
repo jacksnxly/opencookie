@@ -115,6 +115,9 @@ export function sitesPage(
  * Every field the domain requires is asked for by name, so an operator is
  * never told afterwards that something was missing which the page never
  * offered.
+ *
+ * The name is sent as JSON: a browser rewrites a line break in a form field,
+ * and a changed name could be another finding's.
  */
 export function classifyForm(options: {
   readonly cleanups: readonly string[];
@@ -127,7 +130,7 @@ export function classifyForm(options: {
     `<label>${escapeHtml(label)} ${input}</label>`;
   return `<form method="post" action="/sites/${encodeURIComponent(options.site)}/findings/classify">
       ${hiddenFormToken(options.formToken)}
-      <input type="hidden" name="name" value="${escapeHtml(options.name)}">
+      <input type="hidden" name="nameJson" value="${escapeHtml(JSON.stringify(options.name))}">
       <input type="hidden" name="kind" value="${escapeHtml(options.kind)}">
       ${field("Purpose", '<input name="purpose" required>')}
       ${field("Vendor", '<input name="vendor" required>')}

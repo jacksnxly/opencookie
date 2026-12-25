@@ -831,6 +831,16 @@ async function evidenceAction(
   };
 }
 
+/** The name the console's form sent as JSON, or blank when it is not a name. */
+function encodedName(value: string): string {
+  try {
+    const name: unknown = JSON.parse(value);
+    return typeof name === "string" ? name : "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Records one decision about one finding.
  *
@@ -847,9 +857,13 @@ async function classifyAction(
     const value = values.get(field)?.[0];
     return value === undefined ? [] : [`--${field}`, value];
   };
+  // The form sends the name as JSON; a script may send it as it is.
+  const nameJson = values.get("nameJson")?.[0];
   const args = [
     "classify",
-    ...only("name"),
+    ...(nameJson === undefined
+      ? only("name")
+      : ["--name", encodedName(nameJson)]),
     ...only("kind"),
     ...only("purpose"),
     ...only("vendor"),
