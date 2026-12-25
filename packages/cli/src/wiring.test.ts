@@ -354,6 +354,49 @@ describe("autonomous framework wiring", () => {
     expect(fixture.files).toEqual(before);
   });
 
+  it.each([
+    ["shortened", (checksum: string) => checksum.slice(0, -1)],
+    ["emptied", () => ""],
+  ])(
+    "names the right checksum when an earlier loader's was %s",
+    async (_, change) => {
+      const fixture = await plainHtmlWiredBy("0.1.0", LOADER_0_1_0);
+      const page = fixture.files.get("index.html") ?? "";
+      const edited = page.replace(LOADER_0_1_0, change(LOADER_0_1_0));
+      fixture.files.set("index.html", edited);
+      await expect(
+        initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+      ).rejects.toMatchObject({
+        hint: expect.stringContaining(LOADER_0_1_0) as string,
+        paths: ["index.html"],
+      });
+      expect(fixture.files.get("index.html")).toBe(edited);
+    },
+  );
+
+  it("refuses a malformed checksum on a release it does not know", async () => {
+    const fixture = await plainHtmlWiredBy("99.0.0", OTHER_CHECKSUM);
+    const page = fixture.files.get("index.html") ?? "";
+    fixture.files.set("index.html", page.replace(OTHER_CHECKSUM, "sha384-a"));
+    await expect(
+      initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+    ).rejects.toMatchObject({ paths: ["index.html"] });
+  });
+
+  it("compares only the loader it set up, not a script elsewhere on the page", async () => {
+    const fixture = await plainHtmlWiredBy("0.1.0", LOADER_0_1_0);
+    const page = fixture.files.get("index.html") ?? "";
+    const [loader = ""] = /<script defer.*<\/script>/u.exec(page) ?? [];
+    const inert = loader.replace(LOADER_0_1_0, OTHER_CHECKSUM);
+    fixture.files.set(
+      "index.html",
+      page.replace("<h1>Shop</h1>", `<h1>Shop</h1>\n<svg>${inert}</svg>`),
+    );
+    await expect(
+      initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+    ).resolves.toEqual({ framework: "plain-html", status: "unchanged" });
+  });
+
   it("names the right checksum when this release's loader was changed", async () => {
     const fixture = fixturePorts({
       "index.html": "<!doctype html>\n<body>\n<h1>Shop</h1>\n</body>\n",
