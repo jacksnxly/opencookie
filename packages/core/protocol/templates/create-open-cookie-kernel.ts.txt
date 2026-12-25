@@ -2571,8 +2571,8 @@ export function createOpenCookieKernel(
     // since a later page may be in a listed region: it grants less than one
     // purpose. An older choice still under way, one that has not failed, would
     // land its write over it, so then nothing stays.
-    const { optOut: defaults = tracked.every((active) => active.z) ? [""] : EMPTY } =
-      context;
+    const defaults =
+      context.optOut ?? (tracked.every((active) => active.z) ? [""] : EMPTY);
     const keeps = (state: PersistedConsentState) => {
       const { record } = state;
       const granted = record && grantedPurposeIds(record);
