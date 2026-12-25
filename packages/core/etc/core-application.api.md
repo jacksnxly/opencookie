@@ -561,7 +561,6 @@ export interface DecisionReader {
 export interface DecisionStore extends DecisionReader {
     readonly clear: () => Promise<void>;
     readonly clearIfCurrent: (expected: PersistedConsentState) => Promise<DecisionStoreConditionalClearResult>;
-    // (undocumented)
     readonly compareAndSet: (expected: PersistedConsentState | null, candidate: PersistedConsentState) => Promise<DecisionStoreWriteResult>;
 }
 

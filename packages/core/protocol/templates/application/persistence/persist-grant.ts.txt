@@ -39,6 +39,11 @@ export interface DecisionStore extends DecisionReader {
   readonly clearIfCurrent: (
     expected: PersistedConsentState,
   ) => Promise<DecisionStoreConditionalClearResult>;
+  /**
+   * Stores `candidate` while the durable state still equals `expected`. A
+   * rejection is final: the candidate must not be stored after it. A request
+   * that timed out can still complete, so settle its outcome before rejecting.
+   */
   readonly compareAndSet: (
     expected: PersistedConsentState | null,
     candidate: PersistedConsentState,
