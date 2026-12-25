@@ -2485,6 +2485,16 @@ function isPlainLoaderBlock(
   return wrong === undefined && loaders.length === 1;
 }
 
+/** Whether a script is a drop-in loader the site added itself. */
+function isOwnLoader(node: MarkupNode): boolean {
+  if (node.tagName !== "script") return false;
+  const attributes = markupAttributes(node);
+  return (
+    /(?:^|\/)auto\.iife\.js(?:[?#]|$)/u.test(attributes.get("src") ?? "") &&
+    [...attributes.keys()].some((name) => name.startsWith("data-oc-"))
+  );
+}
+
 function isPlainHtmlWired(content: string, assets: PlainHtmlAssets): boolean {
   const root = parseMarkup(content, false);
   const body = markupVisits(root).filter(({ node }) => node.tagName === "body");
@@ -3367,6 +3377,12 @@ async function plainHtmlWiring(
   )
     return { edits: [], files: [] };
   const root = parseMarkup(content, false);
+  if (markupVisits(root).some(({ node }) => isOwnLoader(node))) {
+    throw new CliConflictError(
+      [path],
+      "The page already has an OpenCookie script that init did not add. Keep it and leave out init, or remove it first.",
+    );
+  }
   const bodies = markupVisits(root).filter(
     ({ node }) => node.tagName === "body",
   );
