@@ -1512,23 +1512,37 @@ test("limits the Nuxt self-reference exception to its two packed-consumer fixtur
   });
 });
 
+// It compiles into a folder of its own: the packages' build folders are what
+// the other script tests, and a second run of them, read.
 test("emits a portable public declaration for the Nuxt module", () => {
   const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
   const compiler = fileURLToPath(
     new URL("../node_modules/typescript/bin/tsc", import.meta.url),
   );
-  const result = spawnSync(
-    process.execPath,
-    [
-      compiler,
-      "--build",
-      "packages/adapters/nuxt",
-      "--pretty",
-      "false",
-      "--force",
-    ],
-    { cwd: repositoryRoot, encoding: "utf8" },
-  );
+  const output = mkdtempSync(join(tmpdir(), "opencookie-nuxt-declaration-"));
+  try {
+    const result = spawnSync(
+      process.execPath,
+      [
+        compiler,
+        "--project",
+        "packages/adapters/nuxt",
+        "--outDir",
+        output,
+        "--tsBuildInfoFile",
+        join(output, "nuxt.tsbuildinfo"),
+        "--pretty",
+        "false",
+      ],
+      { cwd: repositoryRoot, encoding: "utf8" },
+    );
 
-  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+    assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+    assert.match(
+      readFileSync(join(output, "index.d.ts"), "utf8"),
+      /openCookieNuxtModule: NuxtModule</u,
+    );
+  } finally {
+    rmSync(output, { force: true, recursive: true });
+  }
 });
