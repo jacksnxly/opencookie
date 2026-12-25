@@ -222,8 +222,12 @@ describe("findings import boundary", () => {
   });
 
   // A name with a colon parses as a URL that has no origin.
-  it("keeps two storage names apart that differ only before a colon", () => {
-    const names = ["shop:id", "tracker:id"];
+  it.each([
+    ["one key in both stores", ["local:visitor", "session:visitor"]],
+    ["keys that differ after a ?", ["local:id?a", "local:id?b"]],
+    ["keys that differ after a #", ["local:id#a", "local:id#b"]],
+    ["names that differ before a colon", ["shop:id", "tracker:id"]],
+  ])("keeps two storage names apart: %s", (_label, names) => {
     const inventory = importOrThrow(
       emptyFindingsInventory(),
       names.map((name) => ({ ...OBSERVATION, kind: "storage", name })),
