@@ -450,15 +450,24 @@ export interface BootstrappedOpenCookie extends MountedOpenCookie {
   readonly client: OpenCookie;
 }
 
+const NEEDS_BODY =
+  "bootstrapOpenCookie requires a browser document with a body.";
+
 /** A Consent Mode broadcaster whose denied default is already sent. */
 interface EstablishedGoogleConsentMode {
   readonly broadcaster: GoogleConsentModeBroadcaster;
   readonly signals: GoogleSignalMapping;
 }
 
+/**
+ * Sends the denied default as soon as the page is known. Google applies no
+ * restriction to a consent type nobody has set, so it precedes every check
+ * that can refuse the start, the mapping's included.
+ */
 function establishGoogleConsentMode(
-  configured: VanillaGoogleConsentModeOptions,
-): GoogleConsentModeBroadcaster {
+  configured: VanillaGoogleConsentModeOptions | undefined,
+): EstablishedGoogleConsentMode | undefined {
+  if (configured === undefined) return undefined;
   const broadcaster = createGoogleConsentModeBroadcaster(configured);
   const defaults = broadcaster.establishDeniedDefaults();
   if (defaults.status !== "sent") {
@@ -466,7 +475,7 @@ function establishGoogleConsentMode(
       `Google Consent Mode defaults failed with status ${defaults.status}.`,
     );
   }
-  return broadcaster;
+  return { broadcaster, signals: captureGoogleSignals(configured) };
 }
 
 function requireGoogleBroadcast(
@@ -552,19 +561,14 @@ function installedPolicySnapshot(
 
 /** Prepares generic core composition for the shared browser owner. @internal */
 export function prepareVanillaBrowserRuntime(
-  options: BootstrapOpenCookieOptions = {},
-  establishedGoogleConsentMode?: EstablishedGoogleConsentMode,
+  options: BootstrapOpenCookieOptions,
+  establishedGoogleConsentMode: EstablishedGoogleConsentMode | undefined,
 ): VanillaBrowserRuntimeOptions {
   assertBootstrapOptions(options);
   const consentDurationMs = configuredConsentDuration(options);
-  const document = resolveDocument(
-    options.document,
-    "bootstrapOpenCookie requires a browser document with a body.",
-  );
+  const document = resolveDocument(options.document, NEEDS_BODY);
   if (document.querySelector("body") === null) {
-    throw new Error(
-      "bootstrapOpenCookie requires a browser document with a body.",
-    );
+    throw new Error(NEEDS_BODY);
   }
   // The copy for the page's language, chosen once: the banner shows it, and
   // each decision records its language.
@@ -698,16 +702,7 @@ export function prepareVanillaBrowserRuntime(
           "The OpenCookie bootstrap resource policy is invalid.",
         );
       }
-      // The head route has sent the default and captured the mapping already.
-      const configuredGoogleConsentMode =
-        establishedGoogleConsentMode === undefined
-          ? options.googleConsentMode
-          : undefined;
-      const googleSignals =
-        establishedGoogleConsentMode?.signals ??
-        (configuredGoogleConsentMode === undefined
-          ? undefined
-          : captureGoogleSignals(configuredGoogleConsentMode));
+      const googleSignals = establishedGoogleConsentMode?.signals;
       // A container that serves several purposes stays allowed while any one
       // is permitted, so a signal mapped to it would be granted for all.
       if (googleSignals !== undefined && "resources" in googleSignals) {
@@ -754,11 +749,7 @@ export function prepareVanillaBrowserRuntime(
         const accessReconciler = createAccessEnforcementReconciler({
           resources: controllers,
         });
-        const googleConsentMode =
-          establishedGoogleConsentMode?.broadcaster ??
-          (configuredGoogleConsentMode === undefined
-            ? undefined
-            : establishGoogleConsentMode(configuredGoogleConsentMode));
+        const googleConsentMode = establishedGoogleConsentMode?.broadcaster;
         const enforce = (plan: EffectiveAccessPlan): Promise<void> =>
           runWhileActive(async () => {
             const result = await accessReconciler.reconcile(
@@ -850,42 +841,41 @@ export function prepareVanillaBrowserRuntime(
  * Creates a persistent client and mounts the default accessible interface.
  * The starter catalogue contains one optional analytics purpose and must be
  * replaced with the site's real disclosures before production use.
+ * With `googleConsentMode`, the denied default is sent first, so a start that
+ * is refused for any reason leaves Consent Mode denied.
  *
  * @public
  */
 export function bootstrapOpenCookie(
   options: BootstrapOpenCookieOptions = {},
 ): BootstrappedOpenCookie {
-  assertBootstrapOptions(options);
-  return createVanillaBrowserRuntime(prepareVanillaBrowserRuntime(options));
+  resolveDocument(options.document, NEEDS_BODY);
+  return createVanillaBrowserRuntime(
+    prepareVanillaBrowserRuntime(
+      options,
+      establishGoogleConsentMode(options.googleConsentMode),
+    ),
+  );
 }
 
 /**
  * Bootstraps from a script in `<head>`. The denied Google Consent Mode default
  * is sent in the calling task, before any later script can push a measurement
  * command; the rest waits until the document is parsed, so every declared
- * resource is found. A failure after the default leaves Consent Mode denied.
- * An invalid Google mapping rejects before anything is sent.
+ * resource is found. A start refused for any reason, an invalid Google mapping
+ * included, leaves Consent Mode denied.
  *
  * @public
  */
 export async function bootstrapOpenCookieFromHead(
   options: BootstrapOpenCookieOptions = {},
 ): Promise<BootstrappedOpenCookie> {
-  assertBootstrapOptions(options);
   const document = resolveDocument(
     options.document,
     "bootstrapOpenCookieFromHead requires a browser document.",
   );
-  const configured = options.googleConsentMode;
-  let established: EstablishedGoogleConsentMode | undefined;
-  if (configured !== undefined) {
-    const signals = captureGoogleSignals(configured);
-    established = {
-      broadcaster: establishGoogleConsentMode(configured),
-      signals,
-    };
-  }
+  const established = establishGoogleConsentMode(options.googleConsentMode);
+  assertBootstrapOptions(options);
   if (document.readyState === "loading") {
     await new Promise((resolve) => {
       document.addEventListener("DOMContentLoaded", resolve, { once: true });

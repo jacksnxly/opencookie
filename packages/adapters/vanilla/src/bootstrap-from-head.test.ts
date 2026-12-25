@@ -120,7 +120,7 @@ describe("bootstrapOpenCookieFromHead", () => {
     window.close();
   });
 
-  it("sends nothing when the Google mapping is invalid", async () => {
+  it("sends only the denied default when the Google mapping is invalid", async () => {
     const { calls, document, gtag, window } = parsingHead();
 
     await expect(
@@ -133,7 +133,7 @@ describe("bootstrapOpenCookieFromHead", () => {
         },
       }),
     ).rejects.toThrow("Google Consent Mode resource mapping is invalid");
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([DENIED_DEFAULT]);
     window.close();
   });
 });
