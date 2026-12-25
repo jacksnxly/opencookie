@@ -497,6 +497,56 @@ describe("autonomous framework wiring", () => {
     ).resolves.toEqual({ framework: "plain-html", status: "unchanged" });
   });
 
+  const OWN_LOADER = `<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.0/dist/auto.iife.js" crossorigin="anonymous" data-oc-policy-version="1" data-oc-storage-key="shop" data-oc-purpose-id="analytics"></script>`;
+
+  it.each([
+    ["in the body", `<body>\n${OWN_LOADER}\n</body>`],
+    ["in the head", `<head>${OWN_LOADER}</head>\n<body></body>`],
+    [
+      "from the site itself",
+      `<body>\n${OWN_LOADER.replace(/https:.*dist/u, "/js")}\n</body>`,
+    ],
+    [
+      "with a query",
+      `<body>\n${OWN_LOADER.replace("iife.js", "iife.js?v=2")}\n</body>`,
+    ],
+  ])(
+    "adds no second loader to a page that has its own %s",
+    async (_, markup) => {
+      const page = `<!doctype html>\n${markup}\n`;
+      const fixture = fixturePorts({ "index.html": page });
+      await expect(
+        initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+      ).rejects.toMatchObject({
+        hint: expect.stringContaining(
+          "already has an OpenCookie script",
+        ) as string,
+        paths: ["index.html"],
+      });
+      expect(Object.fromEntries(fixture.files)).toEqual({ "index.html": page });
+    },
+  );
+
+  it.each([
+    ["in a comment", `<!-- ${OWN_LOADER} -->`],
+    [
+      "of the same file name without settings",
+      '<script src="/js/auto.iife.js"></script>',
+    ],
+    [
+      "with settings but another file",
+      OWN_LOADER.replace("auto.iife.js", "index.js"),
+    ],
+  ])("sets up a page with a script %s", async (_, markup) => {
+    const fixture = fixturePorts({
+      "index.html": `<!doctype html>\n<body>\n${markup}\n</body>\n`,
+    });
+    await initializeProject(fixture.ports, { projectRoot: "/app", yes: true });
+    expect(fixture.files.get("index.html")).toContain(
+      "<!-- opencookie:init:script -->",
+    );
+  });
+
   it("leaves a SvelteKit layout wired by an earlier release unchanged", async () => {
     const layout = `<!-- opencookie:init:generated -->\n<script lang="ts">\n  // opencookie:init:import\n  import OpenCookieProvider from "$lib/OpenCookieProvider.svelte";\n  // /opencookie:init:import\n  let { children } = $props();\n</script>\n\n<OpenCookieProvider>\n  {@render children()}\n</OpenCookieProvider>\n<!-- /opencookie:init:generated -->\n`;
     const fixture = fixturePorts({
