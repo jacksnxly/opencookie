@@ -8,6 +8,17 @@ import {
   type VanillaGoogleConsentModeOptions,
 } from "./index.js";
 
+const DENIED_DEFAULT = [
+  "consent",
+  "default",
+  {
+    ad_personalization: "denied",
+    ad_storage: "denied",
+    ad_user_data: "denied",
+    analytics_storage: "denied",
+  },
+];
+
 // The tags inside a tag manager's container read Consent Mode, so each
 // signal follows the purposes it stands for, not whether the container, which
 // serves several purposes, loaded.
@@ -120,7 +131,7 @@ describe("Consent Mode mapped to purposes on the bootstrap", () => {
         policyDefinition: POLICY,
       }),
     ).toThrow(/container.*purposeMapping/u);
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([DENIED_DEFAULT]);
     expect(document.querySelector("[data-oc-root]")).toBeNull();
     window.close();
   });
@@ -141,7 +152,7 @@ describe("Consent Mode mapped to purposes on the bootstrap", () => {
           policyDefinition: POLICY,
         }),
       ).toThrow(TypeError);
-      expect(calls).toEqual([]);
+      expect(calls).toEqual([DENIED_DEFAULT]);
       window.close();
     }
   });

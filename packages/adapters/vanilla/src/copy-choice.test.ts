@@ -20,6 +20,17 @@ import {
 } from "./index.js";
 import { createTestClient } from "./index.test-helpers.js";
 
+const DENIED_DEFAULT = [
+  "consent",
+  "default",
+  {
+    ad_personalization: "denied",
+    ad_storage: "denied",
+    ad_user_data: "denied",
+    analytics_storage: "denied",
+  },
+];
+
 // How a list of copies meets the page's <html lang> beyond the locked
 // contract: the whole lookup ladder, a tag written with spaces, a restart for
 // a new language, and every entry point refusing a list before it inserts or
@@ -271,7 +282,7 @@ describe("a list every entry point refuses before it inserts anything", () => {
   );
 
   it.each(refusals)(
-    "bootstrapOpenCookieFromHead refuses %s before it sends the Consent Mode default",
+    "bootstrapOpenCookieFromHead refuses %s after only the denied Consent Mode default",
     async (_, copy, message) => {
       const { document, window } = page("de");
       const calls: unknown[][] = [];
@@ -287,7 +298,7 @@ describe("a list every entry point refuses before it inserts anything", () => {
           },
         }),
       ).rejects.toThrow(message);
-      expect(calls).toEqual([]);
+      expect(calls).toEqual([DENIED_DEFAULT]);
       expect(nothingInserted(document)).toEqual({ root: null, style: null });
       window.close();
     },

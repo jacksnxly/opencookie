@@ -21,6 +21,17 @@ import {
 } from "./index.js";
 import { defaultBrowserStorage } from "./product-composition.js";
 
+const DENIED_DEFAULT = [
+  "consent",
+  "default",
+  {
+    ad_personalization: "denied",
+    ad_storage: "denied",
+    ad_user_data: "denied",
+    analytics_storage: "denied",
+  },
+];
+
 function idGenerator(): (kind: "record" | "transition") => string {
   let sequence = 0;
   return (kind) => `${kind}-${String(++sequence)}`;
@@ -598,7 +609,7 @@ describe("bootstrapOpenCookie", () => {
     ["noninteger", 1.5],
     ["unsafe", Number.MAX_SAFE_INTEGER + 1],
   ] as const)(
-    "rejects a %s consent duration before any bootstrap effect",
+    "rejects a %s consent duration with no effect but the denied default",
     (_case, consentDurationMs) => {
       const window = new Window({ url: "https://shop.example.test/" });
       const document = window.document as unknown as Document;
@@ -636,7 +647,7 @@ describe("bootstrapOpenCookie", () => {
         policyReads: 0,
         storageReads: 0,
       });
-      expect(googleCalls).toEqual([]);
+      expect(googleCalls).toEqual([DENIED_DEFAULT]);
       expect(document.querySelector("[data-oc-root]")).toBeNull();
       window.close();
     },
@@ -693,11 +704,11 @@ describe("bootstrapOpenCookie", () => {
       policyReads: 0,
       storageReads: 0,
     });
-    expect(googleCalls).toEqual([]);
+    expect(googleCalls).toEqual([DENIED_DEFAULT]);
   });
 
   it.each(["accessor", "inherited"] as const)(
-    "rejects an %s duration without invoking it or producing OpenCookie effects",
+    "rejects an %s duration without invoking it, with no effect but the denied default",
     (durationKind) => {
       const window = new Window({ url: "https://shop.example.test/" });
       const document = window.document as unknown as Document;
@@ -757,7 +768,7 @@ describe("bootstrapOpenCookie", () => {
         policyReads: 0,
         storageReads: 0,
       });
-      expect(googleCalls).toEqual([]);
+      expect(googleCalls).toEqual([DENIED_DEFAULT]);
       expect(document.body.hasAttribute("data-duration-getter-effect")).toBe(
         false,
       );
@@ -926,7 +937,7 @@ describe("bootstrapOpenCookie", () => {
     });
   });
 
-  it("rejects hidden Google mapping identifiers before bootstrap effects", () => {
+  it("rejects hidden Google mapping identifiers with no effect but the denied default", () => {
     const window = new Window({ url: "https://shop.example.test/" });
     const document = window.document as unknown as Document;
     const calls: unknown[][] = [];
@@ -959,12 +970,12 @@ describe("bootstrapOpenCookie", () => {
       "The OpenCookie Google Consent Mode resource mapping is invalid.",
     );
     expect({ calls, effects }).toEqual({
-      calls: [],
+      calls: [DENIED_DEFAULT],
       effects: { root: false, style: false },
     });
   });
 
-  it("rejects sparse Google mapping arrays before bootstrap effects", () => {
+  it("rejects sparse Google mapping arrays with no effect but the denied default", () => {
     const window = new Window({ url: "https://shop.example.test/" });
     const document = window.document as unknown as Document;
     const calls: unknown[][] = [];
@@ -999,12 +1010,12 @@ describe("bootstrapOpenCookie", () => {
       "The OpenCookie Google Consent Mode resource mapping is invalid.",
     );
     expect({ calls, effects }).toEqual({
-      calls: [],
+      calls: [DENIED_DEFAULT],
       effects: { root: false, style: false },
     });
   });
 
-  it("rejects a Google mapping above the total capture budget before bootstrap effects", () => {
+  it("rejects a Google mapping above the total capture budget with no effect but the denied default", () => {
     const window = new Window({ url: "https://shop.example.test/" });
     const document = window.document as unknown as Document;
     const calls: unknown[][] = [];
@@ -1038,12 +1049,12 @@ describe("bootstrapOpenCookie", () => {
       "The OpenCookie Google Consent Mode resource mapping is invalid.",
     );
     expect({ calls, effects }).toEqual({
-      calls: [],
+      calls: [DENIED_DEFAULT],
       effects: { root: false, style: false },
     });
   });
 
-  it("ignores an overridden mapping array method and rejects its hidden entry before effects", () => {
+  it("ignores an overridden mapping array method and rejects its hidden entry with no effect but the denied default", () => {
     const window = new Window({ url: "https://shop.example.test/" });
     const document = window.document as unknown as Document;
     const calls: unknown[][] = [];
@@ -1084,7 +1095,7 @@ describe("bootstrapOpenCookie", () => {
       "The OpenCookie Google Consent Mode resource mapping is invalid.",
     );
     expect({ calls, effects, mapCalls }).toEqual({
-      calls: [],
+      calls: [DENIED_DEFAULT],
       effects: { root: false, style: false },
       mapCalls: 0,
     });
