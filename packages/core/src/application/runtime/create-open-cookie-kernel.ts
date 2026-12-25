@@ -2588,11 +2588,14 @@ export function createOpenCookieKernel(
     // Under the opt-out default an empty store permits more than a stored
     // choice that grants only a part of it. Elsewhere a stored refusal stays,
     // since a later page may be in a listed region: it grants less than one
-    // purpose. An older choice still under way would land its write over it, so
-    // then nothing stays.
-    const { optOut: defaults = tracked.length ? EMPTY : [""] } = context;
+    // purpose. An older choice still under way, one that has not failed, would
+    // land its write over it, so then nothing stays.
+    const {
+      optOut: defaults = tracked.every((active) => active.z) ? [""] : EMPTY,
+    } = context;
     const keeps = (state: PersistedConsentState) => {
-      const granted = state.record && grantedPurposeIds(state.record);
+      const { record } = state;
+      const granted = record && grantedPurposeIds(record);
       return (
         granted &&
         // A page load marks the choice it restores.
