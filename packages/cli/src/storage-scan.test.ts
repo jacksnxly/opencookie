@@ -88,7 +88,11 @@ describe("reading a browser storage snapshot", () => {
       snapshot({ local: "_ga" }),
       /not key names/u,
     ],
-    ["an empty key name", snapshot({ local: [""] }), /not key names/u],
+    [
+      "a key name that is not text",
+      snapshot({ session: ["step", null] }),
+      /lists session entries that are not key names/u,
+    ],
     [
       "a page that is not text",
       snapshot({ page: 12 }),
@@ -103,6 +107,21 @@ describe("reading a browser storage snapshot", () => {
     ["nothing at all", "null", /not a Web Storage snapshot/u],
   ])("refuses %s", (_label, document, message) => {
     expect(() => scanStorageSnapshot(document, "Safari 26.0")).toThrow(message);
+  });
+
+  // A browser stores a value under an empty key too. Refusing it would hide
+  // every other key of the page.
+  it("lists an empty key by its store alone", () => {
+    const observations = scanStorageSnapshot(
+      snapshot({ local: ["", "_ga"], session: [""] }),
+      "Safari 26.0",
+    );
+
+    expect(observations.map(({ name }) => name)).toEqual([
+      "local:",
+      "local:_ga",
+      "session:",
+    ]);
   });
 
   it("reads a page served over plain http", () => {
