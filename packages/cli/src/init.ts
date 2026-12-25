@@ -2424,16 +2424,14 @@ function isPlainBootstrapScript(
   if (node.tagName !== "script") return false;
   const attributes = markupAttributes(node);
   const source = attributes.get("src") ?? "";
-  const integrity = attributes.get("integrity") ?? "";
   return (
     attributes.get("defer") === "" &&
     // The loader finds its settings only as a classic script.
     CLASSIC_SCRIPT_TYPE.test(attributes.get("type") ?? "") &&
     (assets.selfHosted
       ? source === assets.bootstrapSource &&
-        integrity === assets.bootstrapIntegrity
-      : CDN_BOOTSTRAP_SOURCE.test(source) &&
-        /^sha384-[A-Za-z\d+/]{64}$/u.test(integrity)) &&
+        attributes.get("integrity") === assets.bootstrapIntegrity
+      : CDN_BOOTSTRAP_SOURCE.test(source)) &&
     attributes.get("crossorigin") === "anonymous" &&
     ["policy-version", "storage-key", "purpose-id"].every((name) =>
       Boolean(attributes.get(`data-oc-${name}`)),
@@ -2441,45 +2439,52 @@ function isPlainBootstrapScript(
   );
 }
 
-function isPlainHtmlWired(content: string, assets: PlainHtmlAssets): boolean {
+/** The page's one loader, when it stands directly in a complete body. */
+function wiredPlainLoader(
+  content: string,
+  assets: PlainHtmlAssets,
+): MarkupNode | undefined {
   const root = parseMarkup(content, false);
   const body = markupVisits(root).filter(({ node }) => node.tagName === "body");
   if (
     body.length !== 1 ||
     body[0]?.node.sourceCodeLocation?.endTag === undefined
   ) {
-    return false;
+    return undefined;
   }
-  const children = body[0].node.childNodes ?? [];
-  return (
-    children.filter((node) => isPlainBootstrapScript(node, assets)).length === 1
+  const loaders = (body[0].node.childNodes ?? []).filter((node) =>
+    isPlainBootstrapScript(node, assets),
   );
+  return loaders.length === 1 ? loaders[0] : undefined;
 }
 
 /**
- * Refuses a CDN loader whose checksum is not the one of its release: browsers
- * would not run it. A release this version does not know is left alone.
+ * Refuses a CDN loader whose checksum is not the one of its release. For a
+ * release this version does not know, any complete checksum is left alone.
  */
 function assertPublishedChecksum(
   path: string,
-  content: string,
+  loader: MarkupNode,
   assets: PlainHtmlAssets,
 ): void {
-  for (const { node } of markupVisits(parseMarkup(content, false))) {
-    if (assets.selfHosted || !isPlainBootstrapScript(node, assets)) continue;
-    const attributes = markupAttributes(node);
-    const source = attributes.get("src") ?? "";
-    const version = CDN_BOOTSTRAP_SOURCE.exec(source)?.[1] ?? "";
-    const published =
-      source === assets.bootstrapSource
-        ? assets.bootstrapIntegrity
-        : PUBLISHED_LOADERS[version];
-    if (published !== undefined && attributes.get("integrity") !== published) {
-      throw new CliConflictError(
-        [path],
-        `The integrity of the OpenCookie script is not the one of @opencookie-dev/vanilla@${version}, so browsers do not run it. Set it to ${published}.`,
-      );
-    }
+  if (assets.selfHosted) return;
+  const attributes = markupAttributes(loader);
+  const source = attributes.get("src") ?? "";
+  const integrity = attributes.get("integrity") ?? "";
+  const version = CDN_BOOTSTRAP_SOURCE.exec(source)?.[1] ?? "";
+  const published =
+    source === assets.bootstrapSource
+      ? assets.bootstrapIntegrity
+      : PUBLISHED_LOADERS[version];
+  if (published === undefined) {
+    if (/^sha384-[A-Za-z\d+/]{64}$/u.test(integrity)) return;
+    throw new CliConflictError([path]);
+  }
+  if (integrity !== published) {
+    throw new CliConflictError(
+      [path],
+      `The integrity of the OpenCookie script is not the published one of @opencookie-dev/vanilla@${version}. Set it to ${published}.`,
+    );
   }
 }
 
@@ -3338,6 +3343,7 @@ async function plainHtmlWiring(
   const path = "index.html";
   const content = await fileSystem.readFile(path);
   const script = assets.markup;
+  const loader = wiredPlainLoader(content, assets);
   if (
     validateExistingMarker(
       path,
@@ -3348,10 +3354,10 @@ async function plainHtmlWiring(
             isPlainBootstrapScript(node, assets),
           ).length === 1,
       },
-      () => isPlainHtmlWired(content, assets),
+      () => loader !== undefined,
     )
   ) {
-    assertPublishedChecksum(path, content, assets);
+    if (loader) assertPublishedChecksum(path, loader, assets);
     return { edits: [], files: [] };
   }
   const root = parseMarkup(content, false);
