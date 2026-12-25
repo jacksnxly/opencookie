@@ -6,8 +6,9 @@ import { fileURLToPath } from "node:url";
 
 import {
   combineMutationReports,
-  countMutants,
+  listMutants,
   mutatedFiles,
+  mutantKey,
   mutationPartConfig,
   mutationParts,
 } from "./mutation-parts-lib.mjs";
@@ -95,20 +96,21 @@ test("CI runs every part and then adds them up", async () => {
   assert.doesNotMatch(run + check, /continue-on-error/u);
 });
 
-test("every mutant of the full run is counted before the sum", async () => {
+test("every mutant of the full run is known before the sum", async () => {
   const files = await mutatedFiles(config, root);
   assert.ok(files.includes("packages/cli/src/evidence-log.ts"));
   assert.ok(files.every((file) => !file.endsWith(".test.ts")));
   const record =
     "packages/core/src/domain/consent-decisioning/consent-record.ts";
   const types = "packages/core/src/domain/shared/processing-restriction.ts";
-  const counts = await countMutants(root, [record, types]);
-  assert.ok(counts[record] > 100, String(counts[record]));
-  assert.equal(counts[types], 0, "a file of types holds nothing to change");
+  const known = await listMutants(root, [record, types]);
+  assert.ok(known[record].length > 100, String(known[record].length));
+  assert.deepEqual(known[types], [], "types hold nothing to change");
 });
 
 const small = {
   mutate: ["src/**/*.ts"],
+  vitest: { related: true },
   thresholds: { high: 85, low: 85, break: 85 },
 };
 const named = { one: ["src/a.ts"], two: ["src/b.ts", "src/c.ts"] };
@@ -120,20 +122,33 @@ const sources = {
   "src/types.ts": "types",
   "src/a.test.ts": "test",
 };
+const at = (line) => ({
+  location: { start: { line, column: 1 }, end: { line, column: 5 } },
+  mutatorName: "BooleanLiteral",
+  replacement: "false",
+});
+const listed = (count) =>
+  Array.from({ length: count }, (_, index) => mutantKey(at(index))).sort();
 const expected = {
-  "src/a.ts": 89,
-  "src/b.ts": 5,
-  "src/c.ts": 12,
-  "src/d.ts": 7,
-  "src/types.ts": 0,
+  "src/a.ts": listed(89),
+  "src/b.ts": listed(5),
+  "src/c.ts": listed(12),
+  "src/d.ts": listed(7),
+  "src/types.ts": [],
 };
 const mutants = (counts) =>
-  Object.entries(counts).flatMap(([status, count]) =>
-    Array.from({ length: count }, () => ({ status })),
-  );
+  Object.entries(counts)
+    .flatMap(([status, count]) => Array.from({ length: count }, () => status))
+    .map((status, index) => ({ ...at(index), status }));
 function report(part, files) {
   return {
-    config: { mutate: mutationParts(small, named)[part], incremental: false },
+    config: {
+      ...mutationPartConfig(small, part, named),
+      incremental: false,
+      // The tool adds its defaults to the settings it was given.
+      testFiles: [],
+      vitest: { pool: "threads", related: true },
+    },
     files: Object.fromEntries(
       Object.entries(files).map(([file, counts]) => [
         file,
@@ -151,10 +166,10 @@ const good = () => ({
   }),
   rest: report("rest", { "src/d.ts": { Killed: 3, Ignored: 4 } }),
 });
-const combine = (reports, counts = expected, minimum = 85) =>
+const combine = (reports, wanted = expected, minimum = 85) =>
   combineMutationReports({
     config: { ...small, thresholds: { break: minimum } },
-    expected: counts,
+    expected: wanted,
     named,
     reports,
     sourceOf: (file) => sources[file],
@@ -172,8 +187,13 @@ test("one score counts the mutants of all parts", () => {
 for (const status of ["Survived", "NoCoverage", "RuntimeError"]) {
   test(`${status} counts as not caught`, () => {
     const reports = good();
-    reports.one.files["src/a.ts"].mutants.push(...mutants({ [status]: 4 }));
-    const { problems } = combine(reports, { ...expected, "src/a.ts": 93 });
+    reports.one = report("one", {
+      "src/a.ts": { Killed: 80, CompileError: 9, [status]: 4 },
+    });
+    const { problems } = combine(reports, {
+      ...expected,
+      "src/a.ts": listed(93),
+    });
     assert.deepEqual(problems, ["the score 84.62 is below the minimum 85"]);
   });
 }
@@ -191,7 +211,7 @@ fails(
     delete reports.rest;
   },
   "rest: no report",
-  "src/d.ts: 0 of 7 mutants",
+  "src/d.ts: not each of its 7 mutants has one result",
 );
 fails(
   "a report of no known part",
@@ -205,29 +225,50 @@ fails(
   ({ rest }) => {
     rest.config.mutate = ["src/d.ts"];
   },
-  "rest: ran on other files than its own",
+  "rest: ran with other settings: mutate",
 );
 fails(
   "a part that reused earlier results",
   ({ rest }) => {
     rest.config.incremental = true;
   },
-  "rest: may hold results of an earlier run",
+  "rest: ran with other settings: incremental",
 );
 fails(
   "a file without a result",
   ({ two }) => {
     delete two.files["src/b.ts"];
   },
-  "src/b.ts: 0 of 5 mutants",
+  "src/b.ts: not each of its 5 mutants has one result",
 );
 fails(
   "a mutant without a result",
   ({ one }) => {
     one.files["src/a.ts"].mutants.pop();
   },
-  "src/a.ts: 88 of 89 mutants",
+  "src/a.ts: not each of its 89 mutants has one result",
 );
+fails(
+  "a result counted twice in place of a missing one",
+  ({ one, rest }) => {
+    const [caught, ...others] = one.files["src/a.ts"].mutants;
+    one.files["src/a.ts"].mutants = [caught, ...others.slice(1)];
+    rest.files["src/a.ts"] = { source: "a", mutants: [caught] };
+  },
+  "src/a.ts: not each of its 89 mutants has one result",
+);
+for (const [setting, value] of [
+  ["vitest", { pool: "threads", related: false }],
+  ["testFiles", ["src/a.test.ts"]],
+]) {
+  fails(
+    `a part that ran with other settings: ${setting}`,
+    ({ rest }) => {
+      rest.config[setting] = value;
+    },
+    `rest: ran with other settings: ${setting}`,
+  );
+}
 fails(
   "a file counted twice",
   ({ rest }) => {
@@ -235,7 +276,7 @@ fails(
       "src/b.ts"
     ];
   },
-  "src/b.ts: 10 of 5 mutants",
+  "src/b.ts: not each of its 5 mutants has one result",
 );
 fails(
   "a file the full run leaves out",

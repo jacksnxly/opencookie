@@ -57,8 +57,8 @@ export function mutationParts(config, named = NAMED_PARTS) {
 }
 
 /** Stryker's configuration for one part: only its files, and no minimum. */
-export function mutationPartConfig(config, part) {
-  const parts = mutationParts(config);
+export function mutationPartConfig(config, part, named = NAMED_PARTS) {
+  const parts = mutationParts(config, named);
   if (!Object.hasOwn(parts, part)) {
     throw new Error(
       `Unknown mutation part ${part}. Parts: ${Object.keys(parts).join(", ")}.`,
@@ -88,8 +88,18 @@ export async function mutatedFiles(config, root) {
   return [...new Set(files)].sort();
 }
 
-/** How many mutants Stryker makes of each file, without running a test. */
-export async function countMutants(root, files) {
+/** What tells one mutant of a file from another, in Stryker's report. */
+export function mutantKey({
+  location: { end, start },
+  mutatorName,
+  replacement,
+}) {
+  const range = [start.line, start.column, end.line, end.column].join(":");
+  return `${range} ${mutatorName} ${replacement}`;
+}
+
+/** The mutants Stryker makes of each file, without running a test. */
+export async function listMutants(root, files) {
   const core = realpathSync(
     path.join(root, "node_modules/@stryker-mutator/core/package.json"),
   );
@@ -104,18 +114,27 @@ export async function countMutants(root, files) {
     isDebugEnabled: () => false,
     warn: silent,
   });
-  // Mutants that settings ignore are in a report too, so the count needs none.
+  // Mutants that settings ignore are in a report too, so this needs none.
   const options = { excludedMutations: [], ignorers: [], plugins: null };
-  const counts = {};
+  // Stryker counts lines and columns from 0, its report from 1.
+  const shift = ({ column, line }) => ({ column: column + 1, line: line + 1 });
+  const known = {};
   for (const name of files) {
     const content = await readFile(path.join(root, name), "utf8");
     const { mutants } = await instrumenter.instrument(
       [{ content, mutate: true, name }],
       options,
     );
-    counts[name] = mutants.length;
+    known[name] = mutants
+      .map(({ location: { end, start }, ...mutant }) =>
+        mutantKey({
+          ...mutant,
+          location: { end: shift(end), start: shift(start) },
+        }),
+      )
+      .sort();
   }
-  return counts;
+  return known;
 }
 
 const CAUGHT = ["Killed", "Timeout"];
@@ -138,10 +157,20 @@ function summarize(name, counts) {
   };
 }
 
+/** Whether a report's settings hold the given ones; the tool adds defaults. */
+function holds(actual, wanted) {
+  if (wanted === null || typeof wanted !== "object" || Array.isArray(wanted)) {
+    return isDeepStrictEqual(actual, wanted);
+  }
+  return Object.entries(wanted).every(([key, value]) =>
+    holds(actual?.[key], value),
+  );
+}
+
 /**
  * Adds the reports of all parts up to the one score the minimum applies to.
- * Each expected mutant needs exactly one result, from this checkout's code and
- * tests; anything else is a problem.
+ * Each expected mutant needs exactly one result, from this checkout's code,
+ * tests and settings; anything else is a problem.
  */
 export function combineMutationReports({
   config,
@@ -159,22 +188,27 @@ export function combineMutationReports({
     .filter((name) => !Object.hasOwn(parts, name))
     .map((name) => `${name}: a report of no known part`);
   const results = Object.fromEntries(
-    Object.keys(expected).map((file) => [file, 0]),
+    Object.keys(expected).map((file) => [file, []]),
   );
   const all = {};
   const summaries = [];
 
-  for (const [name, mutate] of Object.entries(parts)) {
+  for (const name of Object.keys(parts)) {
     const report = reports[name];
     if (report === undefined) {
       problems.push(`${name}: no report`);
       continue;
     }
-    if (!isDeepStrictEqual(report.config.mutate, [...mutate])) {
-      problems.push(`${name}: ran on other files than its own`);
-    }
-    if (report.config.incremental !== false) {
-      problems.push(`${name}: may hold results of an earlier run`);
+    // Every related test, and nothing from an earlier run.
+    const settings = {
+      ...mutationPartConfig(config, name, named),
+      incremental: false,
+      testFiles: [],
+    };
+    for (const [key, value] of Object.entries(settings)) {
+      if (!holds(report.config[key], value)) {
+        problems.push(`${name}: ran with other settings: ${key}`);
+      }
     }
     const tests = Object.entries(report.testFiles);
     if (tests.length === 0) problems.push(`${name}: ran without tests`);
@@ -188,8 +222,9 @@ export function combineMutationReports({
     }
     const counts = {};
     for (const [file, { mutants }] of Object.entries(report.files)) {
-      if (Object.hasOwn(results, file)) results[file] += mutants.length;
-      else problems.push(`${file}: not part of the full run`);
+      if (Object.hasOwn(results, file)) {
+        results[file].push(...mutants.map(mutantKey));
+      } else problems.push(`${file}: not part of the full run`);
       for (const { status } of mutants) {
         counts[status] = (counts[status] ?? 0) + 1;
         all[status] = (all[status] ?? 0) + 1;
@@ -201,10 +236,10 @@ export function combineMutationReports({
     }
   }
 
-  for (const [file, count] of Object.entries(results)) {
-    if (count !== expected[file]) {
+  for (const [file, known] of Object.entries(expected)) {
+    if (!isDeepStrictEqual(results[file].sort(), known)) {
       problems.push(
-        `${file}: ${String(count)} of ${String(expected[file])} mutants`,
+        `${file}: not each of its ${String(known.length)} mutants has one result`,
       );
     }
   }
