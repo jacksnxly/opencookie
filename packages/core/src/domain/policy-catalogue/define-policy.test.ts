@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { definePolicy } from "./index.js";
+import { definePolicy, type PolicyDefinition } from "./index.js";
 import { completeTestPolicyDefinition } from "./policy-test-fixtures.test-helper.js";
 
 describe("definePolicy purpose identifiers", () => {
@@ -172,5 +172,98 @@ describe("definePolicy purpose dependency graph", () => {
     );
 
     expect(result.ok).toBe(true);
+  });
+});
+
+describe("definePolicy reports", () => {
+  const issuesOf = (definition: unknown) => {
+    const result = definePolicy(definition as PolicyDefinition);
+    return result.ok ? [] : result.issues;
+  };
+  const invalid = (path: string) => ({
+    code: "invalid-policy-definition-entry",
+    path,
+  });
+  const one = completeTestPolicyDefinition({ purposes: [{ id: "analytics" }] });
+  /** A list whose last entry is a getter, which is never called. */
+  const withGetter = (...entries: unknown[]) =>
+    Object.defineProperty(entries, entries.length, {
+      enumerable: true,
+      get: () => {
+        throw new Error("The getter was called.");
+      },
+    });
+
+  it("only the purposes that form a dependency cycle", () => {
+    expect(
+      issuesOf(
+        completeTestPolicyDefinition({
+          purposes: [
+            { dependsOn: ["b"], id: "a" },
+            { dependsOn: ["c"], id: "b" },
+            { dependsOn: ["b"], id: "c" },
+          ],
+        }),
+      ),
+    ).toEqual([
+      {
+        code: "purpose-dependency-cycle",
+        cycle: ["b", "c", "b"],
+        path: "purposes[2].dependsOn[0]",
+      },
+    ]);
+  });
+
+  it("the exact entry of a list that is a getter", () => {
+    expect(
+      issuesOf({ ...one, purposes: withGetter(one.purposes[0]) }),
+    ).toContainEqual(invalid("purposes[1]"));
+    expect(
+      issuesOf({ ...one, presentationRootCategoryIds: withGetter() }),
+    ).toContainEqual(invalid("presentationRootCategoryIds[0]"));
+  });
+
+  it("presentation roots that are a getter", () => {
+    const definition = Object.defineProperty(
+      { ...one },
+      "presentationRootCategoryIds",
+      { enumerable: true, get: () => [] },
+    );
+    expect(issuesOf(definition)).toEqual([
+      invalid("presentationRootCategoryIds"),
+    ]);
+  });
+
+  it.each(["dependsOn", "providerIds", "translations"])(
+    "a purpose whose %s is larger than a policy may be, without reading it",
+    (field) => {
+      expect(
+        issuesOf({
+          ...one,
+          purposes: [{ ...one.purposes[0], [field]: new Array(10_000) }],
+        }),
+      ).toEqual([invalid(`purposes[0].${field}`)]);
+    },
+  );
+
+  it("purposes that are not a list", () => {
+    expect(issuesOf({ ...one, purposes: {} })).toEqual([invalid("purposes")]);
+  });
+});
+
+it("definePolicy trims a disclosure and sorts the prerequisites", () => {
+  const result = definePolicy(
+    completeTestPolicyDefinition({
+      purposes: [
+        { dependsOn: ["c", "b"], disclosure: "  Text.  ", id: "a" },
+        { id: "b" },
+        { id: "c" },
+      ],
+    }),
+  );
+  if (!result.ok) throw new Error("The policy must be valid.");
+  expect(result.policy.purposes[0]).toMatchObject({
+    dependsOn: ["b", "c"],
+    disclosure: "Text.",
   });
 });

@@ -182,4 +182,54 @@ describe("a purpose's translations", () => {
       ).toBeGreaterThan(0);
     }
   });
+
+  it("name the exact entry and text that is wrong", () => {
+    const translated = (translations: unknown) =>
+      issues(
+        policy({
+          translations: translations as NonNullable<
+            PolicyPurposeDefinition["translations"]
+          >,
+        }),
+      );
+    const path = "purposes[0].translations[0]";
+    expect(translated(["en"])).toEqual([
+      { code: "invalid-policy-definition-entry", path },
+    ]);
+    expect(translated([{ ...EN, label: 1 }])).toEqual([
+      { code: "invalid-policy-definition-entry", path: `${path}.label` },
+    ]);
+  });
+
+  it("are sorted by locale from any order", () => {
+    const locales = ["sv", "de", "pl", "en", "it", "fr"];
+    for (const order of [locales, [...locales].reverse()]) {
+      const { purposes } = defined(
+        policy({ translations: order.map((locale) => ({ ...EN, locale })) }),
+      );
+      expect(purposes[0]?.translations?.map(({ locale }) => locale)).toEqual([
+        "de",
+        "en",
+        "fr",
+        "it",
+        "pl",
+        "sv",
+      ]);
+    }
+  });
+
+  it("name the missing languages in alphabetical order", () => {
+    // The first purpose names pl, the second en, so they are met out of order.
+    expect(
+      issues(
+        policy(
+          { translations: [{ ...EN, locale: "pl" }] },
+          { translations: [EN] },
+          {},
+        ),
+      )
+        .filter(({ path }) => path === "purposes[2].translations")
+        .map((issue) => JSON.stringify(issue).match(/"(en|pl)"/u)?.[1]),
+    ).toEqual(["en", "pl"]);
+  });
 });
