@@ -6,6 +6,7 @@ import {
   type CliPorts,
   type FileSystemPort,
 } from "./index.js";
+import { PUBLISHED_LOADERS } from "./published-loaders.js";
 
 interface WiringCase {
   readonly entryPath: string;
@@ -395,6 +396,77 @@ describe("autonomous framework wiring", () => {
     await expect(
       initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
     ).resolves.toEqual({ framework: "plain-html", status: "unchanged" });
+  });
+
+  it.each([
+    ["with a malformed checksum", "sha384-a"],
+    ["with another checksum", OTHER_CHECKSUM],
+  ])(
+    "leaves a page unchanged that has a second script %s outside the markers",
+    async (_, checksum) => {
+      const fixture = await plainHtmlWiredBy("0.1.0", LOADER_0_1_0);
+      const page = fixture.files.get("index.html") ?? "";
+      const [loader = ""] = /<script defer.*<\/script>/u.exec(page) ?? [];
+      const other = loader.replace(LOADER_0_1_0, checksum);
+      fixture.files.set(
+        "index.html",
+        page.replace("<h1>Shop</h1>", `<h1>Shop</h1>\n${other}`),
+      );
+      await expect(
+        initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+      ).resolves.toEqual({ framework: "plain-html", status: "unchanged" });
+    },
+  );
+
+  it("compares the loader between its markers when a right one stands outside", async () => {
+    const fixture = await plainHtmlWiredBy("0.1.0", LOADER_0_1_0);
+    const page = fixture.files.get("index.html") ?? "";
+    const [loader = ""] = /<script defer.*<\/script>/u.exec(page) ?? [];
+    const edited = page
+      .replace(
+        loader,
+        `<div>${loader.replace(LOADER_0_1_0, OTHER_CHECKSUM)}</div>`,
+      )
+      .replace("<h1>Shop</h1>", `<h1>Shop</h1>\n${loader}`);
+    fixture.files.set("index.html", edited);
+    await expect(
+      initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+    ).rejects.toMatchObject({
+      hint: expect.stringContaining(LOADER_0_1_0) as string,
+      paths: ["index.html"],
+    });
+  });
+
+  it("goes by the published checksum when the build of the same version differs", async () => {
+    const fixture = fixturePorts({
+      "index.html": "<!doctype html>\n<body>\n<h1>Shop</h1>\n</body>\n",
+    });
+    await initializeProject(fixture.ports, { projectRoot: "/app", yes: true });
+    const page = fixture.files.get("index.html") ?? "";
+    const [, version = ""] = /vanilla@([\d.]+)/u.exec(page) ?? [];
+    const [built = ""] = /sha384-[A-Za-z\d+/]{64}/u.exec(page) ?? [];
+    const published = Object.getOwnPropertyDescriptor(
+      PUBLISHED_LOADERS,
+      version,
+    );
+    Object.assign(PUBLISHED_LOADERS, { [version]: OTHER_CHECKSUM });
+    try {
+      const run = () =>
+        initializeProject(fixture.ports, { projectRoot: "/app", yes: true });
+      const unchanged = { framework: "plain-html", status: "unchanged" };
+      // A second run accepts what this build wrote.
+      await expect(run()).resolves.toEqual(unchanged);
+      fixture.files.set("index.html", page.replace(built, OTHER_CHECKSUM));
+      await expect(run()).resolves.toEqual(unchanged);
+      fixture.files.set("index.html", page.replace(built, LOADER_0_1_0));
+      await expect(run()).rejects.toMatchObject({
+        hint: expect.stringContaining(OTHER_CHECKSUM) as string,
+      });
+    } finally {
+      Reflect.deleteProperty(PUBLISHED_LOADERS, version);
+      if (published)
+        Object.defineProperty(PUBLISHED_LOADERS, version, published);
+    }
   });
 
   it("names the right checksum when this release's loader was changed", async () => {
