@@ -319,6 +319,11 @@ describe("autonomous framework wiring", () => {
       "$1$2$1",
     ],
     [
+      "a second loader nested between its markers",
+      /(<script defer.*<\/script>\n)/u,
+      "$1<div>$1</div>",
+    ],
+    [
       "a second loader of another script type",
       /<script defer(.*<\/script>\n)([^]*init:script -->\n)/u,
       '<script defer$1$2<script type="application/javascript" defer$1',
