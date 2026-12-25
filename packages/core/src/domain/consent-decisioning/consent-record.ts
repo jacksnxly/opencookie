@@ -128,7 +128,8 @@ function isRecordObject(value: unknown): value is Record<string, unknown> {
   }
 }
 
-function isNonBlankString(value: unknown): value is string {
+/** @internal */
+export function isNonBlankString(value: unknown): value is string {
   return typeof value === "string" && !!value.trim();
 }
 

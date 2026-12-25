@@ -11,6 +11,7 @@ export {
 export {
   CONSENT_RECORD_SCHEMA_VERSION,
   freezeConsentRecord as rehydrateConsentRecord,
+  isNonBlankString,
   snapshotStoredConsentRecord,
   type ConsentDecisionMethod,
   type ConsentPolicyInput,
