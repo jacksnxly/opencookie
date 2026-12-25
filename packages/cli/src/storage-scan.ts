@@ -5,9 +5,7 @@ const STORES = ["local", "session"] as const;
 function names(value: unknown): readonly string[] | undefined {
   if (value === undefined) return [];
   if (!Array.isArray(value)) return undefined;
-  return value.every((entry) => typeof entry === "string" && entry !== "")
-    ? (value as string[])
-    : undefined;
+  return value.every((entry) => typeof entry === "string") ? value : undefined;
 }
 
 function httpPage(value: unknown): string | undefined {
