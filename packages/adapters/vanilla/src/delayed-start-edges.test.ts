@@ -687,17 +687,10 @@ describe("a runtime that fails while it is built", () => {
     expect(() =>
       bootstrapOpenCookie({
         document: page.document,
-        googleConsentMode: {
-          command: () => {
-            throw new Error("gtag is not ready");
-          },
-          purposeMapping: { analyticsStoragePurposeIds: ["analytics"] },
-        },
         now: () => NOW,
+        policyHistory: [],
       }),
-    ).toThrow(
-      "Google Consent Mode defaults failed with status command-failed.",
-    );
+    ).toThrow("Invalid consent runtime policy history.");
     await settle();
 
     expect(remaining()).toEqual([]);
