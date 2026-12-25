@@ -26,6 +26,7 @@ const BOOLEAN = new TypeError(
 const POSITIVE = new TypeError(
   "Consent Mode wait time must be a positive integer.",
 );
+const MODE = new TypeError('Consent Mode mode must be "basic" or "advanced".');
 const ADVANCED_ONLY = new TypeError(
   "Consent Mode wait time is only meaningful in advanced mode.",
 );
@@ -48,6 +49,15 @@ function create(options: object) {
 
 describe("a broadcaster that refuses its options", () => {
   it.each([
+    ['mode "advance"', { mode: "advance" }, MODE],
+    ['mode "Advanced"', { mode: "Advanced" }, MODE],
+    ['mode ""', { mode: "" }, MODE],
+    ["mode true", { mode: true }, MODE],
+    [
+      'waitForUpdateMs 500 with mode "advance"',
+      { mode: "advance", waitForUpdateMs: 500 },
+      MODE,
+    ],
     ['adsDataRedaction "true"', { adsDataRedaction: "true" }, BOOLEAN],
     ["adsDataRedaction 1", { adsDataRedaction: 1 }, BOOLEAN],
     ["adsDataRedaction null", { adsDataRedaction: null }, BOOLEAN],
