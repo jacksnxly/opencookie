@@ -80,6 +80,28 @@ describe("durable consent evidence", () => {
     expect(conflicting.issue.kind).toBe("idempotency-conflict");
   });
 
+  it.each([
+    ["the opposite decision", [{ decision: "denied", purposeId: "analytics" }]],
+    ["another purpose", [{ decision: "granted", purposeId: "marketing" }]],
+  ])(
+    "refuses a reused idempotency key when only the decisions differ: %s",
+    (_, decisions) => {
+      const conflict = {
+        issue: { idempotencyKey: "key-1", kind: "idempotency-conflict" },
+        ok: false,
+      };
+      const first = ingestReceipts(emptyEvidenceLog(), [receipt()]);
+      if (!first.ok) throw new Error("fixture must ingest");
+
+      expect(ingestReceipts(first.log, [receipt({ decisions })])).toEqual(
+        conflict,
+      );
+      expect(
+        ingestReceipts(emptyEvidenceLog(), [receipt(), receipt({ decisions })]),
+      ).toEqual(conflict);
+    },
+  );
+
   it("queries by consent id and time range", () => {
     const seeded = ingestReceipts(emptyEvidenceLog(), [
       receipt(),
@@ -215,7 +237,11 @@ describe("durable consent evidence", () => {
     const first = ingestReceipts(emptyEvidenceLog(), [receipt()]);
     if (!first.ok) throw new Error("fixture must ingest");
     const reordered = Object.fromEntries(
-      Object.entries(receipt()).reverse(),
+      Object.entries(
+        receipt({
+          decisions: [{ purposeId: "analytics", decision: "granted" }],
+        }),
+      ).reverse(),
     ) as Record<string, unknown>;
 
     const again = ingestReceipts(first.log, [reordered]);
