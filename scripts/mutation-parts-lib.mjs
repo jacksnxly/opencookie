@@ -1,3 +1,8 @@
+import { realpathSync } from "node:fs";
+import { glob, readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 const core = (...files) =>
@@ -67,6 +72,52 @@ export function mutationPartConfig(config, part) {
   };
 }
 
+/** The files the full run changes, from the configured patterns in order. */
+export async function mutatedFiles(config, root) {
+  let files = [];
+  for (const pattern of config.mutate) {
+    if (pattern.startsWith("!")) {
+      const left = (file) => !path.matchesGlob(file, pattern.slice(1));
+      files = files.filter(left);
+      continue;
+    }
+    for await (const file of glob(pattern, { cwd: root })) {
+      files.push(file.split(path.sep).join("/"));
+    }
+  }
+  return [...new Set(files)].sort();
+}
+
+/** How many mutants Stryker makes of each file, without running a test. */
+export async function countMutants(root, files) {
+  const core = realpathSync(
+    path.join(root, "node_modules/@stryker-mutator/core/package.json"),
+  );
+  const { Instrumenter } = await import(
+    pathToFileURL(createRequire(core).resolve("@stryker-mutator/instrumenter"))
+      .href
+  );
+  const silent = () => undefined;
+  const instrumenter = new Instrumenter({
+    debug: silent,
+    info: silent,
+    isDebugEnabled: () => false,
+    warn: silent,
+  });
+  // Mutants that settings ignore are in a report too, so the count needs none.
+  const options = { excludedMutations: [], ignorers: [], plugins: null };
+  const counts = {};
+  for (const name of files) {
+    const content = await readFile(path.join(root, name), "utf8");
+    const { mutants } = await instrumenter.instrument(
+      [{ content, mutate: true, name }],
+      options,
+    );
+    counts[name] = mutants.length;
+  }
+  return counts;
+}
+
 const CAUGHT = ["Killed", "Timeout"];
 // Stryker leaves crashed test runs out of its score. Here they count as not
 // caught, so a crash cannot raise the score.
@@ -89,10 +140,12 @@ function summarize(name, counts) {
 
 /**
  * Adds the reports of all parts up to the one score the minimum applies to.
- * Anything that is missing, doubled or not from this checkout is a problem.
+ * Each expected mutant needs exactly one result, from this checkout's code and
+ * tests; anything else is a problem.
  */
 export function combineMutationReports({
   config,
+  expected,
   named = NAMED_PARTS,
   reports,
   sourceOf,
@@ -105,7 +158,9 @@ export function combineMutationReports({
   const problems = Object.keys(reports)
     .filter((name) => !Object.hasOwn(parts, name))
     .map((name) => `${name}: a report of no known part`);
-  const seen = new Set();
+  const results = Object.fromEntries(
+    Object.keys(expected).map((file) => [file, 0]),
+  );
   const all = {};
   const summaries = [];
 
@@ -121,36 +176,40 @@ export function combineMutationReports({
     if (report.config.incremental !== false) {
       problems.push(`${name}: may hold results of an earlier run`);
     }
-    const counts = {};
-    for (const [file, { mutants, source }] of Object.entries(report.files)) {
-      if (seen.has(file)) problems.push(`${file}: counted twice`);
-      seen.add(file);
-      if (source !== sourceOf(file)) {
-        problems.push(
-          `${file}: the report's source differs from this checkout`,
-        );
+    const tests = Object.entries(report.testFiles);
+    if (tests.length === 0) problems.push(`${name}: ran without tests`);
+    for (const [file, { source }] of [
+      ...Object.entries(report.files),
+      ...tests,
+    ]) {
+      if (source === undefined || source !== sourceOf(file)) {
+        problems.push(`${name}: ${file} differs from this checkout`);
       }
+    }
+    const counts = {};
+    for (const [file, { mutants }] of Object.entries(report.files)) {
+      if (Object.hasOwn(results, file)) results[file] += mutants.length;
+      else problems.push(`${file}: not part of the full run`);
       for (const { status } of mutants) {
         counts[status] = (counts[status] ?? 0) + 1;
         all[status] = (all[status] ?? 0) + 1;
       }
     }
-    const summary = summarize(name, counts);
-    summaries.push(summary);
-    if (summary.total === 0) problems.push(`${name}: no mutants`);
+    summaries.push(summarize(name, counts));
     for (const status of Object.keys(counts)) {
       if (!KNOWN.has(status)) problems.push(`${name}: result ${status}`);
     }
-    for (const file of named[name] ?? []) {
-      if (!Object.hasOwn(report.files, file)) {
-        problems.push(`${file}: no result`);
-      }
-    }
   }
 
+  for (const [file, count] of Object.entries(results)) {
+    if (count !== expected[file]) {
+      problems.push(
+        `${file}: ${String(count)} of ${String(expected[file])} mutants`,
+      );
+    }
+  }
   const { counts, score, total } = summarize("all", all);
-  // A part that is missing already failed; its sum says nothing.
-  if (summaries.length === Object.keys(parts).length && score < minimum) {
+  if (score < minimum) {
     problems.push(
       `the score ${score.toFixed(2)} is below the minimum ${String(minimum)}`,
     );

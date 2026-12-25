@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   combineMutationReports,
+  countMutants,
+  mutatedFiles,
   mutationPartConfig,
 } from "./mutation-parts-lib.mjs";
 
@@ -48,8 +50,10 @@ async function check(directory) {
       await readFile(path.join(directory, entry.name), "utf8"),
     );
   }
+  const files = await mutatedFiles(config, repositoryRoot);
   const result = combineMutationReports({
     config,
+    expected: await countMutants(repositoryRoot, files),
     reports,
     sourceOf(file) {
       try {
