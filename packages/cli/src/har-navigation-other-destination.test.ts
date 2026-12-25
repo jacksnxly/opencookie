@@ -43,3 +43,25 @@ describe("a document whose destination is neither a page nor a frame", () => {
     expect(frame?.source).toBe("https://shop.example.test/");
   });
 });
+
+// A page can embed itself. Only the header tells that frame from the visit.
+it.each(["embed", "frame", "iframe", "object"])(
+  "a page that loads its own address as %s is reported as a frame",
+  (dest) => {
+    const page = "https://shop.example.test/";
+    const observations = scanHar(
+      JSON.stringify({
+        log: {
+          browser: { name: "chromium", version: "151.0.7922.34" },
+          entries: [documentEntry(page, "document"), documentEntry(page, dest)],
+          pages: [{ id: "page@1", title: "Shop" }],
+          version: "1.2",
+        },
+      }),
+    );
+
+    expect(observations).toMatchObject([
+      { kind: "iframe", name: page, source: page },
+    ]);
+  },
+);

@@ -230,6 +230,56 @@ describe("policy publication log serialization", () => {
       }),
     ],
     [
+      "a snapshot whose catalogue revision is not text",
+      (entry: Record<string, unknown>) => ({
+        ...entry,
+        snapshot: {
+          ...(entry["snapshot"] as Record<string, unknown>),
+          catalogueRevision: 5,
+        },
+      }),
+    ],
+    [
+      "a snapshot with a blank catalogue revision",
+      (entry: Record<string, unknown>) => ({
+        ...entry,
+        snapshot: {
+          ...(entry["snapshot"] as Record<string, unknown>),
+          catalogueRevision: " ",
+        },
+      }),
+    ],
+    [
+      "a snapshot with no catalogue digest",
+      (entry: Record<string, unknown>) => ({
+        ...entry,
+        snapshot: {
+          ...(entry["snapshot"] as Record<string, unknown>),
+          catalogueDigest: undefined,
+        },
+      }),
+    ],
+    [
+      "a snapshot with no decision surface digest",
+      (entry: Record<string, unknown>) => ({
+        ...entry,
+        snapshot: {
+          ...(entry["snapshot"] as Record<string, unknown>),
+          decisionSurfaceDigest: undefined,
+        },
+      }),
+    ],
+    [
+      "a snapshot with no policy version",
+      (entry: Record<string, unknown>) => ({
+        ...entry,
+        snapshot: {
+          ...(entry["snapshot"] as Record<string, unknown>),
+          policyVersion: undefined,
+        },
+      }),
+    ],
+    [
       "a policy the domain refuses",
       (entry: Record<string, unknown>) => ({
         ...entry,
@@ -262,8 +312,30 @@ describe("policy publication log serialization", () => {
       }),
     ],
     [
+      "a lawful basis that is not text before one that is",
+      (entry: Record<string, unknown>) => ({
+        ...entry,
+        lawfulBases: { analytics: 7, marketing: "consent" },
+      }),
+    ],
+    [
+      "lawful bases that are a number",
+      (entry: Record<string, unknown>) => ({ ...entry, lawfulBases: 5 }),
+    ],
+    [
+      "a lawful basis for a purpose the policy does not have",
+      (entry: Record<string, unknown>) => ({
+        ...entry,
+        lawfulBases: { marketing: "consent" },
+      }),
+    ],
+    [
       "terms that are not an object",
       (entry: Record<string, unknown>) => ({ ...entry, terms: "analytics" }),
+    ],
+    [
+      "terms that leave out what the policy names",
+      (entry: Record<string, unknown>) => ({ ...entry, terms: {} }),
     ],
   ])("refuses a store carrying %s", (_label, damage) => {
     const document = JSON.parse(
@@ -273,25 +345,56 @@ describe("policy publication log serialization", () => {
       document.publications[0] as Record<string, unknown>,
     ) as Record<string, unknown>;
 
-    const parsed = parsePolicyPublicationLog(JSON.stringify(document));
-
-    expect(parsed.ok).toBe(false);
+    expect(parsePolicyPublicationLog(JSON.stringify(document))).toStrictEqual({
+      issue: { kind: "malformed-publication-document" },
+      ok: false,
+    });
   });
 
-  it("refuses a publication whose decision surface digest was edited", () => {
-    const document = JSON.parse(
-      serializePolicyPublicationLog(publishedLog()),
-    ) as {
-      publications: { snapshot: { decisionSurfaceDigest: string } }[];
-    };
-    const first = document.publications[0];
-    if (first === undefined) throw new Error("fixture must publish");
-    first.snapshot.decisionSurfaceDigest = "sha256-v1:edited";
+  it("keeps a publication's lawful bases and terms", () => {
+    const terms = Object.fromEntries(
+      [
+        "analytics",
+        "usage-data",
+        "processing",
+        "site-operator",
+        "thirteen-months",
+      ].map((id) => [id, { label: `Label of ${id}` }]),
+    );
+    const published = publishPolicy(emptyPolicyPublicationLog(), {
+      lawfulBases: { analytics: "consent" },
+      publicationId: "pub-1",
+      snapshot: fixtureSnapshot("Measure site use", "version-one"),
+      terms,
+    });
+    if (!published.ok) throw new Error(published.issue.kind);
+    expect(published.log.publications[0]).toMatchObject({
+      lawfulBases: { analytics: "consent" },
+      terms,
+    });
 
-    const parsed = parsePolicyPublicationLog(JSON.stringify(document));
-
-    expect(parsed.ok).toBe(false);
-    if (parsed.ok) return;
-    expect(parsed.issue.kind).toBe("publication-digest-mismatch");
+    expect(
+      parsePolicyPublicationLog(serializePolicyPublicationLog(published.log)),
+    ).toStrictEqual({ log: published.log, ok: true });
   });
+
+  it.each(["catalogueDigest", "decisionSurfaceDigest"])(
+    "refuses a publication whose %s was edited",
+    (digest) => {
+      const document = JSON.parse(
+        serializePolicyPublicationLog(publishedLog()),
+      ) as {
+        publications: { snapshot: Record<string, unknown> }[];
+      };
+      const first = document.publications[0];
+      if (first === undefined) throw new Error("fixture must publish");
+      first.snapshot[digest] = "sha256-v1:edited";
+
+      const parsed = parsePolicyPublicationLog(JSON.stringify(document));
+
+      expect(parsed.ok).toBe(false);
+      if (parsed.ok) return;
+      expect(parsed.issue.kind).toBe("publication-digest-mismatch");
+    },
+  );
 });
