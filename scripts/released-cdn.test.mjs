@@ -6,8 +6,10 @@ import { fileURLToPath } from "node:url";
 
 import {
   BUILD_CDN_SOURCES,
+  PUBLISHED_LOADERS_PATH,
   RELEASED_CDN_PATH,
   RELEASED_CDN_SOURCES,
+  addPublishedLoader,
   rebindReleasedSnippet,
 } from "./released-cdn-lib.mjs";
 import {
@@ -105,4 +107,31 @@ test("a release record without an exact version or a SHA-384 token is refused", 
       integrity: "sha384-short",
     }),
   );
+});
+
+test("the CLI's list has the last release, and adding it again changes nothing", async () => {
+  const list = await read(PUBLISHED_LOADERS_PATH);
+  const released = JSON.parse(await read(RELEASED_CDN_PATH));
+  assert.ok(list.includes(`"${released.version}":`));
+  assert.equal(addPublishedLoader(list, released), list);
+});
+
+test("a new release is added at the end of the CLI's list", async () => {
+  const list = await read(PUBLISHED_LOADERS_PATH);
+  const next = release("99.0.0", "B");
+  const added = addPublishedLoader(list, next);
+  assert.equal(
+    added,
+    list.replace(/\};\n$/u, `  "99.0.0":\n    "${next.integrity}",\n};\n`),
+  );
+  assert.equal(addPublishedLoader(added, next), added);
+});
+
+test("another checksum for a listed release is refused", async () => {
+  const list = await read(PUBLISHED_LOADERS_PATH);
+  assert.throws(
+    () => addPublishedLoader(list, release("0.7.0", "B")),
+    /another integrity for 0\.7\.0/u,
+  );
+  assert.throws(() => addPublishedLoader("", release("0.7.0", "B")));
 });

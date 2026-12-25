@@ -93,7 +93,7 @@ a changeset in your pull request is all a release needs from you.
 - [ ] Once jsDelivr serves the drop-in, run
   `node scripts/record-released-cdn.mjs <version> --integrity sha384-…`
   with the recorded integrity and merge the change, so the docs show the new
-  release's snippet.
+  release's snippet and a later `init` knows its checksum.
 - [ ] A site made by `npx opencookie@<version> init --yes` works in Chromium,
   Firefox and WebKit: reject keeps optional scripts unrequested, and accept
   loads them.
