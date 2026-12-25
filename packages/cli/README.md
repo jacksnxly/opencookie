@@ -60,7 +60,9 @@ manager. Real-path checks reject reads and writes through symlinks that leave
 the project root. A completed second run performs no installation and writes
 nothing. That includes a plain HTML page an earlier release set up and one whose
 `data-oc-*` settings or optional resources you changed: `init` never updates the
-pinned version for you.
+pinned version for you. It does refuse a page whose `integrity` is not the
+published one of that version, because browsers do not run such a script, and
+names the right value.
 
 Package manager selection uses `packageManager` when declared and consistent
 with an observed lockfile. Without that declaration, exactly one lockfile is

@@ -10,6 +10,7 @@ import type {
   SupportedFramework,
 } from "./contracts.js";
 import { detectFramework, detectPackageManager } from "./detect.js";
+import { PUBLISHED_LOADERS } from "./published-loaders.js";
 
 /** A command selected for the consumer's package manager. @public */
 export interface CommandInvocation {
@@ -2405,8 +2406,8 @@ function hasSvelteTemplateBinding(
   });
 }
 
-const EARLIER_BOOTSTRAP_SOURCE =
-  /^https:\/\/cdn\.jsdelivr\.net\/npm\/@opencookie-dev\/vanilla@\d+\.\d+\.\d+\/dist\/auto\.iife\.js$/u;
+const CDN_BOOTSTRAP_SOURCE =
+  /^https:\/\/cdn\.jsdelivr\.net\/npm\/@opencookie-dev\/vanilla@(\d+\.\d+\.\d+)\/dist\/auto\.iife\.js$/u;
 
 /** The types a browser runs as a classic script, as the HTML standard lists them. */
 const CLASSIC_SCRIPT_TYPE =
@@ -2428,10 +2429,10 @@ function isPlainBootstrapScript(
     attributes.get("defer") === "" &&
     // The loader finds its settings only as a classic script.
     CLASSIC_SCRIPT_TYPE.test(attributes.get("type") ?? "") &&
-    (source === assets.bootstrapSource
-      ? integrity === assets.bootstrapIntegrity
-      : !assets.selfHosted &&
-        EARLIER_BOOTSTRAP_SOURCE.test(source) &&
+    (assets.selfHosted
+      ? source === assets.bootstrapSource &&
+        integrity === assets.bootstrapIntegrity
+      : CDN_BOOTSTRAP_SOURCE.test(source) &&
         /^sha384-[A-Za-z\d+/]{64}$/u.test(integrity)) &&
     attributes.get("crossorigin") === "anonymous" &&
     ["policy-version", "storage-key", "purpose-id"].every((name) =>
@@ -2453,6 +2454,33 @@ function isPlainHtmlWired(content: string, assets: PlainHtmlAssets): boolean {
   return (
     children.filter((node) => isPlainBootstrapScript(node, assets)).length === 1
   );
+}
+
+/**
+ * Refuses a CDN loader whose checksum is not the one of its release: browsers
+ * would not run it. A release this version does not know is left alone.
+ */
+function assertPublishedChecksum(
+  path: string,
+  content: string,
+  assets: PlainHtmlAssets,
+): void {
+  for (const { node } of markupVisits(parseMarkup(content, false))) {
+    if (assets.selfHosted || !isPlainBootstrapScript(node, assets)) continue;
+    const attributes = markupAttributes(node);
+    const source = attributes.get("src") ?? "";
+    const version = CDN_BOOTSTRAP_SOURCE.exec(source)?.[1] ?? "";
+    const published =
+      source === assets.bootstrapSource
+        ? assets.bootstrapIntegrity
+        : PUBLISHED_LOADERS[version];
+    if (published !== undefined && attributes.get("integrity") !== published) {
+      throw new CliConflictError(
+        [path],
+        `The integrity of the OpenCookie script is not the one of @opencookie-dev/vanilla@${version}, so browsers do not run it. Set it to ${published}.`,
+      );
+    }
+  }
 }
 
 function hasSvelteProviderImport(
@@ -3322,8 +3350,10 @@ async function plainHtmlWiring(
       },
       () => isPlainHtmlWired(content, assets),
     )
-  )
+  ) {
+    assertPublishedChecksum(path, content, assets);
     return { edits: [], files: [] };
+  }
   const root = parseMarkup(content, false);
   const bodies = markupVisits(root).filter(
     ({ node }) => node.tagName === "body",

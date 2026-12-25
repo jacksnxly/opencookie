@@ -9,8 +9,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  PUBLISHED_LOADERS_PATH,
   RELEASED_CDN_PATH,
   RELEASED_CDN_SOURCES,
+  addPublishedLoader,
   rebindReleasedSnippet,
 } from "./released-cdn-lib.mjs";
 import {
@@ -96,15 +98,18 @@ async function recordReleasedCdn(argv) {
   // Every new text before the first write, so a sample that lacks the
   // previous pin leaves the tree untouched.
   const updates = [];
-  for (const source of RELEASED_CDN_SOURCES) {
+  for (const [relative, update] of [
+    ...RELEASED_CDN_SOURCES.map((source) => [
+      source.path,
+      (text) => rebindReleasedSnippet(text, previous, next),
+    ]),
+    [PUBLISHED_LOADERS_PATH, (text) => addPublishedLoader(text, next)],
+  ]) {
     try {
-      updates.push([
-        source.path,
-        rebindReleasedSnippet(await read(source.path), previous, next),
-      ]);
+      updates.push([relative, update(await read(relative))]);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(`${source.path}: ${reason} Nothing was written.`, {
+      throw new Error(`${relative}: ${reason} Nothing was written.`, {
         cause: error,
       });
     }
@@ -118,7 +123,7 @@ async function recordReleasedCdn(argv) {
     `Recorded ${next.package}@${next.version} ${next.file} ${next.integrity}.`,
   );
   console.log(
-    `Updated ${RELEASED_CDN_PATH} and ${String(updates.length)} docs samples.`,
+    `Updated ${[RELEASED_CDN_PATH, ...updates.map(([relative]) => relative)].join(", ")}.`,
   );
 }
 
