@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { decisionLookup } from "./findings.js";
 import {
   classifyFinding,
   emptyFindingsInventory,
@@ -306,5 +307,30 @@ describe("findings classification", () => {
       },
       ok: false,
     });
+  });
+
+  // A name with a colon parses as a URL that has no origin, so only what
+  // follows the colon would be compared.
+  it("decides about one storage name only, not one that ends the same", () => {
+    const names = ["shop:id", "tracker:id"];
+    const imported = importObservedFindings(
+      emptyFindingsInventory(),
+      names.map((name) => ({ ...OBSERVATION, kind: "storage", name })),
+    );
+    if (!imported.ok) throw new Error("fixture import must succeed");
+    const result = classifyFinding(imported.inventory, {
+      ...DECISION,
+      decidedAt: "2026-09-21T12:00:00.000Z",
+      kind: "storage",
+      name: "shop:id",
+      necessary: true,
+      purposeId: "necessary",
+    });
+    if (!result.ok) throw new Error("classify must succeed");
+
+    const decisionFor = decisionLookup(result.inventory.findings);
+    expect(decisionFor("storage", "shop:id")?.name).toBe("shop:id");
+    expect(decisionFor("storage", "tracker:id")).toBeUndefined();
+    expect(decisionFor("cookie", "tracker:id")).toBeUndefined();
   });
 });
