@@ -562,11 +562,11 @@ function installedPolicySnapshot(
 /** Prepares generic core composition for the shared browser owner. @internal */
 export function prepareVanillaBrowserRuntime(
   options: BootstrapOpenCookieOptions,
+  document: Document,
   establishedGoogleConsentMode: EstablishedGoogleConsentMode | undefined,
 ): VanillaBrowserRuntimeOptions {
   assertBootstrapOptions(options);
   const consentDurationMs = configuredConsentDuration(options);
-  const document = resolveDocument(options.document, NEEDS_BODY);
   if (document.querySelector("body") === null) {
     throw new Error(NEEDS_BODY);
   }
@@ -841,18 +841,20 @@ export function prepareVanillaBrowserRuntime(
  * Creates a persistent client and mounts the default accessible interface.
  * The starter catalogue contains one optional analytics purpose and must be
  * replaced with the site's real disclosures before production use.
- * With `googleConsentMode`, the denied default is sent first, so a start that
- * is refused for any reason leaves Consent Mode denied.
+ * With `googleConsentMode`, the denied default goes through its `command`
+ * before anything else is checked, so a start refused later leaves Consent
+ * Mode denied.
  *
  * @public
  */
 export function bootstrapOpenCookie(
   options: BootstrapOpenCookieOptions = {},
 ): BootstrappedOpenCookie {
-  resolveDocument(options.document, NEEDS_BODY);
+  const document = resolveDocument(options.document, NEEDS_BODY);
   return createVanillaBrowserRuntime(
     prepareVanillaBrowserRuntime(
       options,
+      document,
       establishGoogleConsentMode(options.googleConsentMode),
     ),
   );
@@ -862,8 +864,8 @@ export function bootstrapOpenCookie(
  * Bootstraps from a script in `<head>`. The denied Google Consent Mode default
  * is sent in the calling task, before any later script can push a measurement
  * command; the rest waits until the document is parsed, so every declared
- * resource is found. A start refused for any reason, an invalid Google mapping
- * included, leaves Consent Mode denied.
+ * resource is found. A start refused after the default, for an invalid Google
+ * mapping too, leaves Consent Mode denied.
  *
  * @public
  */
@@ -882,6 +884,6 @@ export async function bootstrapOpenCookieFromHead(
     });
   }
   return createVanillaBrowserRuntime(
-    prepareVanillaBrowserRuntime(options, established),
+    prepareVanillaBrowserRuntime(options, document, established),
   );
 }
