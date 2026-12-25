@@ -70,6 +70,23 @@ describe("diffDecisions", () => {
     ).toThrow("current contains invalid purpose identifier at index 0");
   });
 
+  it("rejects a blank purpose identifier", () => {
+    expect(() =>
+      diffDecisions([{ purposeId: "  ", value: "granted" }], []),
+    ).toThrow("previous contains invalid purpose identifier at index 0");
+  });
+
+  it("rejects a decision it does not know", () => {
+    expect(() =>
+      diffDecisions(null, [
+        {
+          purposeId: "analytics",
+          value: "perhaps",
+        } as unknown as PurposeDecisionState,
+      ]),
+    ).toThrow("current contains invalid purpose decision: analytics");
+  });
+
   it("orders Unicode identifiers independently of the host locale", () => {
     expect(
       diffDecisions(null, [
