@@ -403,8 +403,10 @@ test("real Chromium evidence fails closed when short candidate callbacks hide Lo
   // About 72 ms of candidate work in slices Chromium does not attribute,
   // since each script entry stays under its 5 ms floor. A slice's wall time is
   // its loop plus any scheduling gap, so 2 ms slices keep 3 ms of room where
-  // 3.2 ms slices kept 1.8 ms, which a loaded run of this suite overran.
-  const measurement = await observeCandidateScript(`
+  // 3.2 ms slices kept 1.8 ms, which a loaded run of this suite overran. A busy
+  // machine still pauses a slice past the floor now and then, so such a run is
+  // observed again. Were the slices attributed as they are, every run would be.
+  const candidateScript = `
     for (let index = 0; index < 36; index += 1) {
       document.addEventListener("DOMContentLoaded", () => {
         const started = performance.now();
@@ -414,11 +416,15 @@ test("real Chromium evidence fails closed when short candidate callbacks hide Lo
     document.addEventListener("DOMContentLoaded", () => {
       globalThis.__candidateDone = true;
     });
-  `);
-  const candidateScripts = measurement.longAnimationFrames.flatMap(
-    ({ scripts }) =>
+  `;
+  let measurement;
+  let candidateScripts;
+  for (let run = 0; run < 10 && candidateScripts?.length !== 0; run += 1) {
+    measurement = await observeCandidateScript(candidateScript);
+    candidateScripts = measurement.longAnimationFrames.flatMap(({ scripts }) =>
       scripts.filter(({ sourceURL }) => sourceURL === candidateUrl),
-  );
+    );
+  }
   assert.equal(candidateScripts.length, 0);
   const task = measurement.longTasks.find(({ duration }) => duration >= 50);
   assert.ok(task, "Chromium must expose the combined callbacks as a Long Task");
