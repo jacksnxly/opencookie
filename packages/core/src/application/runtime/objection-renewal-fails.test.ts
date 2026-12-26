@@ -269,6 +269,38 @@ describe("a refusal that cannot be saved over a stored one", () => {
     await expect(permitted()).resolves.toEqual(["marketing"]);
   });
 
+  it("clears an acceptance that was staged over a stored refusal", async () => {
+    for (const again of ["rejectAll", "withdrawConsent"] as const) {
+      const { disk, items, load } = browser("US-CA");
+      await (await load()).rejectAll();
+
+      disk.now += 5_000;
+      const client = await load();
+      // The acceptance is staged with the refusal it replaces beside it, and
+      // the storage fills up then.
+      disk.written = () => {
+        disk.full = true;
+      };
+      await expect(client.acceptAll()).resolves.toMatchObject({
+        outcome: "pending",
+      });
+      expect(items.get("opencookie.consent"), again).toContain("pendingGrant");
+      await expect(client[again]()).resolves.toMatchObject({
+        outcome: "degraded",
+      });
+      expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+      expect(items.size, again).toBe(0);
+
+      disk.written = undefined;
+      disk.full = false;
+      const elsewhere = await load("DE");
+      expect(
+        elsewhere.getSnapshot().runtime.permittedPurposeIds,
+        again,
+      ).toEqual([]);
+    }
+  });
+
   it("is stored again when an older acceptance is back in the store", async () => {
     for (const region of ["US-CA", "DE"]) {
       for (const again of ["rejectAll", "withdrawConsent"] as const) {
