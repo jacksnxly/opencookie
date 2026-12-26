@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -325,6 +332,85 @@ function ports(overrides = {}) {
     },
   };
 }
+
+describe("scaffoldPackedCase", () => {
+  // A starter tool that fails its first runs and leaves a part of its files,
+  // as one does whose template download is refused.
+  const scaffold = async (failures, options = {}) => {
+    const root = await mkdtemp(path.join(tmpdir(), "opencookie-scaffold-"));
+    const projectRoot = path.join(root, "app");
+    const log = path.join(root, "runs");
+    const tool = `
+      const fs = require("node:fs");
+      const runs = fs.existsSync(${JSON.stringify(log)})
+        ? fs.readFileSync(${JSON.stringify(log)}, "utf8").length
+        : 0;
+      fs.appendFileSync(${JSON.stringify(log)}, "x");
+      fs.writeFileSync("found-" + fs.readdirSync(".").length, "");
+      if (runs < ${String(failures)}) {
+        console.error("503 on run " + (runs + 1));
+        process.exit(1);
+      }
+      fs.writeFileSync("package.json", "{}");
+    `;
+    await mkdir(projectRoot);
+    try {
+      const failure = await dxRuntime
+        .scaffoldPackedCase(process.execPath, ["-e", tool], {
+          deadline: Date.now() + 30_000,
+          label: "app fresh scaffold",
+          pauseMs: 1,
+          projectRoot,
+          ...options,
+        })
+        .then(
+          () => undefined,
+          (error) => error.message,
+        );
+      return {
+        failure,
+        files: (await readdir(projectRoot)).sort(),
+        runs: (await readFile(log, "utf8")).length,
+      };
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  };
+
+  it("runs a starter tool once when it works", async () => {
+    assert.deepEqual(await scaffold(0), {
+      failure: undefined,
+      files: ["found-0", "package.json"],
+      runs: 1,
+    });
+  });
+
+  it("runs it again in an empty folder after a failed download", async () => {
+    for (const failures of [1, 2]) {
+      assert.deepEqual(await scaffold(failures), {
+        failure: undefined,
+        files: ["found-0", "package.json"],
+        runs: failures + 1,
+      });
+    }
+  });
+
+  it("fails with the last error of a tool that keeps failing", async () => {
+    const { failure, runs } = await scaffold(9);
+    assert.equal(runs, 3);
+    assert.match(failure, /^app fresh scaffold exited with 1/u);
+    assert.match(failure, /503 on run 3/u);
+  });
+
+  it("does not run it again past the time the case has", async () => {
+    const { failure, runs } = await scaffold(9, {
+      deadline: Date.now() + 10_000,
+      pauseMs: 10_000,
+    });
+    assert.equal(runs, 1);
+    assert.match(failure, /503 on run 1/u);
+  });
+});
 
 describe("packed initializer DX lifecycle", () => {
   it("proves scaffold, install, init, build, browser, persistence, and idempotence", async () => {

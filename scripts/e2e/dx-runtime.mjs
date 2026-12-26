@@ -852,6 +852,38 @@ export async function runPackedCommand(
 
 const runCommand = runPackedCommand;
 
+/**
+ * Runs a framework's own starter tool, up to three times. It downloads its
+ * template, and a server that refuses one download says nothing about
+ * OpenCookie. Every run starts in an empty folder and counts against the time
+ * the case has, and a tool that keeps failing still fails it.
+ */
+export async function scaffoldPackedCase(
+  command,
+  args,
+  { deadline, env, label, pauseMs = 2_000, projectRoot },
+) {
+  for (let run = 1; ; run += 1) {
+    try {
+      await runCommand(command, args, {
+        cwd: projectRoot,
+        deadline,
+        env,
+        label,
+      });
+      return;
+    } catch (error) {
+      if (run === 3 || Date.now() + pauseMs >= deadline) throw error;
+      console.warn(
+        `Run ${String(run)} failed and is repeated: ${error.message}`,
+      );
+    }
+    await delay(pauseMs);
+    await rm(projectRoot, { force: true, recursive: true });
+    await mkdir(projectRoot, { recursive: true });
+  }
+}
+
 export async function materializeCandidateCheckout({
   abortSignal,
   candidate,
@@ -3453,12 +3485,16 @@ function createCasePorts({
         await plainScaffold(projectRoot);
         return;
       }
-      await runCommand(definition.scaffold.command, definition.scaffold.args, {
-        cwd: projectRoot,
-        deadline,
-        env: caseEnvironment,
-        label: `${definition.id} fresh scaffold`,
-      });
+      await scaffoldPackedCase(
+        definition.scaffold.command,
+        definition.scaffold.args,
+        {
+          deadline,
+          env: caseEnvironment,
+          label: `${definition.id} fresh scaffold`,
+          projectRoot,
+        },
+      );
       await configureAllowedBuilds(projectRoot, definition.allowBuilds);
     },
     snapshot: () => treeSnapshot(projectRoot),
