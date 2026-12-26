@@ -51,14 +51,23 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Restore the incremental mutation cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: reports/stryker-incremental.json
-          key: stryker-incremental-${{ github.sha }}
+          key: stryker-incremental-${{ github.sha }}-${{ github.run_attempt }}
           restore-keys: stryker-incremental-
 
       - name: Verify the change tier
         run: pnpm verify
+
+      # A mutation run can take hours, so its result is kept even when a later
+      # step fails. Each attempt has a key of its own, since a saved one is final.
+      - name: Save the incremental mutation cache
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-incremental.json
+          key: stryker-incremental-${{ github.sha }}-${{ github.run_attempt }}
 
       - name: Retain traces, videos, screenshots, and reports
         if: failure()

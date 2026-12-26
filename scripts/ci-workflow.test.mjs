@@ -63,13 +63,38 @@ test("a part of the mutation run may use nearly all the time GitHub gives a job"
   assert.equal(/^ {4}timeout-minutes: (\d+)$/mu.exec(job)?.[1], "355");
 });
 
-test("the incremental mutation cache survives between runs", async () => {
+// The combined cache action saves only when the whole job succeeds. A mutation
+// run can take hours, and a step after it can fail for a reason of its own.
+test("the incremental mutation result is kept when a later step fails", async () => {
   const workflow = await readFile(workflowUrl, "utf8");
-  assert.match(
-    workflow,
-    /actions\/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6\.1\.0/u,
-  );
-  assert.match(workflow, /path: reports\/stryker-incremental\.json/u);
+  const job = /^ {2}verify:\n((?: {4}.*\n|\n)*)/mu.exec(workflow)?.[1];
+  assert.ok(job, "ci.yml has a verify job");
+  const steps = job.split(/^ {6}- /mu).slice(1);
+  const at = (pattern) => {
+    const found = steps.flatMap((step, index) =>
+      pattern.test(step) ? [index] : [],
+    );
+    assert.equal(found.length, 1, String(pattern));
+    return found[0];
+  };
+  const restore = at(/^ {8}uses: actions\/cache\/restore@/mu);
+  const verify = at(/^ {8}run: pnpm verify$/mu);
+  const save = at(/^ {8}uses: actions\/cache\/save@/mu);
+  assert.ok(restore < verify && verify < save, "restore, verify, save");
+  assert.match(steps[save], /^ {8}if: always\(\)$/mu);
+
+  const field = (step, name) =>
+    new RegExp(`^ {10}${name}: (.+)$`, "mu").exec(step)?.[1];
+  for (const step of [steps[restore], steps[save]]) {
+    assert.equal(field(step, "path"), "reports/stryker-incremental.json");
+    // A saved key never changes, so each attempt has one of its own. Otherwise
+    // one that failed early would keep a repeated run from saving its result.
+    assert.equal(
+      field(step, "key"),
+      "stryker-incremental-${{ github.sha }}-${{ github.run_attempt }}",
+    );
+  }
+  assert.equal(field(steps[restore], "restore-keys"), "stryker-incremental-");
 });
 
 test("every job runs in the pinned Playwright image with pinned actions", async () => {
