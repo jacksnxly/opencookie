@@ -44,7 +44,11 @@ function page() {
   let clock = 1_700_000_000_000;
   const steps: string[] = [];
   const receipts: ConsentReceipt[] = [];
-  const hooks: Partial<Record<Step, () => Promise<void>>> = {};
+  const hooks: Partial<Record<Step, () => Promise<void>>> & {
+    /** Runs once, while the first accepted choice is written as active. */
+    activating?: ((refuse: () => Promise<unknown>) => void) | undefined;
+  } = {};
+  let refuse: () => Promise<unknown> = () => Promise.resolve();
   const run = async (step: Step) => {
     const hook = hooks[step];
     // A hook runs once, so the choice made in it is not held as well.
@@ -69,6 +73,11 @@ function page() {
     compareAndSet: (expected, next) => {
       if (!holds(expected))
         return Promise.resolve({ status: "conflict" as const });
+      if (next.record && !next.pendingGrant) {
+        const { activating } = hooks;
+        hooks.activating = undefined;
+        activating?.(refuse);
+      }
       stored = next;
       return Promise.resolve({ status: "written" as const });
     },
@@ -80,7 +89,8 @@ function page() {
       ),
   };
   const client = createOpenCookie({
-    broadcast: ({ runtime }) => {
+    broadcast: ({ runtime }, context) => {
+      if (context) refuse = context.rejectAll;
       steps.push(`broadcast ${runtime.permittedPurposeIds.join()}`);
       return run("broadcast");
     },
@@ -214,6 +224,23 @@ describe("a grant that took effect and is then replaced", () => {
     ]);
   });
 
+  it("sends none when the site refuses it while it is still being written", async () => {
+    const { client, hooks, receipts } = page();
+    await client.initialize();
+    let refused: Promise<unknown> | undefined;
+    hooks.activating = (refuse) => {
+      refused = refuse();
+    };
+
+    await expect(client.acceptAll()).resolves.toMatchObject({
+      outcome: "invalidated",
+    });
+    await expect(refused).resolves.toMatchObject({ outcome: "committed" });
+
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(receipts.map(({ method }) => method)).toEqual(["reject-all"]);
+  });
+
   it("sends one receipt when it is replaced while the receipt is sent", async () => {
     const { client, hooks, receipts } = page();
     await client.initialize();
@@ -230,6 +257,51 @@ describe("a grant that took effect and is then replaced", () => {
       "accept-all",
       "granular",
     ]);
+  });
+
+  it("does not hold up the newer choice while that receipt is sent", async () => {
+    const { client, hooks, receipts } = page();
+    await client.initialize();
+    const slow = held();
+    hooks.reconcile = slow.hook;
+
+    const first = client.savePreferences(["analytics"]);
+    await slow.entered;
+    const log = held();
+    hooks.receipt = log.hook;
+    const next = client.savePreferences(["marketing"]);
+    slow.release();
+    await log.entered;
+
+    await expect(next).resolves.toMatchObject({ outcome: "committed" });
+    await expect(first).resolves.toMatchObject({ outcome: "invalidated" });
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "marketing",
+    ]);
+    expect(receipts).toHaveLength(2);
+    log.release();
+  });
+
+  it("takes a refusal made in that receipt's callback", async () => {
+    const { client, hooks, receipts } = page();
+    await client.initialize();
+    const slow = held();
+    hooks.reconcile = slow.hook;
+
+    const first = client.savePreferences(["analytics"]);
+    await slow.entered;
+    let refusal: ReturnType<typeof client.rejectAll> | undefined;
+    hooks.receipt = () => {
+      refusal = client.rejectAll();
+      return Promise.resolve();
+    };
+    const next = client.savePreferences(["marketing"]);
+    slow.release();
+    await Promise.all([first, next]);
+
+    expect((await refusal)?.outcome).toBe("committed");
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    expect(receipts.at(-1)?.method).toBe("reject-all");
   });
 
   it("keeps the answer when that receipt cannot be sent", async () => {

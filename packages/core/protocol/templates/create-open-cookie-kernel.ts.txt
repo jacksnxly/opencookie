@@ -103,7 +103,9 @@ interface Attempt {
   m: "accept-all" | "granular" | "reject-all" | undefined;
   n: number;
   o: boolean;
-  p: CapturedConsentRuntimeKernelPorts;
+  p: CapturedConsentRuntimeKernelPorts & {
+    readonly aftercare: ConsentRuntimeAftercareHook;
+  };
   q: Promise<ConsentRuntimeDecisionResult> | undefined;
   r: number | undefined;
   s: PersistedConsentState;
@@ -1929,15 +1931,28 @@ export function createOpenCookieKernel(
     attempt.o = true;
     const diagnostics: ConsentRuntimeDecisionDiagnostic[] = [];
     let active: { effect: ConsentRuntimeTransitionEffect; state: PersistedConsentState } | undefined;
-    let corrected: GrantRunResult | undefined;
+    // Only for a grant that sends one, so its time is known.
+    const receipt = () =>
+      Object.freeze({
+        occurredAt: attempt.r as number,
+        persistenceStatus: "confirmed" as const,
+        record: attempt.c,
+        transitionId: attempt.t,
+      });
     try {
       for (const step of STEPS.grant) {
-        if ((attempt.v && (await closeContext(attempt))) || attempt.x) {
-          corrected ??= await correct(attempt, replaced(), !attempt.w);
-          // A grant that took effect belongs in the log, also when it is
-          // replaced: only its receipt is still sent.
-          if (step === "reconcile") continue;
-          if (step !== "aftercare") return corrected;
+        const applied = attempt.v ? await closeContext(attempt) : false;
+        if (attempt.x || applied) {
+          const corrected = await correct(attempt, replaced(), !attempt.w);
+          // A grant that took effect belongs in the log, also when a newer
+          // choice replaced it. That choice does not wait for the receipt. One
+          // refused in its own callback sends none.
+          if (active && !applied && attempt.r !== undefined && step !== "publish") {
+            void (async () => attempt.p.aftercare(receipt()))().catch(
+              () => undefined,
+            );
+          }
+          return corrected;
         }
         if (step === "broadcast") {
           let at: number;
@@ -2062,20 +2077,14 @@ export function createOpenCookieKernel(
         } else if (step === "aftercare" && attempt.r !== undefined) {
           const closeOrigin = portOrigin(attempt, "aftercare");
           try {
-            const aftercare: ConsentRuntimeAftercareHook = attempt.p.aftercare;
             let completion: Promise<void>;
             const previousInvoking = invoking;
             const previousInvokingPort = invokingPort;
             invoking = attempt;
             invokingPort = "aftercare";
             try {
-              completion = aftercare(
-                Object.freeze({
-                  occurredAt: attempt.r,
-                  persistenceStatus: "confirmed",
-                  record: attempt.c,
-                  transitionId: attempt.t,
-                }),
+              completion = attempt.p.aftercare(
+                receipt(),
                 portContext(attempt),
               );
             } finally {
