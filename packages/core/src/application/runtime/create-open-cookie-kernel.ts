@@ -1065,14 +1065,14 @@ export function createOpenCookieKernel(
   const isTerminalTask = (owner: SignalOwner): owner is TerminalTask =>
     "i" in owner;
   const grantAuthority = (owner: SignalOwner | undefined) =>
-    owner !== undefined && (owner.g === true || grantsAccess(owner.e));
+    !!owner && (!!owner.g || grantsAccess(owner.e));
   const canSignal = (
     owner: SignalOwner,
     transitionEffect: ConsentRuntimeTransitionEffect,
   ) =>
     signalOwner === owner ||
     (isTerminalTask(owner) &&
-      signalOwner !== undefined &&
+      signalOwner &&
       !grantsAccess(owner.e) &&
       !grantAuthority(signalOwner)) ||
     (!isTerminalTask(owner) &&
@@ -2299,8 +2299,7 @@ export function createOpenCookieKernel(
         active?.C !== undefined ||
         active?.D !== undefined);
     const shouldBlock =
-      immediateBlock ||
-      (intent.r === true && active !== undefined && grantsAccess(active.e));
+      immediateBlock || (!!intent.r && !!active && grantsAccess(active.e));
     pending = undefined;
     staging = undefined;
     expiry = undefined;
@@ -3320,7 +3319,7 @@ export function createOpenCookieKernel(
             : undefined;
         };
         const foundRecord =
-          unread || intent.R !== undefined
+          unread || intent.R
             ? (live(stagedCandidate(persisted.state)) ??
               live(persisted.state?.record))
             : undefined;
