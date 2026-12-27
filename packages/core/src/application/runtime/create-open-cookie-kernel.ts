@@ -1363,6 +1363,12 @@ export function createOpenCookieKernel(
     );
     publish();
   };
+  /** Why a grant that a newer choice replaced does not go on. */
+  const replaced = () =>
+    [
+      { code: "grant-activation-conflict" },
+      { code: "grant-superseded" },
+    ] as const;
   const pendingResult = (
     attempt: Attempt,
     outcome: "invalidated" | "pending" = "pending",
@@ -1373,27 +1379,14 @@ export function createOpenCookieKernel(
       record: toConsentRecord(attempt.c),
       transitionId: attempt.t,
     });
-    if (outcome === "invalidated") {
-      return Object.freeze({
-        diagnostics: Object.freeze([
-          ...(diagnostics ?? [
-            { code: "grant-activation-conflict" as const },
-            { code: "grant-superseded" as const },
-          ]),
-        ]),
-        effect: attempt.b,
-        outcome,
-        transition,
-      });
-    }
-    return diagnostics
-      ? Object.freeze({
-          diagnostics: Object.freeze([...diagnostics]),
-          effect: attempt.b,
-          outcome,
-          transition,
-        })
-      : Object.freeze({ effect: attempt.b, outcome, transition });
+    const reasons =
+      outcome === "invalidated" ? (diagnostics ?? replaced()) : diagnostics;
+    return Object.freeze({
+      ...(reasons ? { diagnostics: Object.freeze([...reasons]) } : {}),
+      effect: attempt.b,
+      outcome,
+      transition,
+    }) as ConsentRuntimeDecisionResult;
   };
   const blockAttempt = (attempt: Attempt) => {
     const record = toConsentRecord(narrowest(null, attempt.c));
@@ -1819,12 +1812,7 @@ export function createOpenCookieKernel(
       );
       const superseded = attempt.x || applied;
       const all: readonly ConsentRuntimeDecisionDiagnostic[] = [
-        ...(superseded
-          ? ([
-              { code: "grant-activation-conflict" },
-              { code: "grant-superseded" },
-            ] as const)
-          : reasons),
+        ...(superseded ? replaced() : reasons),
         ...corrective,
       ];
       const invalidated =
@@ -1971,16 +1959,8 @@ export function createOpenCookieKernel(
       | undefined;
     try {
       for (const step of STEPS.grant) {
-        const applied = attempt.v ? await closeContext(attempt) : false;
-        if (attempt.x || applied) {
-          return await correct(
-            attempt,
-            [
-              { code: "grant-activation-conflict" },
-              { code: "grant-superseded" },
-            ],
-            !attempt.w,
-          );
+        if ((attempt.v && (await closeContext(attempt))) || attempt.x) {
+          return await correct(attempt, replaced(), !attempt.w);
         }
         if (step === "broadcast") {
           let at: number;
@@ -2007,18 +1987,16 @@ export function createOpenCookieKernel(
           let boundary!: Promise<void>;
           const phase = queue(0, async () => {
             const activated = await activation(attempt, boundary);
-            if (
-              !("code" in activated) &&
-              !("error" in activated) &&
-              !attempt.H &&
-              (attempt.x || (attempt.B && !ownsCommand(attempt.B)))
-            ) {
-              return {
-                code: "grant-activation-conflict" as const,
-                settle: () => rollbackActivation(attempt),
-              };
-            }
             if (!("code" in activated) && !("error" in activated)) {
+              if (
+                !attempt.H &&
+                (attempt.x || (attempt.B && !ownsCommand(attempt.B)))
+              ) {
+                return {
+                  code: "grant-activation-conflict" as const,
+                  settle: () => rollbackActivation(attempt),
+                };
+              }
               attempt.y = 1;
               currentState = activated.state;
               currentRecord = activated.effect.record;
@@ -2071,7 +2049,7 @@ export function createOpenCookieKernel(
             return await correct(
               attempt,
               result.code === "grant-activation-conflict"
-                ? [{ code: result.code }, { code: "grant-superseded" }]
+                ? replaced()
                 : [{ code: result.code }],
               true,
               undefined,
@@ -3755,6 +3733,8 @@ export function createOpenCookieKernel(
     intent = command(),
   ): Promise<ConsentRuntimeDecisionResult> =>
     terminalCommand(method, granted, reentrant, intent);
+  const invalidated = (attempt: Attempt) =>
+    pendingResult(attempt, "invalidated", replaced());
   const retryWork = async (
     attempt: Attempt,
     generation: number,
@@ -3764,11 +3744,6 @@ export function createOpenCookieKernel(
       !attempt.x &&
       attempt.n === generation &&
       attempt.q !== undefined;
-    const invalidated = () =>
-      pendingResult(attempt, "invalidated", [
-        { code: "grant-activation-conflict" },
-        { code: "grant-superseded" },
-      ]);
     const plan = await queue(0, async () => {
       const terminalStorage = terminalPending?.s;
       if (terminalStorage) {
@@ -3779,7 +3754,7 @@ export function createOpenCookieKernel(
         };
       }
       if (!owns()) {
-        return completed(invalidated());
+        return completed(invalidated(attempt));
       }
       let at: number;
       try {
@@ -3840,7 +3815,7 @@ export function createOpenCookieKernel(
       if (!owns()) {
         if (staging === next) staging = undefined;
         attempts.delete(next);
-        return completed(invalidated());
+        return completed(invalidated(attempt));
       }
       if (restaged.f) {
         return failedStage(
@@ -3860,12 +3835,7 @@ export function createOpenCookieKernel(
   const retry = (attempt: Attempt): Promise<ConsentRuntimeDecisionResult> => {
     if (attempt.j) {
       return Promise.resolve(
-        attempt.x
-          ? pendingResult(attempt, "invalidated", [
-              { code: "grant-activation-conflict" },
-              { code: "grant-superseded" },
-            ])
-          : pendingResult(attempt),
+        attempt.x ? invalidated(attempt) : pendingResult(attempt),
       );
     }
     if (attempt.q) return attempt.q;
