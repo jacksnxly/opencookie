@@ -3104,10 +3104,10 @@ export function createOpenCookieKernel(
     const written = await stage(attempt, predecessors, staged);
     if (attempt.x) {
       // Overtaken, but stored: the next choice is saved over this stage,
-      // unless a newer choice was stored since.
-      if (!written.f && currentState === before) {
-        currentState = staged;
-      }
+      // unless a newer choice was stored since. A failed write may have stored
+      // it too, so the next choice also looks for it.
+      if (written.f) left = [staged, ...left];
+      else if (currentState === before) currentState = staged;
       return { completion: correction(attempt) };
     }
     if (written.f) {
