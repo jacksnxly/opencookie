@@ -1981,7 +1981,8 @@ export function createOpenCookieKernel(
             attempt.r !== undefined &&
             step !== "publish"
           ) {
-            void (async () => attempt.p.aftercare(receipt()))().catch(
+            void (async () =>
+              attempt.p.aftercare(receipt(), portContext(attempt)))().catch(
               () => undefined,
             );
           }
