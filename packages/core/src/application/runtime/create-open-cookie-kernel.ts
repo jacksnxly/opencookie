@@ -560,7 +560,7 @@ async function write(
       const readback =
         result.status === "written" ? await store.read() : undefined;
       const over = readback && stateIn(readback);
-      if (over && same(over, candidate)) return {};
+      if (over && same(over, candidate)) return { p: candidate };
       if (retries && over && holdsBase(over, candidate)) {
         // This state was stored, so a failure clears the older copy over it.
         lost = over;
@@ -824,9 +824,10 @@ export function createOpenCookieKernel(
   // The state this tab last read as expired. This tab's removal or another
   // page's may take it out of the store, so while the tab still holds it, a
   // choice expects an empty store first and an adoption finds one unchanged.
-  // What the last refusal left in the store on purpose, when it was not saved,
-  // and overtaken choices that may be stored although their write failed.
+  // What the last refusal left in the store on purpose, when it was not saved.
   let left: readonly PersistedConsentState[] = EMPTY;
+  // Whether an overtaken choice may be stored although nobody could read it back.
+  let unsure = false;
   let lastExpired: PersistedConsentState | null | undefined;
   let pending: Attempt | undefined;
   let staging: Attempt | undefined;
@@ -1511,15 +1512,12 @@ export function createOpenCookieKernel(
   ) => {
     const failure = { code };
     let conservativePrevious =
-      unsafe ||
-      (expected === undefined && failure.code === "grant-write-conflict")
+      unsafe || (expected === undefined && code === "grant-write-conflict")
         ? null
         : previous;
-    if (failure.code === "grant-write-conflict" && stored !== undefined) {
+    if (code === "grant-write-conflict" && stored !== undefined) {
       conservativePrevious =
-        stored !== null && previous !== null
-          ? narrowest(stored, previous)
-          : null;
+        stored && previous ? narrowest(stored, previous) : null;
       attempt.K = conservativePrevious !== null;
     }
     const projection = projectConservativePersistenceFailure(
@@ -2625,9 +2623,8 @@ export function createOpenCookieKernel(
           if (status === "confirmed") {
             intent.k = retiredStates;
             currentState = task.c;
-            left = EMPTY;
+            unsure = false;
           } else {
-            left = [...cleanupStates, ...retiredStates].filter(stays);
             if (currentState && !stays(currentState)) currentState = null;
             // A write that was under way can land after the clears. It is cleared
             // next, before a later choice reads the store and between refusals.
@@ -2647,6 +2644,7 @@ export function createOpenCookieKernel(
           for (const active of tracked) {
             if (!active.q && running !== active) attempts.delete(active);
           }
+          left = [...cleanupStates, ...retiredStates].filter(stays);
         }
       },
       completions: EMPTY,
@@ -2811,9 +2809,8 @@ export function createOpenCookieKernel(
             }
             const markerlessRestore =
               written.f === "grant-readback-mismatch" &&
-              written.p !== undefined &&
-              same(written.p, result.state) &&
-              same(written.p, attempt.a);
+              same(written.p ?? null, result.state) &&
+              same(result.state, attempt.a);
             if (markerlessRestore) {
               attempt.x = true;
               if (staging === attempt) staging = undefined;
@@ -2830,12 +2827,11 @@ export function createOpenCookieKernel(
                   : [result.state];
               attempt.z = [{ code: written.f }];
             }
-            install(attempt, written.f !== undefined ? result.state : staged);
+            install(attempt, written.f ? result.state : staged);
             return {
-              completion:
-                written.f !== undefined
-                  ? Promise.resolve(pendingResult(attempt))
-                  : schedule(attempt),
+              completion: written.f
+                ? Promise.resolve(pendingResult(attempt))
+                : schedule(attempt),
             };
           }
           snapshot = makeSnapshot("ready", runtime);
@@ -2951,7 +2947,7 @@ export function createOpenCookieKernel(
    * is not all it holds.
    */
   const stores = (record: ConsentRecord) =>
-    !left.some((state) => state.pendingGrant) &&
+    !unsure &&
     same(currentState, { record: toPersistedDecisionRecord(record) });
 
   const showUnchanged = (record: ConsentRecord, at: number) => {
@@ -3032,9 +3028,7 @@ export function createOpenCookieKernel(
 
   const preparingTerminalBarrier = (intent: CommandIntent) => {
     const owner = authorityIntent;
-    return owner !== undefined && owner !== intent && owner.u && !owner.l
-      ? owner.c
-      : undefined;
+    return owner?.u && owner !== intent && !owner.l ? owner.c : undefined;
   };
 
   const restoreCommandAuthority = (intent: CommandIntent) => {
@@ -3102,11 +3096,14 @@ export function createOpenCookieKernel(
     const written = await stage(attempt, predecessors, staged);
     if (attempt.x) {
       // Overtaken, but stored: the next choice is saved over this stage,
-      // unless a newer choice was stored since. A failed write may have stored
-      // it too, so the next choice also looks for it.
-      if (currentState === before) {
-        if (written.f) left = [staged, ...left];
-        else currentState = staged;
+      // unless a newer choice was stored since. When nobody can tell whether a
+      // failed write stored it, the next choice also looks for it.
+      if (written.u && same(currentState, before)) {
+        left = [staged, ...left];
+        unsure = true;
+      }
+      if (currentState === before && same(written.p ?? null, staged)) {
+        currentState = staged;
       }
       return { completion: correction(attempt) };
     }

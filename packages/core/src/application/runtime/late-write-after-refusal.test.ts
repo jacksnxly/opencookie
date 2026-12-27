@@ -116,7 +116,7 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
       await wait(2);
       return disk.state === null
         ? { status: "missing" }
-        : { state: disk.state, status: "stored" };
+        : { state: structuredClone(disk.state), status: "stored" };
     },
   };
   let generated = 0;
@@ -334,9 +334,50 @@ describe("an acceptance still being written when a refusal fails", () => {
         await idle();
         expect(disk.misreads, name).toBe(0);
         expect(disk.state?.pendingGrant, name).toBeUndefined();
+        // Once it is saved, making it again changes nothing.
+        if (saved) {
+          await expect(client[again](), name).resolves.toMatchObject({
+            outcome: "unchanged",
+          });
+        }
         disk.full = false;
         await expect(permitted(), name).resolves.toEqual([]);
       }
+    }
+  });
+
+  it("does not stay stored when the refusal before could not clear it either", async () => {
+    for (const again of ["rejectAll", "withdrawConsent"] as const) {
+      const { disk, load, permitted, release } = site("US-CA");
+      await (await load()).rejectAll();
+      const client = await load();
+      disk.held = [];
+      disk.lost = true;
+      const lost = client.acceptAll();
+      await idle();
+      await release();
+      await lost;
+      disk.lost = false;
+      disk.full = true;
+      await client.rejectAll();
+
+      disk.held = [];
+      void client.acceptAll();
+      await idle();
+      // This refusal reads the older one once more and cannot be saved.
+      await client[again]();
+      disk.misreads = 2;
+      disk.clearFails = true;
+      await release();
+      expect(disk.state?.pendingGrant, again).toBeDefined();
+      disk.clearFails = false;
+      disk.full = false;
+      disk.misreads = 2;
+      await client[again]();
+      await idle();
+      expect(disk.state?.pendingGrant, again).toBeUndefined();
+      disk.misreads = 0;
+      await expect(permitted("DE"), again).resolves.toEqual([]);
     }
   });
 
@@ -362,6 +403,35 @@ describe("an acceptance still being written when a refusal fails", () => {
       }
     }
   });
+
+  it.each([
+    ["an acceptance", ["analytics", "marketing"]],
+    // The failed refusal keeps this one: it denies a purpose of the default.
+    ["a partial objection", ["marketing"]],
+  ])(
+    "leaves an older refusal alone when the write of %s is known to be lost",
+    async (_, chosen) => {
+      // Outside a listed region the first refusal clears the older one.
+      const { disk, load, release } = site("US-CA", ["analytics", "marketing"]);
+      await (await load()).rejectAll();
+      const client = await load();
+      const older = disk.state;
+      disk.held = [];
+      disk.lost = true;
+      void client.savePreferences(chosen);
+      await idle();
+      disk.full = true;
+      await client.rejectAll();
+      // The write ends with an error, and the store shows the older refusal.
+      await release();
+      expect(disk.state).toEqual(older);
+      await expect(client.withdrawConsent()).resolves.toMatchObject({
+        outcome: "unchanged",
+      });
+      expect(client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
+      expect(disk.state).toEqual(older);
+    },
+  );
 
   it("does not get in the way of a choice made after the refusal", async () => {
     const both = ["analytics", "marketing"];
