@@ -4112,9 +4112,9 @@ export function createOpenCookieKernel(
       // that purpose with nothing stored.
       if (
         base.missing &&
-        ((currentState === null &&
-          (!pending?.K || !snapshot.runtime.permittedPurposeIds.length)) ||
-          currentState === lastExpired)
+        (currentState
+          ? currentState === lastExpired
+          : !pending?.K || !snapshot.runtime.permittedPurposeIds.length)
       ) {
         return "unchanged" as const;
       }
