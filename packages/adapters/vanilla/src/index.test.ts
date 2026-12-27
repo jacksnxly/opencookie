@@ -1757,7 +1757,7 @@ describe("mountOpenCookie", () => {
     await mount.ready;
 
     expect(document.querySelector('[role="alert"]')?.textContent).toBe(
-      "We could not save your choice. No additional optional services were enabled; previously saved choices remain in effect.",
+      "We could not save your choice. No additional optional services were enabled. We may ask you again on your next visit.",
     );
 
     mount.destroy();

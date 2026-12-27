@@ -26,7 +26,7 @@ export const VANILLA_COPY_DE_DU: Required<VanillaOpenCookieCopy> =
     notControlled: "Nicht über diese Auswahl gesteuert",
     open: "Datenschutzoptionen",
     persistenceFailure:
-      "Deine Auswahl konnte nicht gespeichert werden. Es wurden keine weiteren optionalen Dienste aktiviert; was du vorher gespeichert hast, gilt weiter.",
+      "Deine Auswahl konnte nicht gespeichert werden. Es wurden keine weiteren optionalen Dienste aktiviert. Bei deinem nächsten Besuch fragen wir dich möglicherweise erneut.",
     rejectAll: "Alle ablehnen",
     requires: "Erfordert",
     restricted: "Das blockiert das Datenschutzsignal deines Browsers.",
