@@ -44,6 +44,7 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
     full: boolean;
     held: (() => void)[] | undefined;
     lost: boolean;
+    misreads: number;
     state: PersistedConsentState | null;
     turns: number | undefined;
   } = {
@@ -54,6 +55,7 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
     full: false,
     held: undefined,
     lost: false,
+    misreads: 0,
     state: null,
     turns: undefined,
   };
@@ -107,6 +109,10 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
     read: async () => {
       const { asked } = disk;
       if (asked) await new Promise<void>((resolve) => asked.push(resolve));
+      if (disk.misreads) {
+        disk.misreads -= 1;
+        throw new Error("no answer");
+      }
       await wait(2);
       return disk.state === null
         ? { status: "missing" }
@@ -231,45 +237,55 @@ describe("an acceptance still being written when a refusal fails", () => {
     }
   });
 
-  it("does not stay stored when the visitor refuses again before the store answers", async () => {
-    for (const [region, first, again] of [
-      ["DE", "rejectAll", "withdrawConsent"],
-      ["US-CA", "withdrawConsent", "rejectAll"],
-    ] as const) {
-      for (const saved of [false, true]) {
-        const { disk, load, permitted, release } = site(region);
-        const client = await load();
-        disk.full = true;
-        await client.rejectAll();
-        disk.held = [];
-        void client.acceptAll();
-        await idle();
-        // After a refusal that failed, the next one asks what is stored. The
-        // acceptance lands before that is answered.
-        const asked: (() => void)[] = (disk.asked = []);
-        const refused = client[first]();
-        await idle();
-        disk.asked = undefined;
-        const name = `${region} ${first} ${String(saved)}`;
-        expect(asked, name).toHaveLength(1);
-        await release();
-        expect(disk.state?.pendingGrant, name).toBeDefined();
+  // The page reads back what it wrote. That can fail once too, and a second look
+  // then finds the acceptance.
+  it.each([
+    ["", 0],
+    [" and its first read-back failed", 1],
+  ])(
+    "does not stay stored when the visitor refuses again before the store answers%s",
+    async (_, misreads) => {
+      for (const [region, first, again] of [
+        ["DE", "rejectAll", "withdrawConsent"],
+        ["US-CA", "withdrawConsent", "rejectAll"],
+      ] as const) {
+        for (const saved of [false, true]) {
+          const { disk, load, permitted, release } = site(region);
+          const client = await load();
+          disk.full = true;
+          await client.rejectAll();
+          disk.held = [];
+          void client.acceptAll();
+          await idle();
+          // After a refusal that failed, the next one asks what is stored. The
+          // acceptance lands before that is answered.
+          const asked: (() => void)[] = (disk.asked = []);
+          const refused = client[first]();
+          await idle();
+          disk.asked = undefined;
+          const name = `${region} ${first} ${String(saved)}`;
+          expect(asked, name).toHaveLength(1);
+          disk.misreads = misreads;
+          await release();
+          expect(disk.misreads, name).toBe(0);
+          expect(disk.state?.pendingGrant, name).toBeDefined();
 
-        disk.full = !saved;
-        const refusedAgain = client[again]();
-        await idle();
-        asked[0]?.();
-        await refused;
-        await expect(refusedAgain, name).resolves.toMatchObject({
-          outcome: saved ? "committed" : "degraded",
-        });
-        await idle();
-        expect(disk.state?.pendingGrant, name).toBeUndefined();
-        disk.full = false;
-        await expect(permitted("DE"), name).resolves.toEqual([]);
+          disk.full = !saved;
+          const refusedAgain = client[again]();
+          await idle();
+          asked[0]?.();
+          await refused;
+          await expect(refusedAgain, name).resolves.toMatchObject({
+            outcome: saved ? "committed" : "degraded",
+          });
+          await idle();
+          expect(disk.state?.pendingGrant, name).toBeUndefined();
+          disk.full = false;
+          await expect(permitted("DE"), name).resolves.toEqual([]);
+        }
       }
-    }
-  });
+    },
+  );
 
   it("does not get in the way of a choice made after the refusal", async () => {
     const both = ["analytics", "marketing"];
