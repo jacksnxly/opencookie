@@ -752,10 +752,11 @@ describe("generated terminal transition ownership", () => {
     ];
     for (const module of modules) {
       expect.soft(propertyCallCount(module, "compareAndSet")).toBe(2);
-      // Two sinks clear the store: a failed grant stage, and a decision the
-      // client reads as expired. Neither is a denial.
-      expect.soft(propertyCallCount(module, "clearIfCurrent")).toBe(2);
-      for (const owner of ["clearFailedStage", "clearExpired"]) {
+      // Three sinks clear the store: a failed grant stage, a decision the client
+      // reads as expired, and an acceptance whose write ended after a refusal
+      // had failed. None is a denial.
+      expect.soft(propertyCallCount(module, "clearIfCurrent")).toBe(3);
+      for (const owner of ["clearFailedStage", "clearExpired", "clearLate"]) {
         const sink = namedFunctions(module).get(owner);
         expect.soft(sink && propertyCallCount(sink, "clearIfCurrent")).toBe(1);
       }
