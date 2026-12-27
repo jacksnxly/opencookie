@@ -866,10 +866,14 @@ export function createOpenCookieKernel(
   let initializingTerminal: CommandIntent | undefined;
   let unreadTerminal: CommandIntent | undefined;
   let terminalPending: TerminalTask | undefined;
-  let terminalStoreTail = Promise.resolve();
-  let terminalAftercareTail = Promise.resolve();
-  let stateTail = Promise.resolve();
-  let signalTail = Promise.resolve();
+  /** The last step of each lane: state, signals, a refusal's store, its aftercare. */
+  const done = Promise.resolve();
+  const tails: [Promise<void>, Promise<void>, Promise<void>, Promise<void>] = [
+    done,
+    done,
+    done,
+    done,
+  ];
   const prompt = (runtime: ConsentRuntimeProjection) =>
     runtime.policyReconciliation?.prompt ?? runtime.consentEvaluation.prompt;
   // Whether a grant the page holds still counts under the installed policy.
@@ -946,22 +950,11 @@ export function createOpenCookieKernel(
     publish();
   };
   const queue = <Result>(
-    lane: 0 | 1,
+    lane: 0 | 1 | 2 | 3,
     operation: () => Promise<Result> | Result,
   ) => {
-    const result = (lane ? signalTail : stateTail).then(operation);
-    const settled = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    if (lane) signalTail = settled;
-    else stateTail = settled;
-    return result;
-  };
-  /** Runs a refusal's steps at the store, one refusal after the other. */
-  const queueStore = <Result>(operation: () => Promise<Result>) => {
-    const result = terminalStoreTail.then(operation);
-    terminalStoreTail = result.then(
+    const result = tails[lane].then(operation);
+    tails[lane] = result.then(
       () => undefined,
       () => undefined,
     );
@@ -1000,19 +993,11 @@ export function createOpenCookieKernel(
     staged: PersistedConsentState,
   ) => {
     onSettled(
-      queue(0, () => queueStore(() => store.clearIfCurrent(staged))),
+      queue(0, () => queue(2, () => store.clearIfCurrent(staged))),
       () => {
         if (currentState === staged) currentState = null;
       },
     );
-  };
-  const queueTerminalAftercare = <Result>(operation: () => Promise<Result>) => {
-    const result = terminalAftercareTail.then(operation);
-    terminalAftercareTail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
   };
   const ports = () =>
     snapshotConsentRuntimeKernelPorts({
@@ -2739,9 +2724,9 @@ export function createOpenCookieKernel(
       schedule: (operation) =>
         directAftercare || !intent.d
           ? Promise.resolve().then(operation)
-          : queueTerminalAftercare(operation),
+          : queue(3, operation),
       schedulePersistence: (operation) => {
-        const completion = queueStore(operation);
+        const completion = queue(2, operation);
         task.s = completion;
         onSettled(completion, () => {
           if (task.s === completion) task.s = undefined;
@@ -3228,7 +3213,7 @@ export function createOpenCookieKernel(
           return intent.S;
         };
         replacesStart();
-        void stateTail.then(() => {
+        void tails[0].then(() => {
           if (replacesStart()) endStart?.();
         });
         await start;
@@ -3991,7 +3976,7 @@ export function createOpenCookieKernel(
       prepared.q = undefined;
       throw error;
     }
-    await signalTail;
+    await tails[1];
     return snapshot;
   };
   // Another tab's stored decision, adopted without a write or a receipt.
