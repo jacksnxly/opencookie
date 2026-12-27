@@ -290,6 +290,79 @@ describe("an acceptance still being written when a refusal fails", () => {
     },
   );
 
+  it("does not stay stored over an older refusal when nothing could be read", async () => {
+    for (const [first, again] of [
+      ["rejectAll", "withdrawConsent"],
+      ["withdrawConsent", "rejectAll"],
+    ] as const) {
+      for (const saved of [false, true]) {
+        const { disk, load, permitted, release } = site("DE");
+        await (await load()).rejectAll();
+        const client = await load();
+        // An acceptance and a refusal that both fail to be saved.
+        disk.held = [];
+        disk.lost = true;
+        const lost = client.acceptAll();
+        await idle();
+        await release();
+        await lost;
+        disk.lost = false;
+        disk.full = true;
+        await client.rejectAll();
+
+        disk.held = [];
+        void client.acceptAll();
+        await idle();
+        const asked: (() => void)[] = (disk.asked = []);
+        const refused = client[first]();
+        await idle();
+        disk.asked = undefined;
+        const name = `${first} ${String(saved)}`;
+        expect(asked, name).toHaveLength(1);
+        // The acceptance lands, and no read answers until the next refusal.
+        disk.misreads = 3;
+        await release();
+        expect(disk.state?.pendingGrant, name).toBeDefined();
+        disk.full = !saved;
+        const refusedAgain = client[again]();
+        await idle();
+        asked[0]?.();
+        await refused;
+        await expect(refusedAgain, name).resolves.toMatchObject({
+          outcome: saved ? "committed" : "degraded",
+        });
+        await idle();
+        expect(disk.misreads, name).toBe(0);
+        expect(disk.state?.pendingGrant, name).toBeUndefined();
+        disk.full = false;
+        await expect(permitted(), name).resolves.toEqual([]);
+      }
+    }
+  });
+
+  it("does not have a refusal saved over it saved again", async () => {
+    const both = ["analytics", "marketing"];
+    for (const region of ["DE", "US-CA"]) {
+      for (const misreads of [0, 1]) {
+        const { disk, load, release } = site(region, both);
+        const client = await load();
+        disk.held = [];
+        void client.savePreferences(["marketing"]);
+        await idle();
+        const refused = client.withdrawConsent();
+        disk.misreads = misreads;
+        await release();
+        const name = `${region} ${String(misreads)}`;
+        await expect(refused, name).resolves.toMatchObject({
+          outcome: "committed",
+        });
+        await expect(client.withdrawConsent(), name).resolves.toMatchObject({
+          outcome: "unchanged",
+        });
+      }
+    }
+  });
+
   it("does not get in the way of a choice made after the refusal", async () => {
     const both = ["analytics", "marketing"];
     for (const [before, chosen] of [

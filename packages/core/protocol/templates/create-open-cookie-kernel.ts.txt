@@ -818,7 +818,8 @@ export function createOpenCookieKernel(
   // The state this tab last read as expired. This tab's removal or another
   // page's may take it out of the store, so while the tab still holds it, a
   // choice expects an empty store first and an adoption finds one unchanged.
-  // What the last refusal left in the store on purpose, when it was not saved.
+  // What the last refusal left in the store on purpose, when it was not saved,
+  // and overtaken choices that may be stored although their write failed.
   let left: readonly PersistedConsentState[] = EMPTY;
   let lastExpired: PersistedConsentState | null | undefined;
   let pending: Attempt | undefined;
@@ -2620,7 +2621,9 @@ export function createOpenCookieKernel(
           if (status === "confirmed") {
             intent.k = retiredStates;
             currentState = task.c;
+            left = EMPTY;
           } else {
+            left = [...cleanupStates, ...retiredStates].filter(stays);
             if (currentState && !stays(currentState)) currentState = null;
             // A write that was under way can land after the clears. It is cleared
             // next, before a later choice reads the store and between refusals.
@@ -2640,7 +2643,6 @@ export function createOpenCookieKernel(
           for (const active of tracked) {
             if (!active.q && running !== active) attempts.delete(active);
           }
-          left = [...cleanupStates, ...retiredStates].filter(stays);
         }
       },
       completions: EMPTY,
@@ -2940,10 +2942,11 @@ export function createOpenCookieKernel(
 
   /**
    * Whether the store holds just this decision, as far as this page knows. One
-   * whose write failed is not stored, and one a grant is staged over is not all
-   * it holds.
+   * whose write failed is not stored, and one a grant is staged over, or may be,
+   * is not all it holds.
    */
   const stores = (record: ConsentRecord) =>
+    !left.some((state) => state.pendingGrant) &&
     same(currentState, { record: toPersistedDecisionRecord(record) });
 
   const showUnchanged = (record: ConsentRecord, at: number) => {
@@ -3106,8 +3109,10 @@ export function createOpenCookieKernel(
       // Overtaken, but stored: the next choice is saved over this stage,
       // unless a newer choice was stored since. A failed write may have stored
       // it too, so the next choice also looks for it.
-      if (written.f) left = [staged, ...left];
-      else if (currentState === before) currentState = staged;
+      if (currentState === before) {
+        if (written.f) left = [staged, ...left];
+        else currentState = staged;
+      }
       return { completion: correction(attempt) };
     }
     if (written.f) {
