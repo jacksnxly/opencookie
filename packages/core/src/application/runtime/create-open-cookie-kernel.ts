@@ -964,6 +964,27 @@ export function createOpenCookieKernel(
     else stateTail = settled;
     return result;
   };
+  /** Runs a refusal's steps at the store, one refusal after the other. */
+  const queueStore = <Result>(operation: () => Promise<Result>) => {
+    const result = terminalStoreTail.then(operation);
+    terminalStoreTail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
+  /** Clears an acceptance once its write, under way in the queue, has ended. */
+  const clearLate = (
+    store: CapturedConsentRuntimeKernelPorts["store"],
+    staged: PersistedConsentState,
+  ) => {
+    onSettled(
+      queue(0, () => queueStore(() => store.clearIfCurrent(staged))),
+      () => {
+        if (currentState === staged) currentState = null;
+      },
+    );
+  };
   const queueTerminalAftercare = <Result>(operation: () => Promise<Result>) => {
     const result = terminalAftercareTail.then(operation);
     terminalAftercareTail = result.then(
@@ -2512,6 +2533,7 @@ export function createOpenCookieKernel(
     const preconditions = tracked.flatMap((active) =>
       active._ ? [active._] : [],
     );
+    const writing = tracked.flatMap((active) => (active.D ? [active.s] : []));
     // A write of a replaced choice still under way would find an equal refusal,
     // one that changes nothing, and store itself over it. So this one is stored
     // as the next revision, with a receipt of its own.
@@ -2630,6 +2652,20 @@ export function createOpenCookieKernel(
           for (const active of tracked) {
             if (!active.q && running !== active) attempts.delete(active);
           }
+          // A write that was under way can land after the clears. It is cleared
+          // next, before a later choice reads the store and between refusals,
+          // unless the default permits a purpose that the late choice denies.
+          for (const staged of writing) {
+            const late = stagedCandidate(staged);
+            if (
+              status === "failed" &&
+              (context.optOut ?? EMPTY).every(
+                (id) => late?.decisions[id] === "granted",
+              )
+            ) {
+              clearLate(captured.store, staged);
+            }
+          }
         }
       },
       completions: EMPTY,
@@ -2708,12 +2744,8 @@ export function createOpenCookieKernel(
           ? Promise.resolve().then(operation)
           : queueTerminalAftercare(operation),
       schedulePersistence: (operation) => {
-        const completion = terminalStoreTail.then(operation);
+        const completion = queueStore(operation);
         task.s = completion;
-        terminalStoreTail = completion.then(
-          () => undefined,
-          () => undefined,
-        );
         onSettled(completion, () => {
           if (task.s === completion) task.s = undefined;
         });
