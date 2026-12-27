@@ -6,6 +6,7 @@ import { gzipSync } from "node:zlib";
 import {
   assertCanonicalCoreBuildArtifacts,
   assertDocumentedCoreConsumerGraphSizes,
+  assertDocumentedCoreEntrySizes,
   ConsumerGraphSizeError,
   coreConsumerGraphs,
   evaluateCeilingHeadroom,
@@ -278,6 +279,55 @@ test("rejects stale documented combined graph measurements", () => {
         results,
       }),
     /documented combined graph sizes are stale.*25,927/iu,
+  );
+});
+
+test("requires every core entry's documented size and cap to match", () => {
+  const results = [
+    { limitBytes: 29_245, measuredBytes: 29_229, name: "core browser ESM" },
+    {
+      limitBytes: 5_890,
+      measuredBytes: 5_870,
+      name: "core infrastructure ESM",
+    },
+    { limitBytes: 45_375, measuredBytes: 45_323, name: "vanilla auto IIFE" },
+  ];
+  const documentation = `
+| Entry          | Measured gzip |   Hard limit |
+| -------------- | ------------: | -----------: |
+| root           |  29,229 bytes | 29,245 bytes |
+| infrastructure |   5,870 bytes |  5,890 bytes |
+`;
+  const verify = (text, nodeMajor = 24) =>
+    assertDocumentedCoreEntrySizes({
+      documentation: text,
+      pinnedNodeMajor: 24,
+      results,
+      runningNodeMajor: nodeMajor,
+    });
+
+  assert.deepEqual(verify(documentation), { compared: true });
+  // A type check leaves unbundled files in dist, and their size was documented.
+  assert.throws(
+    () => verify(documentation.replace("29,229", "399")),
+    /sizes are stale.*root.*29,229 bytes.*29,245 bytes/isu,
+  );
+  assert.throws(
+    () => verify(documentation.replace("5,890", "5,900")),
+    /sizes are stale.*infrastructure.*5,890 bytes/isu,
+  );
+  assert.throws(
+    () => verify(documentation.replace(/^\| infrastructure.*$/mu, "")),
+    /sizes are stale.*infrastructure/isu,
+  );
+  assert.throws(
+    () => assertDocumentedCoreEntrySizes({ documentation, results: [] }),
+    /no measured core entry/iu,
+  );
+  // Gzip output differs between Node majors, as for the combined graphs.
+  assert.equal(
+    verify(documentation.replace("29,229", "399"), 26).compared,
+    false,
   );
 });
 

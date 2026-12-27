@@ -318,6 +318,60 @@ export function assertDocumentedCoreConsumerGraphSizes({
   return { compared: true };
 }
 
+/**
+ * Every core entry has a row in the README's table with its measured size and
+ * its cap. A row with other numbers fails, as the combined graphs do.
+ */
+export function assertDocumentedCoreEntrySizes({
+  documentation,
+  pinnedNodeMajor,
+  results,
+  runningNodeMajor,
+}) {
+  if (typeof documentation !== "string" || !Array.isArray(results)) {
+    throw new ConsumerGraphSizeError(
+      "Documented core entry sizes require README content and measured results.",
+    );
+  }
+  if (pinnedNodeMajor !== runningNodeMajor) {
+    return {
+      compared: false,
+      reason: `Documented core entry sizes are pinned to Node ${String(pinnedNodeMajor)} and were not compared under Node ${String(runningNodeMajor)}.`,
+    };
+  }
+
+  const rows = documentation
+    .split("\n")
+    .map((line) => line.split("|").map((cell) => cell.trim()));
+  const expected = results.flatMap(({ limitBytes, measuredBytes, name }) => {
+    const entry = /^core (\S+) ESM$/u.exec(name)?.[1];
+    return entry === undefined
+      ? []
+      : [
+          [
+            entry === "browser" ? "root" : entry,
+            `${formatByteCount(measuredBytes)} bytes`,
+            `${formatByteCount(limitBytes)} bytes`,
+          ],
+        ];
+  });
+  if (expected.length === 0) {
+    throw new ConsumerGraphSizeError("There is no measured core entry.");
+  }
+  const stale = expected.filter(
+    (cells) =>
+      !rows.some((row) =>
+        cells.every((cell, index) => row[index + 1] === cell),
+      ),
+  );
+  if (stale.length > 0) {
+    throw new ConsumerGraphSizeError(
+      `Documented core entry sizes are stale; expected:\n${stale.map((cells) => `| ${cells.join(" | ")} |`).join("\n")}`,
+    );
+  }
+  return { compared: true };
+}
+
 export function assertCanonicalCoreBuildArtifacts(artifacts) {
   if (
     artifacts === null ||
