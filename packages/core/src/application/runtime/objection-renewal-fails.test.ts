@@ -410,6 +410,131 @@ describe("a refusal that cannot be saved over a stored one", () => {
     },
   );
 
+  it("never brings back a purpose that a choice and the one before it denied", async () => {
+    const wrong: string[] = [];
+    // The choice fails right after the stored one, or after a refusal that
+    // could not be saved either.
+    for (const [optOut, stored, choice, refused] of [
+      [["analytics"], ["comfort"], ["marketing"], false],
+      [both, ["marketing"], ["comfort"], false],
+      [both, ["comfort"], ["analytics"], true],
+      [both, [], ["analytics"], true],
+    ] as const) {
+      const { disk, load, permitted } = browser("US-CA", [...optOut], ids);
+      await (await load()).savePreferences(stored);
+      disk.now += 5_000;
+      const client = await load();
+      disk.full = true;
+      if (refused) await client.rejectAll();
+      await client.savePreferences(choice);
+      const name = `${String(optOut)} / ${String(stored)} / ${String(choice)}`;
+      // The page permits none of it, also once it has read the store again.
+      for (const again of [false, true]) {
+        if (again) {
+          disk.full = false;
+          await client.adoptStoredDecision();
+          await client.refresh();
+          for (let turn = 0; turn < 60; turn += 1) await Promise.resolve();
+        }
+        const page = client.getSnapshot().runtime.permittedPurposeIds;
+        if (page.length) wrong.push(`${name} -> page ${String(page)}`);
+      }
+      const next = String(await permitted());
+      if (next !== String(stored)) wrong.push(`${name} -> next ${next}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("leaves a choice whose saving got no answer when the default permits more", async () => {
+    const { disk, load, permitted } = browser("US-CA", both, ids);
+    const client = await load();
+    disk.silent = true;
+    await expect(client.savePreferences(["marketing"])).resolves.toMatchObject({
+      outcome: "pending",
+    });
+    disk.silent = false;
+    await expect(permitted()).resolves.toEqual(["marketing"]);
+  });
+
+  it("leaves a choice whose last step got no answer when the default permits more", async () => {
+    const { disk, load, permitted } = browser("US-CA", both, ids);
+    const client = await load();
+    let writes = 0;
+    // The second write finishes the choice. It lands, but its answer is lost,
+    // and nothing can be written after it.
+    disk.written = () => {
+      writes += 1;
+      disk.silent = writes === 2;
+      disk.full = disk.silent;
+    };
+    const saved = await client.savePreferences(["marketing"]);
+    expect(saved.outcome).toBe("pending");
+    expect(writes).toBe(2);
+    disk.written = undefined;
+    disk.silent = false;
+    disk.full = false;
+    await expect(permitted()).resolves.toEqual(["marketing"]);
+  });
+
+  it("reports that another tab changed what a failed choice had to clear", async () => {
+    const { disk, items, load } = browser("DE", undefined, ids);
+    await (await load()).savePreferences(["comfort"]);
+    const before = [...items];
+    disk.now += 5_000;
+    const client = await load();
+    await (await load()).savePreferences(["comfort", "marketing"]);
+    const after = [...items];
+    items.clear();
+    for (const [key, value] of before) items.set(key, value);
+    // The other tab's choice lands while this one fails.
+    disk.failed = () => {
+      disk.failed = undefined;
+      for (const [key, value] of after) items.set(key, value);
+    };
+    disk.full = true;
+    await expect(client.savePreferences(["analytics"])).resolves.toMatchObject({
+      diagnostics: [
+        { code: "grant-write-failed" },
+        { code: "grant-clear-conflict" },
+      ],
+      outcome: "pending",
+    });
+    expect([...items]).toEqual(after);
+  });
+
+  it("clears a choice that denied only what the failed one allows", async () => {
+    const { disk, items, load, permitted } = browser("US-CA", undefined, ids);
+    await (await load()).savePreferences(["comfort"]);
+    disk.now += 5_000;
+    const client = await load();
+    disk.full = true;
+    await client.savePreferences(["analytics"]);
+    expect([...items]).toEqual([]);
+    await expect(permitted()).resolves.toEqual(["analytics"]);
+  });
+
+  it("does not bring back in its tab what a choice that was not saved denied", async () => {
+    const { disk, items, load } = browser("US-CA", both, ids);
+    const client = await load();
+    const other = await load();
+    // The other tab's choice is staged, and the storage fills up then.
+    disk.written = () => {
+      disk.full = true;
+    };
+    await other.savePreferences(["comfort"]);
+    disk.now += 5_000;
+    await client.savePreferences(["marketing"]);
+    disk.written = undefined;
+    disk.full = false;
+    // Another page finishes saving the older choice.
+    await load();
+    expect(items.get("opencookie.consent")).not.toContain("pendingGrant");
+    await client.adoptStoredDecision();
+    await client.refresh();
+    for (let turn = 0; turn < 60; turn += 1) await Promise.resolve();
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+  });
+
   it("weighs a privacy signal when a refusal cannot be saved", async () => {
     // The signal takes analytics from the region's default. What is stored is
     // cleared only when no page permits more without it, or when it permits
