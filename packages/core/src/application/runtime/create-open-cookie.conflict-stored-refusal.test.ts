@@ -359,6 +359,35 @@ describe("a choice whose write another tab's write beat", () => {
     expect(await a.adoptStoredDecision()).toBe("unavailable");
   });
 
+  it("counts an emptied store as a change also after a decision ran out while it held none", async () => {
+    const memory = sharedStore();
+    const a = await tabPermittingAnalytics(memory);
+    /** Another tab's Accept all beats tab A's, which keeps analytics. */
+    const beaten = async (name: string) => {
+      const other = tab(name, memory.store);
+      await other.initialize();
+      expect(outcomeOf(await other.acceptAll())).toEqual(COMMITTED);
+      await settle();
+      expect(outcomeOf(await a.acceptAll())).toEqual(NOT_WRITTEN);
+      await settle();
+      expect(permitted(a)).toEqual(["analytics"]);
+    };
+    await beaten("b");
+    clock.now += DAY_MS;
+    await a.refresh();
+    await settle();
+    expect(permitted(a)).toEqual([]);
+    expect(outcomeOf(await a.savePreferences(["analytics"]))).toEqual(
+      COMMITTED,
+    );
+    await settle();
+    await beaten("c");
+
+    memory.empty();
+
+    expect(await a.adoptStoredDecision()).toBe("unavailable");
+  });
+
   it("still counts an emptied store as unchanged when it kept nothing", async () => {
     const memory = sharedStore();
     const a = await tabPermittingAnalytics(memory);
