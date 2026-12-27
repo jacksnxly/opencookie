@@ -91,9 +91,11 @@ port context. OpenCookie does not queue the receipt and does not send it
 anywhere. The function is where you keep the evidence, for example by writing
 it to a store you control: `bootstrapOpenCookie({ document, receipt: async (receipt) => { await saveReceipt(receipt); } })`.
 
-When a visitor changes a choice while it is still being applied, both receipts
-are sent, and the earlier one can arrive last. The latest decision is the one
-with the latest `occurredAt`, not the one that arrived last.
+A visitor can replace a choice while its last steps still run. A choice that
+had already taken effect then still sends its receipt, and that receipt can
+arrive after the newer one's. Order receipts by `occurredAt`, and by `revision`
+when that is equal, not by arrival. A choice replaced before it took effect
+sends none.
 
 `opencookie evidence ingest | query | export | delete | retain`, each with
 `--site shop`, holds the

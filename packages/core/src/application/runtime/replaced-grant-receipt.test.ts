@@ -46,7 +46,8 @@ function page() {
   const receipts: ConsentReceipt[] = [];
   const hooks: Partial<Record<Step, () => Promise<void>>> & {
     /** Runs once, while the first accepted choice is written as active. */
-    activating?: ((refuse: () => Promise<unknown>) => void) | undefined;
+    activating?:
+      ((refuse: () => Promise<unknown>) => Promise<void>) | undefined;
   } = {};
   let refuse: () => Promise<unknown> = () => Promise.resolve();
   const run = async (step: Step) => {
@@ -70,16 +71,15 @@ function page() {
       stored = null;
       return Promise.resolve("cleared" as const);
     },
-    compareAndSet: (expected, next) => {
-      if (!holds(expected))
-        return Promise.resolve({ status: "conflict" as const });
+    compareAndSet: async (expected, next) => {
+      if (!holds(expected)) return { status: "conflict" };
       if (next.record && !next.pendingGrant) {
         const { activating } = hooks;
         hooks.activating = undefined;
-        activating?.(refuse);
+        await activating?.(refuse);
       }
       stored = next;
-      return Promise.resolve({ status: "written" as const });
+      return { status: "written" };
     },
     read: () =>
       Promise.resolve(
@@ -230,6 +230,7 @@ describe("a grant that took effect and is then replaced", () => {
     let refused: Promise<unknown> | undefined;
     hooks.activating = (refuse) => {
       refused = refuse();
+      return Promise.resolve();
     };
 
     await expect(client.acceptAll()).resolves.toMatchObject({
@@ -239,6 +240,29 @@ describe("a grant that took effect and is then replaced", () => {
 
     expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
     expect(receipts.map(({ method }) => method)).toEqual(["reject-all"]);
+  });
+
+  it("sends none when the visitor refuses it while it is still being written", async () => {
+    const { client, hooks, receipts, steps } = page();
+    await client.initialize();
+    const slow = held();
+    hooks.activating = slow.hook;
+
+    const first = client.savePreferences(["analytics"]);
+    await slow.entered;
+    const refused = client.rejectAll();
+    const next = client.savePreferences(["marketing"]);
+    slow.release();
+    await Promise.all([first, refused, next]);
+
+    // The page never applied the first choice.
+    expect(steps).not.toContain("reconcile analytics");
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "marketing",
+    ]);
+    expect(receipts.map(({ idempotencyKey }) => idempotencyKey)).not.toContain(
+      "transition-2:1",
+    );
   });
 
   it("sends one receipt when it is replaced while the receipt is sent", async () => {

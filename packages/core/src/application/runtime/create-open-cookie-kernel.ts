@@ -1956,9 +1956,9 @@ export function createOpenCookieKernel(
     running = attempt;
     attempt.o = true;
     const diagnostics: ConsentRuntimeDecisionDiagnostic[] = [];
-    let active:
-      | { effect: ConsentRuntimeTransitionEffect; state: PersistedConsentState }
-      | undefined;
+    let active: ConsentRuntimeTransitionEffect | undefined;
+    // Whether the page applied the grant.
+    let ran = false as boolean;
     // Only for a grant that sends one, so its time is known.
     const receipt = () =>
       Object.freeze({
@@ -1976,7 +1976,7 @@ export function createOpenCookieKernel(
           // choice replaced it. That choice does not wait for the receipt. One
           // refused in its own callback sends none.
           if (
-            active &&
+            ran &&
             !applied &&
             attempt.r !== undefined &&
             step !== "publish"
@@ -2013,8 +2013,10 @@ export function createOpenCookieKernel(
           const phase = queue(0, async () => {
             const activated = await activation(attempt, boundary);
             if (!("code" in activated) && !("error" in activated)) {
+              // A refusal that waits for this step keeps the page blocked.
+              ran = !attempt.H;
               if (
-                !attempt.H &&
+                ran &&
                 (attempt.x || (attempt.B && !ownsCommand(attempt.B)))
               ) {
                 return {
@@ -2030,8 +2032,7 @@ export function createOpenCookieKernel(
               expiryPreparing = false;
               snapshot = makeSnapshot(
                 "ready",
-                // A refusal that waits for this step keeps the page blocked.
-                attempt.H ? snapshot.runtime : activated.effect.runtime,
+                ran ? activated.effect.runtime : snapshot.runtime,
                 "confirmed",
                 EMPTY,
                 prompt(activated.effect.runtime) ||
@@ -2081,13 +2082,13 @@ export function createOpenCookieKernel(
               result.settle,
             );
           }
-          active = { effect: result.effect, state: result.state };
+          active = result.effect;
         } else if (step === "reconcile") {
           if (!active) {
             throw new TypeError("Invalid runtime state.");
           }
           try {
-            await call(attempt, step, active.effect, attempt.k === "restore");
+            await call(attempt, step, active, attempt.k === "restore");
           } catch {
             diagnostics.push({ code: "grant-reconcile-failed" });
           }
@@ -2124,7 +2125,7 @@ export function createOpenCookieKernel(
       if (!active) {
         throw new TypeError("Invalid runtime state.");
       }
-      return settled(active.effect, "confirmed", attempt.c, diagnostics);
+      return settled(active, "confirmed", attempt.c, diagnostics);
     } finally {
       attempt.o = false;
       if (running === attempt) running = undefined;
