@@ -237,11 +237,12 @@ describe("an acceptance still being written when a refusal fails", () => {
     }
   });
 
-  // The page reads back what it wrote. That can fail once too, and a second look
-  // then finds the acceptance.
+  // The page reads back what it wrote, and looks once more when that fails. Both
+  // can fail, and then it does not know that the acceptance is stored.
   it.each([
     ["", 0],
     [" and its first read-back failed", 1],
+    [" and the look after that failed too", 2],
   ])(
     "does not stay stored when the visitor refuses again before the store answers%s",
     async (_, misreads) => {
