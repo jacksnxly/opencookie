@@ -92,7 +92,7 @@ export async function persistDenialState<State>(
 
   let cleared = false;
   const available = typeof store.clearIfCurrent === "function";
-  if (typeof store.clearIfCurrent === "function") {
+  if (available) {
     // The predecessors come twice: a write still under way can land one of them
     // between two clears.
     const cleanup = [

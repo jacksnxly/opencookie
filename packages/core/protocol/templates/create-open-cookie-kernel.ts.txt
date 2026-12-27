@@ -251,7 +251,7 @@ interface TerminalTask extends SignalOwner {
   c: PersistedConsentState;
   readonly i: CommandIntent;
   readonly p: CapturedConsentRuntimeKernelPorts;
-  s: Promise<void> | undefined;
+  s?: Promise<void> | undefined;
 }
 
 type SupersedingTerminalProgram = SupersedingDenialTransitionProgram<
@@ -304,6 +304,11 @@ function stateTime(state: PersistedConsentState | null | undefined) {
 function stagedCandidate(state: PersistedConsentState | null | undefined) {
   const pending = state?.pendingGrant;
   return pending?.kind === "decision" ? pending.candidate : undefined;
+}
+
+/** The choice a state stands for, also when it is only staged, to compare. */
+function decided(state: PersistedConsentState | null) {
+  return JSON.stringify(stagedCandidate(state) ?? state?.record);
 }
 
 function grantedPurposeIds(record: PersistedDecisionRecord) {
@@ -827,6 +832,8 @@ export function createOpenCookieKernel(
   // The state this tab last read as expired. This tab's removal or another
   // page's may take it out of the store, so while the tab still holds it, a
   // choice expects an empty store first and an adoption finds one unchanged.
+  // What the last refusal left in the store on purpose, when it was not saved.
+  let left: readonly PersistedConsentState[] = EMPTY;
   let lastExpired: PersistedConsentState | null | undefined;
   let pending: Attempt | undefined;
   let staging: Attempt | undefined;
@@ -1216,7 +1223,7 @@ export function createOpenCookieKernel(
     readonly grantedPurposeIds?: readonly string[];
     readonly method: string;
   }) =>
-    context.optOut !== undefined &&
+    !!context.optOut &&
     (command.method === "reject-all" ||
       (command.method === "granular" && !command.grantedPurposeIds?.length));
   const decision = (
@@ -1320,11 +1327,8 @@ export function createOpenCookieKernel(
       attempt.b.runtime,
       "pending",
       EMPTY,
-      attempt.z
-        ? true
-        : attempt.k === "restore"
-          ? false
-          : prompt(attempt.b.runtime),
+      !!attempt.z ||
+        (attempt.k !== "restore" && prompt(attempt.b.runtime)),
     );
     publish();
   };
@@ -1737,12 +1741,7 @@ export function createOpenCookieKernel(
           await completion;
         } catch {
           void startSettlement();
-          corrective.push({
-            code:
-              port === "broadcast"
-                ? "grant-corrective-signal-failed"
-                : "grant-corrective-reconcile-failed",
-          });
+          corrective.push(correctiveFailure(port));
         }
         publication = refresh();
         if (publication) index = 0;
@@ -1783,12 +1782,7 @@ export function createOpenCookieKernel(
           try {
             await callClosed(attempt, port, attempt.b);
           } catch {
-            corrective.push({
-              code:
-                port === "broadcast"
-                  ? "grant-corrective-signal-failed"
-                  : "grant-corrective-reconcile-failed",
-            });
+            corrective.push(correctiveFailure(port));
           } finally {
             attempt.j = false;
           }
@@ -1831,6 +1825,13 @@ export function createOpenCookieKernel(
   }
   const complete = (result: GrantRunResult) =>
     typeof result === "function" ? result() : Promise.resolve(result);
+  const correctiveFailure = (port: "broadcast" | "reconcile") =>
+    ({
+      code:
+        port === "broadcast"
+          ? "grant-corrective-signal-failed"
+          : "grant-corrective-reconcile-failed",
+    }) as const;
   function correction(
     attempt: Attempt,
     failure?: { readonly error: unknown },
@@ -2174,19 +2175,19 @@ export function createOpenCookieKernel(
               ? [attempt.s, attempt.a, ...attempt.l]
               : attempt.l),
           ])
-      : lastExpired === currentState
-        ? [null, currentState]
-        : [currentState];
+      : frontier([
+          ...(lastExpired === currentState ? [null] : []),
+          currentState,
+          ...left,
+        ]);
   const command = (): CommandIntent => ({ n: (commandGeneration += 1) });
   const ownsCommand = (intent: CommandIntent) =>
     intent.a === true && authorityOrder === intent.n;
   const commandEligible = (intent: CommandIntent) =>
     intent.n >= authorityOrder;
   const retired = (intent: CommandIntent, state: PersistedConsentState) => {
-    let prior = intent.z;
-    while (prior) {
+    for (let prior = intent.z; prior; prior = prior.z) {
       if (prior.k?.some((candidate) => same(candidate, state))) return true;
-      prior = prior.z;
     }
     return false;
   };
@@ -2508,8 +2509,9 @@ export function createOpenCookieKernel(
     intent.l = true;
     const directAftercare = activeExpiry !== undefined || attempt?.v !== undefined;
     const tracked = liveAttempts().filter((active) => active.y === 0);
-    if (intent.p && !tracked.includes(intent.p)) tracked.push(intent.p);
-    if (attempt && !tracked.includes(attempt)) tracked.push(attempt);
+    for (const active of [intent.p, attempt]) {
+      if (active && !tracked.includes(active)) tracked.push(active);
+    }
     for (const active of tracked) {
       active.x = true;
       if (activeExpiry && running !== active) active.w = true;
@@ -2532,7 +2534,6 @@ export function createOpenCookieKernel(
         prepared.e.transitionId,
       );
     }
-    const receiptAt = occurredAt;
     const actedAt = highWater;
     const captured = ports();
     const candidate = frozenState({ record: prepared.c });
@@ -2545,7 +2546,7 @@ export function createOpenCookieKernel(
     const retiredStates = unique([
       ...tracked.flatMap((active) => [active.s, active.a, ...active.l]),
       ...predecessors,
-    ]).filter((state): state is PersistedConsentState => state !== null);
+    ]).filter((state): state is PersistedConsentState => !!state);
     const effectWith = (status: RecordedEffect["persistenceStatus"]) =>
       effect(prepared.e, status, prepared.e.transitionId);
     let finalSnapshot: OpenCookieSnapshot | undefined;
@@ -2553,7 +2554,6 @@ export function createOpenCookieKernel(
       c: candidate,
       i: intent,
       p: captured,
-      s: undefined,
     });
     if (intent.s) task.d = true;
     terminalPending = task;
@@ -2588,22 +2588,27 @@ export function createOpenCookieKernel(
       }
       if (failure) throw failure.error as Error;
     };
-    // Under the opt-out default an empty store permits more than a stored
-    // choice that grants only a part of it. Elsewhere a stored refusal stays,
-    // since a later page may be in a listed region: it grants less than one
-    // purpose. An older choice still under way, one that has not failed, would
+    // In a listed opt-out region an empty store permits the default, less what a
+    // privacy signal restricts. A choice that denies a purpose permitted that
+    // way stays, also one still being saved. One that permits nothing beyond it
+    // stays as well while it denies a purpose of the default itself, since a
+    // later page may come without the signal.
+    // Elsewhere a stored refusal stays, since a later page may be in a listed
+    // region. An older choice still under way, one that has not failed, would
     // land its write over it, so then nothing stays.
-    const defaults =
-      context.optOut ?? (tracked.every((active) => active.z) ? [""] : EMPTY);
     const keeps = (state: PersistedConsentState) => {
-      const { record } = state;
-      const granted = record && grantedPurposeIds(record);
+      const granted = grantedPurposeIds(
+        (stagedCandidate(state) ?? state.record) as PersistedDecisionRecord,
+      );
+      const denies = (id: string) => !granted.includes(id);
+      const empty = runtimeFor(undefined, highWater, context.optOut)
+        .permittedPurposeIds;
       return (
-        granted &&
-        // A page load marks the choice it restores.
-        !stagedCandidate(state) &&
-        granted.length < defaults.length &&
-        granted.every((id) => defaults.includes(id))
+        empty.some(denies) ||
+        // It permits all of them, so the same number means nothing beyond them.
+        (granted.length === empty.length &&
+          (context.optOut?.some(denies) ??
+            tracked.every((active) => active.z)))
       );
     };
     return executeDenialTransitionProgram<
@@ -2620,33 +2625,27 @@ export function createOpenCookieKernel(
           if (status === "confirmed") {
             intent.k = retiredStates;
             currentState = task.c;
-          } else if (currentState && !keeps(currentState)) currentState = null;
+          } else {
+            if (currentState && !keeps(currentState)) currentState = null;
+            // A write that was under way can land after the clears. It is cleared
+            // next, before a later choice reads the store and between refusals.
+            for (const staged of writing) {
+              if (!keeps(staged)) clearLate(captured.store, staged);
+            }
+          }
           currentRecord = prepared.e.record;
           finalSnapshot = makeSnapshot(
             "ready",
             prepared.e.runtime,
             status,
             EMPTY,
-            status === "failed" ? true : prompt(prepared.e.runtime),
+            status === "failed" || prompt(prepared.e.runtime),
             prepared.e.record,
           );
           for (const active of tracked) {
             if (!active.q && running !== active) attempts.delete(active);
           }
-          // A write that was under way can land after the clears. It is cleared
-          // next, before a later choice reads the store and between refusals,
-          // unless the default permits a purpose that the late choice denies.
-          for (const staged of writing) {
-            const late = stagedCandidate(staged);
-            if (
-              status === "failed" &&
-              (context.optOut ?? EMPTY).every(
-                (id) => late?.decisions[id] === "granted",
-              )
-            ) {
-              clearLate(captured.store, staged);
-            }
-          }
+          left = [...cleanupStates, ...retiredStates].filter(keeps);
         }
       },
       completions: EMPTY,
@@ -2662,20 +2661,20 @@ export function createOpenCookieKernel(
         if (
           terminalPending !== task ||
           !(ownsCommand(task.i) || authorityIntent?.d) ||
-          finalSnapshot === undefined
+          !finalSnapshot
         ) {
           return;
         }
         snapshot = finalSnapshot;
         publish();
       },
-      ...(receiptAt === undefined
+      ...(occurredAt === undefined
         ? {}
         : {
             receipt: (status: "confirmed" | "failed") =>
               captured.aftercare(
                 Object.freeze({
-                  occurredAt: Math.max(receiptAt, recordTime(prepared.c)),
+                  occurredAt: Math.max(occurredAt, recordTime(prepared.c)),
                   persistenceStatus: status,
                   record: prepared.c,
                   transitionId: prepared.e.transitionId,
@@ -2693,9 +2692,6 @@ export function createOpenCookieKernel(
         const found = await look(captured.store);
         const at = stateTime(found);
         const last = found?.record;
-        const newer =
-          last &&
-          (last.recordId !== c.recordId || last.revision >= c.revision);
         // A choice made here since then is saved by its own steps. This refusal
         // may have been stored although that was not confirmed, and a choice made
         // after it stays. The record does not tell: a refusal made again can keep
@@ -2714,7 +2710,10 @@ export function createOpenCookieKernel(
         // The refusal is made again, by the rules of any choice, on the newer
         // of what the store holds and what this page knew.
         highWater = Math.max(highWater, at);
-        const base = newer ? toConsentRecord(last) : currentRecord;
+        const base =
+          last && (last.recordId !== c.recordId || last.revision >= c.revision)
+            ? toConsentRecord(last)
+            : currentRecord;
         prepared = refusal(base, c, highWater, prepared.e.transitionId);
         task.c = frozenState({ record: prepared.c });
         updateSignal(task, effectWith("pending"));
@@ -3033,7 +3032,7 @@ export function createOpenCookieKernel(
     return owner !== undefined &&
       owner !== intent &&
       owner.u &&
-      owner.l !== true
+      !owner.l
       ? owner.c
       : undefined;
   };
@@ -3047,13 +3046,12 @@ export function createOpenCookieKernel(
   const rollbackTerminalReservation = async (intent: CommandIntent) => {
     const attempt = intent.p;
     const canRestoreAuthority = () =>
-      intent.l !== true &&
+      !intent.l &&
       ownsCommand(intent);
     const canRestoreAttempt = () =>
-      attempt !== undefined &&
       canRestoreAuthority() &&
-      "v" in intent &&
-      same(intent.v ?? null, currentState);
+      intent.v !== undefined &&
+      same(intent.v, currentState);
     if (!canRestoreAuthority()) return;
     if (!attempt) {
       restoreCommandAuthority(intent);
@@ -3089,12 +3087,7 @@ export function createOpenCookieKernel(
             port === "reconcile",
           );
         } catch {
-          diagnostics.push({
-            code:
-              port === "broadcast"
-                ? "grant-corrective-signal-failed"
-                : "grant-corrective-reconcile-failed",
-          });
+          diagnostics.push(correctiveFailure(port));
         }
       }
     } finally {
@@ -4141,6 +4134,12 @@ export function createOpenCookieKernel(
         return "unchanged" as const;
       }
       if (!state || !base.adopted || unsettled()) return;
+      // What a refusal that was not saved left there, also once another page
+      // finished saving it, is from before that refusal and changes nothing.
+      const kept = [null, ...left].map(decided);
+      if ([seenState, state].every((held) => kept.includes(decided(held)))) {
+        return "unchanged" as const;
+      }
       if (takeOverUnreadStart && state.pendingGrant) {
         // The start missed this staged grant, so finish it exactly as that
         // start would have. Installing it pending keeps everything it permits
