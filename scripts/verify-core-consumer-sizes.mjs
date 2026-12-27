@@ -10,6 +10,7 @@ import { bundleConsumerEntry } from "./consumer-bundle.mjs";
 import {
   assertCanonicalCoreBuildArtifacts,
   assertDocumentedCoreConsumerGraphSizes,
+  assertDocumentedCoreEntrySizes,
   assertLiveSizeRatchet,
   describeBudgetGrowth,
   measureConfiguredArtifactSizes,
@@ -106,14 +107,16 @@ try {
     (await readFile(path.join(repositoryRoot, ".node-version"), "utf8")).trim(),
     10,
   );
+  const runningNodeMajor = Number.parseInt(process.versions.node, 10);
+  const documentation = await readFile(
+    path.join(corePackageRoot, "README.md"),
+    "utf8",
+  );
   const graphComparison = assertDocumentedCoreConsumerGraphSizes({
-    documentation: await readFile(
-      path.join(corePackageRoot, "README.md"),
-      "utf8",
-    ),
+    documentation,
     pinnedNodeMajor,
     results,
-    runningNodeMajor: Number.parseInt(process.versions.node, 10),
+    runningNodeMajor,
   });
   if (graphComparison?.compared === false) {
     console.warn(graphComparison.reason);
@@ -135,6 +138,15 @@ try {
     artifactBytes,
     entries: sizeEntries,
   });
+  const entryComparison = assertDocumentedCoreEntrySizes({
+    documentation,
+    pinnedNodeMajor,
+    results: artifactResults,
+    runningNodeMajor,
+  });
+  if (!entryComparison.compared) {
+    console.warn(entryComparison.reason);
+  }
   const pinnedNodeVersion = (
     await readFile(path.join(repositoryRoot, ".node-version"), "utf8")
   ).trim();
