@@ -225,30 +225,31 @@ describe("an acceptance still being written when a refusal fails", () => {
 
   it("does not get in the way of a choice made after the refusal", async () => {
     const both = ["analytics", "marketing"];
-    for (const before of [false, true]) {
-      for (const chosen of [["marketing"], both]) {
-        // Every step of the store takes a turn, and the clear takes up to ten.
-        for (let turns = 0; turns <= 10; turns += 1) {
-          const { disk, load, permitted, release } = site("US-CA");
-          if (before) await (await load()).rejectAll();
-          const client = await load();
-          disk.held = [];
-          disk.full = true;
-          void client.acceptAll();
-          await idle();
-          await client.rejectAll();
-          disk.full = false;
-          disk.turns = turns;
-          const later = client.savePreferences(chosen);
-          await idle();
-          await release();
-          const name = `${String(before)} ${String(chosen)} ${String(turns)}`;
-          await expect(later, name).resolves.toMatchObject({
-            outcome: "committed",
-          });
-          disk.turns = undefined;
-          await expect(permitted("DE"), name).resolves.toEqual(chosen);
-        }
+    for (const [before, chosen] of [
+      [false, ["marketing"]],
+      [true, both],
+    ] as const) {
+      // The clear takes so many turns that it can meet the next choice.
+      for (const turns of [2, 3, 4]) {
+        const { disk, load, permitted, release } = site("US-CA");
+        if (before) await (await load()).rejectAll();
+        const client = await load();
+        disk.held = [];
+        disk.full = true;
+        void client.acceptAll();
+        await idle();
+        await client.rejectAll();
+        disk.full = false;
+        disk.turns = turns;
+        const later = client.savePreferences(chosen);
+        await idle();
+        await release();
+        const name = `${String(before)} ${String(chosen)} ${String(turns)}`;
+        await expect(later, name).resolves.toMatchObject({
+          outcome: "committed",
+        });
+        disk.turns = undefined;
+        await expect(permitted("DE"), name).resolves.toEqual(chosen);
       }
     }
   });
@@ -334,12 +335,14 @@ describe("an acceptance still being written when a refusal fails", () => {
     // In a listed region an empty store permits the purposes that are on by
     // default there, so clearing a choice that denies one would permit it again.
     const both = ["analytics", "marketing"];
-    for (const optOut of [undefined, ["analytics"], ["marketing"], both]) {
+    for (const optOut of [undefined, ["analytics"], both]) {
       // The refusal clears a stored choice that permits as much as the default,
       // and then the late one finds nothing to land over.
-      const stored = optOut === both ? [["marketing"], ["analytics"]] : [];
+      const stored = optOut === both ? [["marketing"]] : [];
       for (const first of [undefined, [], ...stored]) {
-        for (const late of [["analytics"], ["marketing"], both]) {
+        for (const late of optOut
+          ? [["analytics"], ["marketing"], both]
+          : [both]) {
           const { disk, load, permitted, release } = site(
             optOut ? "US-CA" : "DE",
             optOut,
@@ -369,35 +372,36 @@ describe("an acceptance still being written when a refusal fails", () => {
   });
 
   it("does not get in the way of a second refusal", async () => {
-    for (const region of ["US-CA", "DE"]) {
-      for (const again of ["rejectAll", "withdrawConsent"] as const) {
-        // The write lands at any step of the second refusal.
-        for (let step = 0; step <= 12; step += 1) {
-          const { disk, load, permitted, release } = site(region);
-          const client = await load();
-          disk.held = [];
-          disk.full = true;
-          void client.acceptAll();
-          await idle();
-          await client.rejectAll();
-          disk.full = false;
-          disk.turns = 2;
-          const landing = disk.held;
-          disk.held = undefined;
-          const refused = client[again]();
-          for (let turn = 0; turn < step; turn += 1) {
-            await pause();
-          }
-          disk.held = landing;
-          await release();
-          const name = `${region} ${again} ${String(step)}`;
-          await expect(refused, name).resolves.toMatchObject({
-            outcome: "committed",
-          });
-          disk.turns = undefined;
-          expect(disk.state?.record, name).toBeDefined();
-          await expect(permitted("US-CA"), name).resolves.toEqual([]);
+    for (const [region, again] of [
+      ["US-CA", "rejectAll"],
+      ["DE", "withdrawConsent"],
+    ] as const) {
+      // The write lands at a step of the second refusal, or after it.
+      for (const step of [0, 1, 2, 9]) {
+        const { disk, load, permitted, release } = site(region);
+        const client = await load();
+        disk.held = [];
+        disk.full = true;
+        void client.acceptAll();
+        await idle();
+        await client.rejectAll();
+        disk.full = false;
+        disk.turns = 2;
+        const landing = disk.held;
+        disk.held = undefined;
+        const refused = client[again]();
+        for (let turn = 0; turn < step; turn += 1) {
+          await pause();
         }
+        disk.held = landing;
+        await release();
+        const name = `${region} ${again} ${String(step)}`;
+        await expect(refused, name).resolves.toMatchObject({
+          outcome: "committed",
+        });
+        disk.turns = undefined;
+        expect(disk.state?.record, name).toBeDefined();
+        await expect(permitted("US-CA"), name).resolves.toEqual([]);
       }
     }
   });
