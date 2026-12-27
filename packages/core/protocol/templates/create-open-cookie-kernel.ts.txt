@@ -1929,10 +1929,15 @@ export function createOpenCookieKernel(
     attempt.o = true;
     const diagnostics: ConsentRuntimeDecisionDiagnostic[] = [];
     let active: { effect: ConsentRuntimeTransitionEffect; state: PersistedConsentState } | undefined;
+    let corrected: GrantRunResult | undefined;
     try {
       for (const step of STEPS.grant) {
         if ((attempt.v && (await closeContext(attempt))) || attempt.x) {
-          return await correct(attempt, replaced(), !attempt.w);
+          corrected ??= await correct(attempt, replaced(), !attempt.w);
+          // A grant that took effect belongs in the log, also when it is
+          // replaced: only its receipt is still sent.
+          if (step === "reconcile") continue;
+          if (step !== "aftercare") return corrected;
         }
         if (step === "broadcast") {
           let at: number;
