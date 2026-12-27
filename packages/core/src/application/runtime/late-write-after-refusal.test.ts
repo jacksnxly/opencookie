@@ -1,0 +1,413 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  createOpenCookie,
+  createPolicySnapshot,
+  definePolicy,
+  defineResourcePolicy,
+  type OpenCookieOptions,
+  type PersistedConsentState,
+} from "../../index.js";
+import { completeTestPolicyDefinition } from "../../testing/policy-test-fixtures.test-helper.js";
+import { persistedConsentStatesEqual } from "./persisted-consent-record.js";
+
+// A site's own store can answer slowly. An acceptance whose write is still
+// under way when a refusal fails must not end up stored after it.
+
+function site(region: string, optOutPurposeIds = ["analytics"]) {
+  const catalogue = definePolicy(
+    completeTestPolicyDefinition({
+      purposes: [{ id: "analytics" }, { id: "marketing" }],
+    }),
+  );
+  if (!catalogue.ok) throw new Error("Policy must be valid.");
+  const { policy } = catalogue;
+  const defined = defineResourcePolicy({
+    policy,
+    resources: [
+      {
+        access: "optional",
+        id: "analytics-script",
+        purposeIds: ["analytics"],
+        serviceId: "metrics",
+      },
+    ],
+    services: [{ id: "metrics" }],
+  });
+  if (!defined.ok) throw new Error("Resource policy must be valid.");
+  const { resourcePolicy } = defined;
+  const disk: {
+    answers: (() => void)[] | undefined;
+    clearFails: boolean;
+    clears: number;
+    full: boolean;
+    held: (() => void)[] | undefined;
+    state: PersistedConsentState | null;
+    turns: number | undefined;
+  } = {
+    answers: undefined,
+    clearFails: false,
+    clears: 0,
+    full: false,
+    held: undefined,
+    state: null,
+    turns: undefined,
+  };
+  const wait = async (turns: number) => {
+    if (disk.turns === undefined) return;
+    for (let turn = 0; turn < turns; turn += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  };
+  const holds = (expected: PersistedConsentState | null) =>
+    expected === null || disk.state === null
+      ? expected === disk.state
+      : persistedConsentStatesEqual(expected, disk.state);
+  const store: OpenCookieOptions["store"] = {
+    clear: () => {
+      disk.state = null;
+      return Promise.resolve();
+    },
+    clearIfCurrent: async (expected) => {
+      disk.clears += 1;
+      if (disk.clearFails) throw new Error("no answer");
+      await wait(disk.turns ?? 0);
+      const found = disk.state;
+      const cleared = holds(expected);
+      if (cleared) disk.state = null;
+      const { answers } = disk;
+      if (answers) {
+        await new Promise<void>((resolve) => answers.push(resolve));
+      }
+      if (cleared) return "cleared";
+      return found === null ? "readback-mismatch" : "conflict";
+    },
+    compareAndSet: async (expected, candidate) => {
+      if (candidate.pendingGrant) {
+        const { held } = disk;
+        if (held) await new Promise<void>((resolve) => held.push(resolve));
+      } else if (disk.full) {
+        throw new Error("quota exceeded");
+      }
+      await wait(2);
+      if (!holds(expected)) {
+        return {
+          status: disk.state === null ? "readback-mismatch" : "conflict",
+        };
+      }
+      disk.state = candidate;
+      return { status: "written" };
+    },
+    read: async () => {
+      await wait(2);
+      return disk.state === null
+        ? { status: "missing" }
+        : { state: disk.state, status: "stored" };
+    },
+  };
+  let generated = 0;
+  const load = async (from = region) => {
+    const client = createOpenCookie({
+      broadcast: () => Promise.resolve(),
+      consentDurationMs: 86_400_000,
+      idGenerator: (kind) => `${kind}-${String(++generated)}`,
+      now: () => 1_700_000_000_000 + generated,
+      policySnapshot: createPolicySnapshot({
+        catalogueRevision: "catalogue-1",
+        policy,
+        policyVersion: "policy-1",
+      }),
+      reconcile: () => Promise.resolve(),
+      regionProfile: { optOutPurposeIds, optOutRegions: ["US"], region: from },
+      resourcePolicy,
+      store,
+    });
+    await client.initialize();
+    await idle();
+    return client;
+  };
+  const permitted = async (from?: string) =>
+    (await load(from)).getSnapshot().runtime.permittedPurposeIds;
+  /** Lets the held writes go through. */
+  const release = async () => {
+    const { held } = disk;
+    disk.held = undefined;
+    for (const go of held ?? []) go();
+    await idle();
+  };
+  return { disk, load, permitted, release };
+}
+
+const idle = async () => {
+  for (let turn = 0; turn < 5; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+};
+
+describe("an acceptance still being written when a refusal fails", () => {
+  it("does not stay stored once its write lands", async () => {
+    for (const again of ["rejectAll", "withdrawConsent"] as const) {
+      for (const [region, before] of [
+        ["DE", false],
+        ["US-CA", false],
+        ["US-CA", true],
+      ] as const) {
+        const { disk, load, permitted, release } = site(region);
+        if (before) await (await load()).rejectAll();
+        const client = await load();
+        disk.held = [];
+        disk.full = true;
+        void client.acceptAll();
+        await idle();
+        expect(disk.held).toHaveLength(1);
+        // The refusal answers without waiting for the held write.
+        await expect(client[again]()).resolves.toMatchObject({
+          outcome: "degraded",
+        });
+
+        await release();
+        const name = `${region} ${again} ${String(before)}`;
+        expect(disk.state, name).toBeNull();
+        // The page knows that the store is empty.
+        await expect(client.adoptStoredDecision(), name).resolves.toBe(
+          "unchanged",
+        );
+        expect(client.getSnapshot().runtime.permittedPurposeIds, name).toEqual(
+          [],
+        );
+        disk.full = false;
+        await expect(permitted("DE"), name).resolves.toEqual([]);
+      }
+    }
+  });
+
+  it("does not stay stored when it lands before a clear is answered", async () => {
+    for (const again of ["rejectAll", "withdrawConsent"] as const) {
+      let late = 0;
+      // The write lands while the first clear waits for its answer, then while
+      // the second one does, and so on until the refusal needs no more.
+      for (let answered = 0; ; answered += 1) {
+        const { disk, load, permitted, release } = site("DE");
+        const client = await load();
+        disk.held = [];
+        disk.full = true;
+        void client.acceptAll();
+        await idle();
+        const answers: (() => void)[] = (disk.answers = []);
+        const refused = client[again]();
+        await idle();
+        for (let index = 0; index < answered; index += 1) {
+          answers[index]?.();
+          await idle();
+        }
+        if (answers.length <= answered) break;
+        late += 1;
+        await release();
+        disk.answers = undefined;
+        answers[answered]?.();
+        const name = `${again} ${String(answered)}`;
+        await expect(refused, name).resolves.toMatchObject({
+          outcome: "degraded",
+        });
+        await idle();
+        expect(disk.state, name).toBeNull();
+        disk.full = false;
+        await expect(permitted("DE"), name).resolves.toEqual([]);
+      }
+      expect(late, again).toBeGreaterThan(1);
+    }
+  });
+
+  it("does not get in the way of a choice made after the refusal", async () => {
+    const both = ["analytics", "marketing"];
+    for (const before of [false, true]) {
+      for (const chosen of [["marketing"], both]) {
+        // Every step of the store takes a turn, and the clear takes up to ten.
+        for (let turns = 0; turns <= 10; turns += 1) {
+          const { disk, load, permitted, release } = site("US-CA");
+          if (before) await (await load()).rejectAll();
+          const client = await load();
+          disk.held = [];
+          disk.full = true;
+          void client.acceptAll();
+          await idle();
+          await client.rejectAll();
+          disk.full = false;
+          disk.turns = turns;
+          const later = client.savePreferences(chosen);
+          await idle();
+          await release();
+          const name = `${String(before)} ${String(chosen)} ${String(turns)}`;
+          await expect(later, name).resolves.toMatchObject({
+            outcome: "committed",
+          });
+          disk.turns = undefined;
+          await expect(permitted("DE"), name).resolves.toEqual(chosen);
+        }
+      }
+    }
+  });
+
+  it("lets the next choice be stored after its write was cleared", async () => {
+    for (const next of ["rejectAll", "acceptAll"] as const) {
+      const { disk, load, permitted, release } = site("US-CA");
+      await (await load()).rejectAll();
+      const client = await load();
+      disk.held = [];
+      disk.full = true;
+      void client.acceptAll();
+      await idle();
+      await client.rejectAll();
+      await release();
+      disk.full = false;
+      await expect(client[next](), next).resolves.toMatchObject({
+        outcome: "committed",
+      });
+      await expect(permitted("DE"), next).resolves.toEqual(
+        next === "acceptAll" ? ["analytics", "marketing"] : [],
+      );
+    }
+  });
+
+  it("asks a store that saved the refusal for nothing more", async () => {
+    const { disk, load, permitted, release } = site("DE");
+    const client = await load();
+    disk.held = [];
+    void client.acceptAll();
+    await idle();
+    await expect(client.rejectAll()).resolves.toMatchObject({
+      outcome: "committed",
+    });
+    disk.clears = 0;
+    await release();
+    expect(disk.clears).toBe(0);
+    await expect(permitted()).resolves.toEqual([]);
+  });
+
+  it("clears an acceptance whose write has ended no third time", async () => {
+    const { disk, load, permitted, release } = site("DE");
+    const client = await load();
+    disk.held = [];
+    const accepted = client.acceptAll();
+    await idle();
+    disk.full = true;
+    await release();
+    await accepted;
+    expect(disk.state?.pendingGrant).toBeDefined();
+    disk.clears = 0;
+    await expect(client.rejectAll()).resolves.toMatchObject({
+      outcome: "degraded",
+    });
+    expect(disk.state).toBeNull();
+    await idle();
+    // The refusal's own two, and no third for a write that is over.
+    expect(disk.clears).toBe(2);
+    await expect(permitted()).resolves.toEqual([]);
+  });
+
+  it("leaves a stored partial objection that was being saved again", async () => {
+    const both = ["analytics", "marketing"];
+    const { disk, load, permitted, release } = site("US-CA", both);
+    await (await load()).savePreferences(["marketing"]);
+    const client = await load();
+    disk.full = true;
+    await client.rejectAll();
+    disk.held = [];
+    void client.savePreferences(["marketing"]);
+    await idle();
+    expect(disk.held).toHaveLength(1);
+    await expect(client.rejectAll()).resolves.toMatchObject({
+      outcome: "degraded",
+    });
+    await release();
+    expect(disk.state?.pendingGrant).toMatchObject({ kind: "restore" });
+    disk.full = false;
+    await expect(permitted()).resolves.toEqual(["marketing"]);
+  });
+
+  it("never lets the next page use a purpose the late choice denied", async () => {
+    // In a listed region an empty store permits the purposes that are on by
+    // default there, so clearing a choice that denies one would permit it again.
+    const both = ["analytics", "marketing"];
+    for (const optOut of [undefined, ["analytics"], ["marketing"], both]) {
+      // The refusal clears a stored choice that permits as much as the default,
+      // and then the late one finds nothing to land over.
+      const stored = optOut === both ? [["marketing"], ["analytics"]] : [];
+      for (const first of [undefined, [], ...stored]) {
+        for (const late of [["analytics"], ["marketing"], both]) {
+          const { disk, load, permitted, release } = site(
+            optOut ? "US-CA" : "DE",
+            optOut,
+          );
+          if (first) await (await load()).savePreferences(first);
+          const client = await load();
+          disk.held = [];
+          void client.savePreferences(late);
+          await idle();
+          disk.full = true;
+          await client.rejectAll();
+          const { length } = disk.held;
+          await release();
+          disk.full = false;
+          const name = `${String(optOut)} / ${String(first)} / ${String(late)}`;
+          expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+          const next = await permitted();
+          expect(
+            next.filter((id) => !late.includes(id)),
+            name,
+          ).toEqual([]);
+          // Where no purpose is on by default, nothing of it is left.
+          if (length && !optOut) expect(next, name).toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("does not get in the way of a second refusal", async () => {
+    for (const region of ["US-CA", "DE"]) {
+      for (const again of ["rejectAll", "withdrawConsent"] as const) {
+        // The write lands at any step of the second refusal.
+        for (let step = 0; step <= 12; step += 1) {
+          const { disk, load, permitted, release } = site(region);
+          const client = await load();
+          disk.held = [];
+          disk.full = true;
+          void client.acceptAll();
+          await idle();
+          await client.rejectAll();
+          disk.full = false;
+          disk.turns = 2;
+          const landing = disk.held;
+          disk.held = undefined;
+          const refused = client[again]();
+          for (let turn = 0; turn < step; turn += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+          disk.held = landing;
+          await release();
+          const name = `${region} ${again} ${String(step)}`;
+          await expect(refused, name).resolves.toMatchObject({
+            outcome: "committed",
+          });
+          disk.turns = undefined;
+          expect(disk.state?.record, name).toBeDefined();
+          await expect(permitted("US-CA"), name).resolves.toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("raises nothing when the late write cannot be cleared", async () => {
+    const { disk, load, release } = site("DE");
+    const client = await load();
+    disk.held = [];
+    disk.full = true;
+    void client.acceptAll();
+    await idle();
+    await client.rejectAll();
+    disk.clearFails = true;
+    // Vitest fails the run on a rejection that nothing handles.
+    await release();
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+  });
+});
