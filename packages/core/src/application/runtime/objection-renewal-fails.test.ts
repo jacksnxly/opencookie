@@ -849,6 +849,48 @@ describe("a refusal that cannot be saved over a stored one", () => {
     }
   });
 
+  it("sends a receipt when a repeated withdrawal is saved over what another tab stored", async () => {
+    // Another tab accepts again, or refuses, after a withdrawal here. A refusal
+    // found there is that tab's decision, and its receipt went out there.
+    for (const [theirs, expected] of [
+      [["marketing"], ["withdrawal confirmed"]],
+      [[], []],
+    ] as const) {
+      const { disk, items, load, permitted, receipts } = browser("DE");
+      const client = await load();
+      await client.savePreferences(["marketing"]);
+      await client.withdrawConsent();
+      const withdrawn = [...items];
+      disk.now += 1_000;
+      const other = await load();
+      await (theirs.length ? other.savePreferences(theirs) : other.rejectAll());
+      const stored = [...items];
+      expect(stored).not.toEqual(withdrawn);
+      for (const [key, value] of withdrawn) items.set(key, value);
+      receipts.length = 0;
+
+      // An acceptance is staged here, and withdrawn. The other tab's choice lands
+      // right after that withdrawal is written.
+      disk.now += 5_000;
+      const accepted = client.acceptAll();
+      const waits = () => !!client.getSnapshot().pendingGrant;
+      for (let turn = 0; turn < 60 && !waits(); turn += 1) {
+        await Promise.resolve();
+      }
+      expect(waits()).toBe(true);
+      disk.written = () => {
+        disk.written = undefined;
+        for (const [key, value] of stored) items.set(key, value);
+      };
+      const result = await client.withdrawConsent();
+      await accepted;
+      const name = String(theirs);
+      expect(result.outcome, name).toBe("committed");
+      expect(receipts, name).toEqual(expected);
+      await expect(permitted(), name).resolves.toEqual([]);
+    }
+  });
+
   it("never writes over a choice another tab stored right after it", async () => {
     // The other tab's choice, as that tab stores it over the refusal.
     const other = browser("US-CA", ["analytics", "marketing"]);
