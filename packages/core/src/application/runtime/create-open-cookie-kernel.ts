@@ -2179,6 +2179,14 @@ export function createOpenCookieKernel(
         attempt.D !== undefined ||
         attempt.q !== undefined,
     );
+  /** The choices under way that have not taken effect, then the given ones. */
+  const unapplied = (...also: readonly (Attempt | undefined)[]) =>
+    [
+      ...new Set([
+        ...liveAttempts().filter((attempt) => attempt.y === 0),
+        ...also,
+      ]),
+    ].filter((attempt) => attempt !== undefined);
   const settlementBarrier = () => {
     const settlements = liveAttempts().flatMap((attempt) =>
       attempt._ ? [attempt._] : [],
@@ -2193,9 +2201,7 @@ export function createOpenCookieKernel(
     staging ??
     pending ??
     reserved ??
-    (running?.y === 0
-      ? running
-      : liveAttempts().find((attempt) => attempt.y === 0));
+    (running?.y === 0 ? running : unapplied()[0]);
   const physical = (attempt: Attempt | undefined) =>
     attempt
       ? attempt === staging ||
@@ -2293,9 +2299,7 @@ export function createOpenCookieKernel(
       if (!("v" in intent)) intent.v = currentState;
     }
     if (active) reserved = active;
-    const tracked = liveAttempts().filter((attempt) => attempt.y === 0);
-    if (active && !tracked.includes(active)) tracked.push(active);
-    for (const attempt of tracked) {
+    for (const attempt of unapplied(active)) {
       if (attempt.G) {
         intent.q ??= attempt.G;
         attempt.H = true;
@@ -2538,10 +2542,7 @@ export function createOpenCookieKernel(
     intent.l = true;
     const directAftercare =
       activeExpiry !== undefined || attempt?.v !== undefined;
-    const tracked = liveAttempts().filter((active) => active.y === 0);
-    for (const active of [intent.p, attempt]) {
-      if (active && !tracked.includes(active)) tracked.push(active);
-    }
+    const tracked = unapplied(intent.p, attempt);
     for (const active of tracked) {
       active.x = true;
       if (activeExpiry && running !== active) active.w = true;
@@ -3509,9 +3510,8 @@ export function createOpenCookieKernel(
             // A newer choice replaces attempts that have not activated. An
             // activated grant finishes its own steps. A failed write keeps its
             // result; its cleanup must not match this staging or disturb it.
-            const tracked = liveAttempts().filter((attempt) => attempt.y === 0);
             let replacedTransition = false;
-            for (const prior of tracked) {
+            for (const prior of unapplied()) {
               if (prior.z === undefined) {
                 prior.x = true;
                 continue;
