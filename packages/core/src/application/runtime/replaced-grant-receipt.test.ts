@@ -190,6 +190,30 @@ describe("a grant that took effect and is then replaced", () => {
     ]);
   });
 
+  it("sends its receipt when the next choice follows at once", async () => {
+    const { client, steps } = page();
+    await client.initialize();
+
+    const first = client.savePreferences(["analytics"]);
+    while (!client.getSnapshot().runtime.permittedPurposeIds.length) {
+      await Promise.resolve();
+    }
+    const next = client.savePreferences(["marketing"]);
+    const [replaced] = await Promise.all([first, next]);
+
+    expect(replaced.outcome).toBe("invalidated");
+    expect(steps).toEqual([
+      "broadcast analytics",
+      "reconcile analytics",
+      "broadcast ",
+      "reconcile ",
+      "receipt granular confirmed",
+      "broadcast marketing",
+      "reconcile marketing",
+      "receipt granular confirmed",
+    ]);
+  });
+
   it("sends one receipt when it is replaced while the receipt is sent", async () => {
     const { client, hooks, receipts } = page();
     await client.initialize();
