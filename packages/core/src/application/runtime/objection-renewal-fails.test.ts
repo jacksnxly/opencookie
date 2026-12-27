@@ -456,6 +456,30 @@ describe("a refusal that cannot be saved over a stored one", () => {
     await expect(permitted()).resolves.toEqual(["marketing"]);
   });
 
+  it("leaves a choice over an accepted one when it cannot be read back at once", async () => {
+    for (const optOut of listed) {
+      const { disk, items, load, permitted } = browser("US-CA", optOut, ids);
+      await (await load()).acceptAll();
+      disk.now += 5_000;
+      const client = await load();
+      // The choice lands. The next read fails, and nothing is written after it.
+      disk.written = () => {
+        disk.written = undefined;
+        disk.full = true;
+        disk.read = () => {
+          disk.read = undefined;
+          throw new Error("the storage does not answer");
+        };
+      };
+      await client.savePreferences(["marketing"]);
+      const name = String(optOut);
+      expect(disk.read, name).toBeUndefined();
+      expect(items.size, name).toBe(1);
+      disk.full = false;
+      await expect(permitted(), name).resolves.toEqual(["marketing"]);
+    }
+  });
+
   it("leaves a choice whose last step got no answer when the default permits more", async () => {
     const { disk, load, permitted } = browser("US-CA", both, ids);
     const client = await load();
