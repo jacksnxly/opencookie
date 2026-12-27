@@ -18,6 +18,7 @@ function browser(
   region: string,
   optOutPurposeIds = ["analytics"],
   purposeIds = ["analytics", "marketing"],
+  restricted: readonly string[] = [],
 ) {
   const catalogue = definePolicy(
     completeTestPolicyDefinition({
@@ -58,7 +59,11 @@ function browser(
   let generated = 0;
   const receipts: string[] = [];
   // A visitor can come back from elsewhere, and to a changed policy.
-  const load = async (from: string | undefined = region, version = 1) => {
+  const load = async (
+    from: string | undefined = region,
+    version = 1,
+    signals = restricted,
+  ) => {
     const client = createOpenCookie({
       broadcast: () => Promise.resolve(),
       consentDurationMs: 86_400_000,
@@ -69,6 +74,16 @@ function browser(
         policy,
         policyVersion: `policy-${String(version)}`,
       }),
+      ...(signals.length
+        ? {
+            privacyRestrictions: {
+              purposeIds: signals,
+              resourceIds: [],
+              serviceIds: [],
+              source: "gpc" as const,
+            },
+          }
+        : {}),
       receipt: ({ method, persistenceStatus }) => {
         receipts.push(`${method} ${persistenceStatus}`);
         return Promise.resolve();
@@ -227,24 +242,287 @@ describe("a refusal that cannot be saved over a stored one", () => {
     }
   });
 
-  it("still clears a stored choice that permits a purpose the default does not", async () => {
-    for (const again of ["rejectAll", "withdrawConsent"] as const) {
-      const { disk, items, load } = browser(
-        "US-CA",
-        ["analytics", "comfort"],
-        ["analytics", "comfort", "marketing"],
-      );
-      await (await load()).savePreferences(["marketing"]);
+  // Choices that deny the default, a part of it, or none of it.
+  const ids = ["analytics", "comfort", "marketing"];
+  const both = ["analytics", "marketing"];
+  const listed = [["analytics"], both];
 
+  it.each(["rejectAll", "withdrawConsent"] as const)(
+    "never brings back a purpose that the stored choice denied (%s)",
+    async (again) => {
+      for (const optOut of listed) {
+        for (const choice of [[], ["comfort"], ["marketing"], both]) {
+          const { disk, load, permitted } = browser("US-CA", optOut, ids);
+          await (await load()).savePreferences(choice);
+          disk.now += 5_000;
+          const client = await load();
+          disk.full = true;
+          await client[again]();
+          const name = `${again}: ${String(optOut)} / ${String(choice)}`;
+          expect(
+            client.getSnapshot().runtime.permittedPurposeIds,
+            name,
+          ).toEqual([]);
+          disk.full = false;
+          const next = await permitted();
+          expect(
+            next.filter((id) => !choice.includes(id)),
+            name,
+          ).toEqual([]);
+        }
+      }
+    },
+  );
+
+  it.each(["rejectAll", "withdrawConsent"] as const)(
+    "never brings back a purpose that a choice still being saved denied (%s)",
+    async (again) => {
+      for (const optOut of listed) {
+        for (const first of [undefined, []]) {
+          for (const choice of first ? [["marketing"]] : [["comfort"], both]) {
+            const { disk, items, load, permitted } = browser(
+              "US-CA",
+              optOut,
+              ids,
+            );
+            if (first) await (await load()).savePreferences(first);
+            disk.now += 5_000;
+            const client = await load();
+            // The choice is staged, and the storage fills up then.
+            disk.written = () => {
+              disk.full = true;
+            };
+            await client.savePreferences(choice);
+            expect(items.get("opencookie.consent")).toContain("pendingGrant");
+            await client[again]();
+            const name = `${again}: ${String(optOut)} / ${String(first)} / ${String(choice)}`;
+            expect(
+              client.getSnapshot().runtime.permittedPurposeIds,
+              name,
+            ).toEqual([]);
+            disk.written = undefined;
+            disk.full = false;
+            const next = await permitted();
+            expect(
+              next.filter((id) => !choice.includes(id)),
+              name,
+            ).toEqual([]);
+            // The page can still save the next choice over what it left there.
+            disk.now += 5_000;
+            const later = await client.savePreferences(["comfort"]);
+            expect(later, name).toMatchObject({ outcome: "committed" });
+            await expect(permitted(), name).resolves.toEqual(["comfort"]);
+          }
+        }
+      }
+    },
+  );
+
+  // The other tab's choice is stored, or the storage fills up while it is being
+  // saved. The refusing tab has seen it or not, holds an older choice of its own
+  // or none, or could not read the store when it started.
+  it.each(
+    (["rejectAll", "withdrawConsent"] as const).flatMap((again) =>
+      (["nothing", "a choice", "no answer"] as const).map(
+        (start) => [again, start] as const,
+      ),
+    ),
+  )(
+    "never takes over in the refusing tab a choice from before the refusal (%s, started with %s)",
+    async (again, start) => {
+      const wrong: string[] = [];
+      for (const [refusals, staged, seen, passed] of [
+        [1, false, false, 5_000],
+        [1, true, true, 5_000],
+        [2, true, false, 0],
+      ] as const) {
+        for (const choice of [["marketing"]]) {
+          const { disk, items, load } = browser(
+            "US-CA",
+            ["analytics", "comfort"],
+            ids,
+          );
+          if (start === "a choice") {
+            await (await load()).savePreferences(["analytics"]);
+          }
+          if (start === "no answer") {
+            disk.read = () => {
+              throw new Error("the storage does not answer");
+            };
+          }
+          const client = await load();
+          disk.read = undefined;
+          // What the tab holds is gone from the store, so the next choice there
+          // is a new record.
+          items.clear();
+          const other = await load();
+          disk.now += 5_000;
+          if (staged) {
+            disk.written = () => {
+              disk.full = true;
+            };
+          }
+          await other.savePreferences(choice);
+          if (seen) await client.adoptStoredDecision();
+          disk.now += passed;
+          disk.full = true;
+          for (let count = 0; count < refusals; count += 1) {
+            await client[again]();
+          }
+          disk.written = undefined;
+          disk.full = false;
+          const name = `${String(refusals)} ${String(staged)} ${String(seen)} ${String(passed)}: ${String(choice)}`;
+          const look = async () => {
+            await client.adoptStoredDecision();
+            await client.refresh();
+            // What a taken over choice permits waits for its signal.
+            for (let turn = 0; turn < 60; turn += 1) await Promise.resolve();
+            return client.getSnapshot().runtime.permittedPurposeIds;
+          };
+          // Before and after another page finishes saving what is still stored.
+          for (const finish of [false, true]) {
+            if (finish) await load();
+            const stored = [...items];
+            const permitted = await look();
+            // Writing back would undo what the other page finished, and it would
+            // finish it again, without end.
+            if (String([...items]) !== String(stored)) {
+              wrong.push(`${name} -> wrote ${String([...items])}`);
+            }
+            if (permitted.length) {
+              wrong.push(`${name} -> ${String(permitted)}`);
+            }
+          }
+          const next = (await load()).getSnapshot().runtime;
+          if (next.permittedPurposeIds.some((id) => !choice.includes(id))) {
+            wrong.push(`${name} -> next ${String(next.permittedPurposeIds)}`);
+          }
+          // A choice made after the refusal is taken over.
+          disk.now += 5_000;
+          const later =
+            String(choice) === "marketing" ? "comfort" : "marketing";
+          await (await load()).savePreferences([later]);
+          const taken = String(await look());
+          if (taken !== later) wrong.push(`${name} -> later ${taken}`);
+        }
+      }
+      expect(wrong).toEqual([]);
+    },
+  );
+
+  it("weighs a privacy signal when a refusal cannot be saved", async () => {
+    // The signal takes analytics from the region's default. What is stored is
+    // cleared only when no page permits more without it, or when it permits
+    // more itself than an empty store does while the signal is on.
+    const cases: [string[], string[], string[], string[]][] = [
+      [["analytics"], ["comfort"], [], ["analytics"]],
+      [["analytics"], [], [], []],
+      [both, ["marketing"], ["marketing"], ["marketing"]],
+      [both, ["comfort"], ["comfort"], ["comfort"]],
+      [both, ["comfort", "marketing"], ["marketing"], both],
+      [both, both, ["marketing"], both],
+    ];
+    for (const [optOut, choice, signaled, plain] of cases) {
+      const { disk, load } = browser("US-CA", optOut, ids);
+      const permitted = async (signals: readonly string[]) =>
+        (await load("US-CA", 1, signals)).getSnapshot().runtime
+          .permittedPurposeIds;
+      await (await load("US-CA", 1, ["analytics"])).savePreferences(choice);
       disk.now += 5_000;
+      const client = await load("US-CA", 1, ["analytics"]);
       disk.full = true;
-      const client = await load();
-      await expect(client[again]()).resolves.toMatchObject({
-        outcome: "degraded",
-      });
-      expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
-      expect(items.size, again).toBe(0);
+      await client.rejectAll();
+      disk.full = false;
+      const name = `${String(optOut)} / ${String(choice)}`;
+      expect(await permitted(["analytics"]), name).toEqual(signaled);
+      expect(await permitted([]), name).toEqual(plain);
     }
+  });
+
+  it("clears a choice that denies nothing of the default", async () => {
+    // It would protect nothing here, and still permit purposes elsewhere.
+    const { disk, load, permitted } = browser("US-CA", both, ids);
+    await (await load()).savePreferences(both);
+    disk.now += 5_000;
+    const client = await load();
+    disk.full = true;
+    await client.rejectAll();
+    disk.full = false;
+    expect(await permitted()).toEqual(both);
+    expect(
+      (await load("DE")).getSnapshot().runtime.permittedPurposeIds,
+    ).toEqual([]);
+  });
+
+  it("puts back the choice made since, when an older one is written over it", async () => {
+    const { disk, items, load, permitted } = browser(
+      "US-CA",
+      ["analytics"],
+      ids,
+    );
+    const client = await load();
+    disk.now += 5_000;
+    await (await load()).savePreferences(["marketing"]);
+    const older = [...items];
+    disk.now += 5_000;
+    disk.full = true;
+    await client.rejectAll();
+    disk.full = false;
+    disk.now += 5_000;
+    await expect(client.savePreferences(["comfort"])).resolves.toMatchObject({
+      outcome: "committed",
+    });
+    // A slow tab writes back what the refusal had left there.
+    for (const [key, value] of older) items.set(key, value);
+    await client.adoptStoredDecision();
+    await expect(permitted()).resolves.toEqual(["comfort"]);
+  });
+
+  it("leaves a stored refusal while an older choice is still being saved", async () => {
+    // With the signal on, an empty store permits nothing. A later page without
+    // it would permit the default.
+    for (const signals of [[], ["analytics"]]) {
+      for (const choice of [["comfort"]]) {
+        for (const step of [2, 4, 8, 20]) {
+          const { disk, load, permitted } = browser(
+            "US-CA",
+            ["analytics"],
+            ids,
+          );
+          await (await load("US-CA", 1, signals)).rejectAll();
+          disk.now += 5_000;
+          const client = await load("US-CA", 1, signals);
+          disk.full = true;
+          const saving = client.savePreferences(choice);
+          for (let turn = 0; turn < step; turn += 1) await Promise.resolve();
+          await client.rejectAll();
+          await saving;
+          disk.full = false;
+          await expect(
+            permitted(),
+            `${String(signals)} / ${String(choice)} / ${String(step)}`,
+          ).resolves.toEqual([]);
+        }
+      }
+    }
+  });
+
+  it("applies on the next page a choice that was still being saved", async () => {
+    // It was refused, but an empty store would permit what it denied. So it
+    // stays, and the next page finishes saving it and says so.
+    const { disk, load, permitted, receipts } = browser("US-CA");
+    const client = await load();
+    disk.written = () => {
+      disk.full = true;
+    };
+    await client.savePreferences(["marketing"]);
+    disk.now += 5_000;
+    await client.rejectAll();
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    disk.written = undefined;
+    disk.full = false;
+    await expect(permitted()).resolves.toEqual(["marketing"]);
+    expect(receipts).toEqual(["reject-all failed", "granular confirmed"]);
   });
 
   it("leaves a partial objection that the page load could not finish restoring", async () => {

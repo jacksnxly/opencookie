@@ -87,6 +87,7 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
         const { held } = disk;
         if (held) await new Promise<void>((resolve) => held.push(resolve));
       } else if (disk.full) {
+        await wait(4);
         throw new Error("quota exceeded");
       }
       await wait(2);
@@ -402,6 +403,40 @@ describe("an acceptance still being written when a refusal fails", () => {
         disk.turns = undefined;
         expect(disk.state?.record, name).toBeDefined();
         await expect(permitted("US-CA"), name).resolves.toEqual([]);
+      }
+    }
+  });
+
+  it("lets the next choice be saved over what a refusal left stored", async () => {
+    const both = ["analytics", "marketing"];
+    for (const refuse of ["rejectAll", "withdrawConsent"] as const) {
+      for (const refusals of [1, 2]) {
+        // The next choice is made at any step of the refusals, before the page
+        // has read again what the store holds.
+        for (const step of [0, 2, 8]) {
+          const { disk, load, permitted, release } = site("US-CA", both);
+          const client = await load();
+          disk.held = [];
+          void client.savePreferences(["analytics"]);
+          await idle();
+          disk.full = true;
+          disk.turns = 1;
+          const refused = client[refuse]();
+          const landed = release();
+          const again = refusals === 2 ? client.withdrawConsent() : refused;
+          for (let turn = 0; turn < step; turn += 1) {
+            await pause();
+          }
+          const later = client.savePreferences(["marketing"]);
+          await Promise.all([refused, again, landed]);
+          disk.full = false;
+          await later;
+          disk.turns = undefined;
+          await expect(
+            permitted(),
+            `${refuse} ${String(refusals)} ${String(step)}`,
+          ).resolves.toEqual(["marketing"]);
+        }
       }
     }
   });
