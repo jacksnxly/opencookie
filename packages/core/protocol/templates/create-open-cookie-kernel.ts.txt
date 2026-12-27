@@ -240,7 +240,8 @@ interface TerminalReservationSignals {
 }
 
 interface PersistedBase {
-  readonly adopted: boolean;
+  /** Set when the store answered: what `left` was when it was asked. */
+  readonly adopted?: readonly PersistedConsentState[];
   // The read succeeded and found nothing.
   readonly missing?: boolean;
   readonly record: ConsentRecord | undefined;
@@ -2376,8 +2377,9 @@ export function createOpenCookieKernel(
     intent: CommandIntent,
     hold?: boolean,
   ): Promise<PersistedBase> => {
+    // A second look brings an answer from before, which settles no doubt.
+    const adopted = intent.R ? [] : left;
     const kept = {
-      adopted: false,
       record: currentRecord,
       state: currentState,
     };
@@ -2399,7 +2401,7 @@ export function createOpenCookieKernel(
       const result = await initializeConsent({ read: () => read });
       if (result.status !== "restored" && result.status !== "pending") {
         return {
-          adopted: true,
+          adopted,
           missing: result.status === "first-visit",
           record: kept.record,
           state: null,
@@ -2419,7 +2421,7 @@ export function createOpenCookieKernel(
       const record = result.state.record
         ? toConsentRecord(result.state.record)
         : undefined;
-      return { adopted: true, record, state: result.state };
+      return { adopted, record, state: result.state };
     } catch {
       return kept;
     }
@@ -2427,6 +2429,8 @@ export function createOpenCookieKernel(
   const adoptPersistedBase = (base: PersistedBase) => {
     if (base.adopted) {
       holdState(base.state);
+      // A read asked for before the last doubt cannot settle it.
+      unsure &&= base.adopted !== left;
       // An empty store is not the page's record.
       currentRecord = base.record;
     }
@@ -3090,14 +3094,16 @@ export function createOpenCookieKernel(
     const written = await stage(attempt, predecessors, staged);
     if (attempt.x) {
       // Overtaken, but stored: the next choice is saved over this stage,
-      // unless a newer choice was stored since. When nobody can tell whether a
-      // failed write stored it, the next choice also looks for it.
-      if (written.u && same(currentState, before)) {
+      // unless a newer choice was stored since. When a failed write may have
+      // stored it, the next choice looks for it: it can be cleared by now.
+      if (!written.f) {
+        if (currentState === before) currentState = staged;
+      } else if (
+        (written.u || same(written.p ?? null, staged)) &&
+        same(currentState, before)
+      ) {
         left = [staged, ...left];
         unsure = true;
-      }
-      if (currentState === before && same(written.p ?? null, staged)) {
-        currentState = staged;
       }
       return { completion: correction(attempt) };
     }
@@ -4189,7 +4195,7 @@ export function createOpenCookieKernel(
         return "unchanged" as const;
       }
       if (state.pendingGrant || running || terminalPending) return;
-      holdState(state);
+      adoptPersistedBase(base);
       // A grant that permits something new waits for its broadcast as a
       // restored one does: it is installed pending, so nothing it permits
       // starts first, and its steps run on the signal lane without holding the
