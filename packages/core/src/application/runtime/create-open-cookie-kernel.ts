@@ -2670,19 +2670,17 @@ export function createOpenCookieKernel(
         snapshot = finalSnapshot;
         publish();
       },
-      ...(occurredAt === undefined
-        ? {}
-        : {
-            receipt: (status: "confirmed" | "failed") =>
-              captured.aftercare(
-                Object.freeze({
-                  occurredAt: Math.max(occurredAt, recordTime(prepared.c)),
-                  persistenceStatus: status,
-                  record: prepared.c,
-                  transitionId: prepared.e.transitionId,
-                }),
-              ),
+      receipt: async (status: "confirmed" | "failed") => {
+        if (occurredAt === undefined) return;
+        await captured.aftercare(
+          Object.freeze({
+            occurredAt: Math.max(occurredAt, recordTime(prepared.c)),
+            persistenceStatus: status,
+            record: prepared.c,
+            transitionId: prepared.e.transitionId,
           }),
+        );
+      },
       // Another tab stored a choice this one has not heard of. This refusal is
       // the visitor's later act, so it is saved over what the store holds, as
       // the next revision of it. Nothing has gone out yet, so the signals and
@@ -2717,6 +2715,9 @@ export function createOpenCookieKernel(
             ? toConsentRecord(last)
             : currentRecord;
         prepared = refusal(base, c, highWater, prepared.e.transitionId);
+        // A repeated refusal had its receipt. One that is a new decision over
+        // what was found has not.
+        if (prepared.e.events.length) occurredAt ??= highWater;
         task.c = frozenState({ record: prepared.c });
         updateSignal(task, effectWith("pending"));
         return [task.c, found];
