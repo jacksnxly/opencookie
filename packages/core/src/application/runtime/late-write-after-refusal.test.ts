@@ -283,6 +283,8 @@ describe("an acceptance still being written when a refusal fails", () => {
           expect(disk.state?.pendingGrant, name).toBeUndefined();
           disk.full = false;
           await expect(permitted("DE"), name).resolves.toEqual([]);
+          // A refusal that was saved also holds where a purpose is on by default.
+          if (saved) await expect(permitted(), name).resolves.toEqual([]);
         }
       }
     },
@@ -319,32 +321,39 @@ describe("an acceptance still being written when a refusal fails", () => {
     }
   });
 
-  it("does not get in the way of the next choice when its write failed", async () => {
-    for (const refuse of ["rejectAll", "withdrawConsent"] as const) {
-      for (const step of [0, 1, 4]) {
-        const { disk, load, permitted, release } = site("US-CA");
-        const client = await load();
-        disk.held = [];
-        disk.lost = true;
-        void client.savePreferences(["marketing"]);
-        await idle();
-        disk.full = true;
-        disk.turns = 1;
-        const refused = client[refuse]();
-        for (let turn = 0; turn < step; turn += 1) await pause();
-        const later = client.savePreferences(["marketing"]);
-        await release();
-        await refused;
-        disk.full = false;
-        const name = `${refuse} ${String(step)}`;
-        await expect(later, name).resolves.toMatchObject({
-          outcome: "committed",
-        });
-        disk.turns = undefined;
-        await expect(permitted("DE"), name).resolves.toEqual(["marketing"]);
+  it.each([
+    ["", 0],
+    [" and nothing told the page so", 1],
+  ])(
+    "does not get in the way of the next choice when its write failed%s",
+    async (_, misreads) => {
+      for (const refuse of ["rejectAll", "withdrawConsent"] as const) {
+        for (const step of [0, 1, 4]) {
+          const { disk, load, permitted, release } = site("US-CA");
+          const client = await load();
+          disk.held = [];
+          disk.lost = true;
+          void client.savePreferences(["marketing"]);
+          await idle();
+          disk.full = true;
+          disk.turns = 1;
+          const refused = client[refuse]();
+          for (let turn = 0; turn < step; turn += 1) await pause();
+          const later = client.savePreferences(["marketing"]);
+          disk.misreads = misreads;
+          await release();
+          await refused;
+          disk.full = false;
+          const name = `${refuse} ${String(step)}`;
+          await expect(later, name).resolves.toMatchObject({
+            outcome: "committed",
+          });
+          disk.turns = undefined;
+          await expect(permitted("DE"), name).resolves.toEqual(["marketing"]);
+        }
       }
-    }
-  });
+    },
+  );
 
   it("lets the next choice be stored after its write was cleared", async () => {
     for (const next of ["rejectAll", "acceptAll"] as const) {
