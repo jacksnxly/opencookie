@@ -600,6 +600,7 @@ async function clearFailedStage(
   states: readonly (PersistedConsentState | null)[],
   candidate: PersistedConsentState | undefined,
   effective: PersistedDecisionRecord,
+  keeps: (state: PersistedConsentState) => boolean,
   cancelled?: () => boolean,
 ): Promise<
   readonly [
@@ -609,73 +610,58 @@ async function clearFailedStage(
   ]
 > {
   let failed = false;
-  let status: Awaited<ReturnType<typeof store.clearIfCurrent>> | undefined;
   let unconfirmed = false;
   let unsafe = false;
   const retained: PersistedConsentState[] = [];
-  const retainedCandidate: PersistedConsentState[] = [];
   const cleanupFrontier = frontier([
-    ...(candidate === undefined ? EMPTY : [candidate]),
+    ...(candidate ? [candidate] : EMPTY),
     ...states,
   ]);
   for (const [index, state] of cleanupFrontier.entries()) {
     if (cancelled?.()) {
-      return [
-        false,
-        frontier([
-          ...retained,
-          ...retainedCandidate,
-          ...cleanupFrontier.slice(index),
-        ]),
-      ];
+      return [false, [...retained, ...cleanupFrontier.slice(index)]];
     }
     if (!state) continue;
-    const isCandidate = candidate !== undefined && same(state, candidate);
-    if (!isCandidate) {
-      if (!mustClearFailedStageExpected(state, effective)) {
-        retained.push(state);
-        continue;
-      }
-      unsafe = true;
+    const isCandidate = !!candidate && same(state, candidate);
+    if (
+      keeps(state) ||
+      !(isCandidate || mustClearFailedStageExpected(state, effective))
+    ) {
+      retained.push(state);
+      continue;
     }
+    unsafe ||= !isCandidate;
+    let status: Awaited<ReturnType<typeof store.clearIfCurrent>> | undefined;
     try {
       status = await store.clearIfCurrent(state);
     } catch {
       failed = true;
-      (isCandidate ? retainedCandidate : retained).push(state);
-      continue;
     }
     if (status === "cleared") return [true, EMPTY];
-    if (status === "readback-mismatch") {
+    if (status !== "conflict") {
       unconfirmed = true;
-      (isCandidate ? retainedCandidate : retained).push(state);
+      retained.push(state);
     }
   }
-  const remaining = frontier([...retained, ...retainedCandidate]);
-  if (status === undefined && !failed && !unconfirmed) {
-    return [false, remaining];
-  }
-  if (status === "conflict" && !unsafe && !failed && !unconfirmed) {
-    return [false, remaining];
-  }
+  // What is left is a conflict: the store holds none of these states.
+  if (!unconfirmed && !unsafe) return [false, retained];
   return [
     false,
-    remaining,
+    retained,
     {
       code: failed
         ? "grant-clear-failed"
-        : status === "conflict" && !unconfirmed
-          ? "grant-clear-conflict"
-          : "grant-clear-unconfirmed",
+        : unconfirmed
+          ? "grant-clear-unconfirmed"
+          : "grant-clear-conflict",
     },
   ];
 }
 
 function mustClearFailedStageExpected(
-  state: PersistedConsentState | null,
+  state: PersistedConsentState,
   effective: PersistedDecisionRecord,
 ) {
-  if (!state) return false;
   if (state.pendingGrant) return true;
   const record = state.record;
   return (
@@ -980,6 +966,33 @@ export function createOpenCookieKernel(
     );
     return result;
   };
+  // In a listed opt-out region an empty store permits the default, less what a
+  // privacy signal restricts. When a choice cannot be saved, a stored one stays
+  // if both deny a purpose permitted that way, also one still being saved. One
+  // that permits nothing beyond it stays as well while both deny a purpose of
+  // the default itself, since a later page may come without the signal.
+  // Elsewhere a stored refusal stays, since a later page may be in a listed
+  // region.
+  const keeps =
+    (choice?: PersistedDecisionRecord, overtaken: readonly Attempt[] = EMPTY) =>
+    (state: PersistedConsentState) => {
+      const granted = grantedPurposeIds(
+        (stagedCandidate(state) ?? state.record) as PersistedDecisionRecord,
+      );
+      const denies = (id: string) =>
+        !granted.includes(id) && choice?.decisions[id] !== "granted";
+      const empty = runtimeFor(
+        undefined,
+        highWater,
+        context.optOut,
+      ).permittedPurposeIds;
+      return (
+        empty.some(denies) ||
+        (granted.every((id) => empty.includes(id)) &&
+          (context.optOut?.some(denies) ??
+            overtaken.every((active) => active.z)))
+      );
+    };
   /** Clears an acceptance once its write, under way in the queue, has ended. */
   const clearLate = (
     store: CapturedConsentRuntimeKernelPorts["store"],
@@ -1473,7 +1486,7 @@ export function createOpenCookieKernel(
           same(state, found),
         );
         if (
-          known === undefined ||
+          !known ||
           (!same(known, attempt.a) &&
             !mustClearFailedStageExpected(known, effective))
         ) {
@@ -1492,6 +1505,7 @@ export function createOpenCookieKernel(
       attempt.l,
       attempt.a,
       effective,
+      keeps(attempt.c),
     );
     if (cleared) {
       attempt.l = [null];
@@ -1564,6 +1578,7 @@ export function createOpenCookieKernel(
         attempt.l,
         clearCandidate ? staged : undefined,
         projection.effectiveRecord,
+        keeps(attempt.c),
         () => attempt.x,
       );
       if (cleared) {
@@ -2606,31 +2621,9 @@ export function createOpenCookieKernel(
       }
       if (failure) throw failure.error as Error;
     };
-    // In a listed opt-out region an empty store permits the default, less what a
-    // privacy signal restricts. A choice that denies a purpose permitted that
-    // way stays, also one still being saved. One that permits nothing beyond it
-    // stays as well while it denies a purpose of the default itself, since a
-    // later page may come without the signal.
-    // Elsewhere a stored refusal stays, since a later page may be in a listed
-    // region. An older choice still under way, one that has not failed, would
-    // land its write over it, so then nothing stays.
-    const keeps = (state: PersistedConsentState) => {
-      const granted = grantedPurposeIds(
-        (stagedCandidate(state) ?? state.record) as PersistedDecisionRecord,
-      );
-      const denies = (id: string) => !granted.includes(id);
-      const empty = runtimeFor(
-        undefined,
-        highWater,
-        context.optOut,
-      ).permittedPurposeIds;
-      return (
-        empty.some(denies) ||
-        // It permits all of them, so the same number means nothing beyond them.
-        (granted.length === empty.length &&
-          (context.optOut?.some(denies) ?? tracked.every((active) => active.z)))
-      );
-    };
+    // An older choice still under way, one that has not failed, would land its
+    // write over a stored refusal, so then nothing stays outside those regions.
+    const stays = keeps(undefined, tracked);
     return executeDenialTransitionProgram<
       PersistedConsentState,
       ConsentRuntimeTransitionEffect,
@@ -2646,11 +2639,11 @@ export function createOpenCookieKernel(
             intent.k = retiredStates;
             currentState = task.c;
           } else {
-            if (currentState && !keeps(currentState)) currentState = null;
+            if (currentState && !stays(currentState)) currentState = null;
             // A write that was under way can land after the clears. It is cleared
             // next, before a later choice reads the store and between refusals.
             for (const staged of writing) {
-              if (!keeps(staged)) clearLate(captured.store, staged);
+              if (!stays(staged)) clearLate(captured.store, staged);
             }
           }
           currentRecord = prepared.e.record;
@@ -2665,11 +2658,11 @@ export function createOpenCookieKernel(
           for (const active of tracked) {
             if (!active.q && running !== active) attempts.delete(active);
           }
-          left = [...cleanupStates, ...retiredStates].filter(keeps);
+          left = [...cleanupStates, ...retiredStates].filter(stays);
         }
       },
       completions: EMPTY,
-      keeps,
+      keeps: stays,
       finalize: (status, diagnostics) => {
         return settled(effectWith(status), status, prepared.c, diagnostics);
       },
