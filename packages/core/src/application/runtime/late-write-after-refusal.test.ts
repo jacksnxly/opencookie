@@ -56,7 +56,7 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
   const wait = async (turns: number) => {
     if (disk.turns === undefined) return;
     for (let turn = 0; turn < turns; turn += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await pause();
     }
   };
   const holds = (expected: PersistedConsentState | null) =>
@@ -140,9 +140,14 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
 
 const idle = async () => {
   for (let turn = 0; turn < 5; turn += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await pause();
   }
 };
+
+/** Lets everything that can go on without the store go on; no real time. */
+async function pause() {
+  for (let index = 0; index < 60; index += 1) await Promise.resolve();
+}
 
 describe("an acceptance still being written when a refusal fails", () => {
   it("does not stay stored once its write lands", async () => {
@@ -381,7 +386,7 @@ describe("an acceptance still being written when a refusal fails", () => {
           disk.held = undefined;
           const refused = client[again]();
           for (let turn = 0; turn < step; turn += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            await pause();
           }
           disk.held = landing;
           await release();
