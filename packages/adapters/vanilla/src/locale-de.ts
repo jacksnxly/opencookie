@@ -27,7 +27,7 @@ export const VANILLA_COPY_DE: Required<VanillaOpenCookieCopy> = Object.freeze({
   notControlled: "Nicht über diese Auswahl gesteuert",
   open: "Datenschutzoptionen",
   persistenceFailure:
-    "Ihre Auswahl konnte nicht gespeichert werden. Es wurden keine weiteren optionalen Dienste aktiviert; zuvor gespeicherte Einstellungen gelten weiterhin.",
+    "Ihre Auswahl konnte nicht gespeichert werden. Es wurden keine weiteren optionalen Dienste aktiviert. Bei Ihrem nächsten Besuch fragen wir Sie möglicherweise erneut.",
   rejectAll: "Alle ablehnen",
   requires: "Erfordert",
   restricted: "Durch das Datenschutzsignal Ihres Browsers blockiert.",
