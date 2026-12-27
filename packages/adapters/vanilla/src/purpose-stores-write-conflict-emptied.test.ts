@@ -188,4 +188,68 @@ describe("a tab whose choice lost to another tab's write, once the stored decisi
     await other;
     tabs.close();
   });
+
+  it("reloads also after an earlier decision ran out while it held none", async () => {
+    const shared = sharedStorage();
+    shared.setItem(DECISION_KEY, await storedDecision(["analytics"]));
+    let now = Date.now();
+    const open = async () => {
+      const tab = page(shared);
+      const { client, destroy, ready } = bootstrapOpenCookie({
+        document: tab.document,
+        now: () => now,
+        policyDefinition: THREE_PURPOSES,
+        storage: shared,
+      });
+      await ready;
+      await settleAll();
+      return {
+        ...tab,
+        client,
+        close: () => {
+          destroy();
+          tab.window.close();
+        },
+        permitted: () => client.getSnapshot().runtime.permittedPurposeIds,
+      };
+    };
+    const one = await open();
+    /** A new tab's Accept all beats tab 1's, which keeps analytics. */
+    const beaten = async () => {
+      const other = await open();
+      expect(outcomeOf(await other.client.acceptAll()).outcome).toBe(
+        "committed",
+      );
+      await settleAll();
+      expect(outcomeOf(await one.client.acceptAll())).toEqual({
+        codes: ["grant-write-conflict"],
+        outcome: "pending",
+      });
+      await settleAll();
+      expect(one.permitted()).toEqual(["analytics"]);
+      other.close();
+    };
+    await beaten();
+    now += 1_000 * 86_400_000;
+    await one.client.refresh();
+    await settleAll();
+    expect(one.permitted()).toEqual([]);
+    expect(
+      outcomeOf(await one.client.savePreferences(["analytics"])).outcome,
+    ).toBe("committed");
+    await settleAll();
+    await beaten();
+    one.reload.mockClear();
+
+    shared.removeItem(DECISION_KEY);
+    one.window.dispatchEvent(new one.window.Event("storage"));
+
+    await vi.waitFor(
+      () => {
+        expect(one.reload).toHaveBeenCalledTimes(1);
+      },
+      { interval: 50, timeout: 3000 },
+    );
+    one.close();
+  });
 });
