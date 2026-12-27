@@ -41,10 +41,12 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
     asked: (() => void)[] | undefined;
     clearFails: boolean;
     clears: number;
+    early: boolean;
     full: boolean;
     held: (() => void)[] | undefined;
     lost: boolean;
     misreads: number;
+    mute: boolean;
     state: PersistedConsentState | null;
     turns: number | undefined;
   } = {
@@ -52,10 +54,12 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
     asked: undefined,
     clearFails: false,
     clears: 0,
+    early: false,
     full: false,
     held: undefined,
     lost: false,
     misreads: 0,
+    mute: false,
     state: null,
     turns: undefined,
   };
@@ -104,19 +108,22 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
         };
       }
       disk.state = candidate;
+      if (disk.mute && !candidate.pendingGrant) throw new Error("no answer");
       return { status: "written" };
     },
     read: async () => {
-      const { asked } = disk;
+      const { asked, early, state } = disk;
       if (asked) await new Promise<void>((resolve) => asked.push(resolve));
-      if (disk.misreads) {
+      if (disk.misreads && !early) {
         disk.misreads -= 1;
         throw new Error("no answer");
       }
       await wait(2);
-      return disk.state === null
+      // An early answer is what the store held when it was asked.
+      const found = early ? state : disk.state;
+      return found === null
         ? { status: "missing" }
-        : { state: structuredClone(disk.state), status: "stored" };
+        : { state: structuredClone(found), status: "stored" };
     },
   };
   let generated = 0;
@@ -403,6 +410,145 @@ describe("an acceptance still being written when a refusal fails", () => {
       }
     }
   });
+
+  it("is no longer looked for once a read shows the older refusal", async () => {
+    const { disk, load, release } = site("US-CA");
+    await (await load()).rejectAll();
+    const client = await load();
+    const older = disk.state;
+    disk.held = [];
+    disk.lost = true;
+    void client.acceptAll();
+    await idle();
+    disk.full = true;
+    await client.rejectAll();
+    // The write is lost, and the look after it fails.
+    disk.misreads = 1;
+    await release();
+    expect(disk.misreads).toBe(0);
+    for (let time = 0; time < 2; time += 1) {
+      await expect(client.withdrawConsent()).resolves.toMatchObject({
+        outcome: "unchanged",
+      });
+      expect(client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
+    }
+    expect(disk.state).toEqual(older);
+  });
+
+  it("is not looked for when its read-back shows the refusal saved over it", async () => {
+    const { disk, load } = site("US-CA");
+    const client = await load();
+    const asked: (() => void)[] = (disk.asked = []);
+    void client.acceptAll();
+    await idle();
+    expect(asked).toHaveLength(1);
+    disk.asked = undefined;
+    // The refusal is saved, but the store does not say so.
+    disk.mute = true;
+    await client.rejectAll();
+    const refusal = disk.state;
+    expect(refusal?.pendingGrant).toBeUndefined();
+    asked[0]?.();
+    await idle();
+    disk.full = true;
+    for (let time = 0; time < 2; time += 1) {
+      await expect(client.withdrawConsent()).resolves.toMatchObject({
+        outcome: "unchanged",
+      });
+      expect(client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
+    }
+    expect(disk.state).toEqual(refusal);
+  });
+
+  it.each([1, 2])(
+    "does not stay stored when its late clear failed and %i of its reads did",
+    async (misreads) => {
+      for (const again of ["rejectAll", "withdrawConsent"] as const) {
+        const { disk, load, permitted, release } = site("US-CA");
+        await (await load()).rejectAll();
+        const client = await load();
+        disk.held = [];
+        void client.acceptAll();
+        await idle();
+        disk.full = true;
+        await client.rejectAll();
+        disk.clearFails = true;
+        disk.misreads = misreads;
+        await release();
+        expect(disk.misreads, again).toBe(0);
+        expect(disk.state?.pendingGrant, again).toBeDefined();
+        disk.clearFails = false;
+        disk.full = false;
+        // The next refusal cannot read the store, only write to it.
+        disk.misreads = 2;
+        await client[again]();
+        disk.misreads = 0;
+        await idle();
+        expect(disk.state?.pendingGrant, again).toBeUndefined();
+        await expect(permitted(), again).resolves.toEqual([]);
+      }
+    },
+  );
+
+  it("is no longer looked for once another tab's refusal is adopted", async () => {
+    const { disk, load, release } = site("US-CA");
+    await (await load()).rejectAll();
+    const client = await load();
+    disk.held = [];
+    disk.lost = true;
+    void client.acceptAll();
+    await idle();
+    disk.full = true;
+    await client.rejectAll();
+    disk.misreads = 1;
+    await release();
+    disk.full = false;
+    disk.lost = false;
+    const other = await load();
+    await other.acceptAll();
+    await other.withdrawConsent();
+    await expect(client.adoptStoredDecision()).resolves.toBe("adopted");
+    disk.full = true;
+    await expect(client.withdrawConsent()).resolves.toMatchObject({
+      outcome: "unchanged",
+    });
+    expect(client.getSnapshot().lastPersistenceStatus).toBe("confirmed");
+  });
+
+  it.each(["rejectAll", "withdrawConsent"] as const)(
+    "is still looked for by %s when its read was asked for before",
+    async (again) => {
+      const { disk, load, permitted, release } = site("US-CA");
+      await (await load()).rejectAll();
+      const client = await load();
+      disk.held = [];
+      void client.acceptAll();
+      await idle();
+      disk.full = true;
+      await client.rejectAll();
+      const asked: (() => void)[] = (disk.asked = []);
+      disk.early = true;
+      const refused = client[again]();
+      await idle();
+      disk.asked = undefined;
+      disk.early = false;
+      expect(asked).toHaveLength(1);
+      // The acceptance lands. Nobody can read it back or clear it.
+      disk.misreads = 9;
+      disk.clearFails = true;
+      await release();
+      expect(disk.state?.pendingGrant).toBeDefined();
+      disk.clearFails = false;
+      disk.full = false;
+      asked[0]?.();
+      await idle();
+      disk.misreads = 0;
+      await refused;
+      await idle();
+      expect(disk.state?.pendingGrant).toBeUndefined();
+      await expect(permitted()).resolves.toEqual([]);
+    },
+  );
 
   it.each([
     ["an acceptance", ["analytics", "marketing"]],
