@@ -102,12 +102,17 @@ function site({ clears = [], fails, reads = [], writes = [] }: Delays) {
     },
   };
   let generated = 0;
+  /** What the site's own functions do. */
+  const host = {
+    broadcast: () => Promise.resolve(),
+    id: (kind: string) => `${kind}-${String(++generated)}`,
+  };
   const receipts: number[] = [];
   const load = async () => {
     const client = createOpenCookie({
-      broadcast: () => Promise.resolve(),
+      broadcast: () => host.broadcast(),
       consentDurationMs: 86_400_000,
-      idGenerator: (kind) => `${kind}-${String(++generated)}`,
+      idGenerator: (kind) => host.id(kind),
       now: () => 1_000,
       policySnapshot: createPolicySnapshot({
         catalogueRevision: "catalogue-1",
@@ -125,7 +130,7 @@ function site({ clears = [], fails, reads = [], writes = [] }: Delays) {
     await client.initialize();
     return client;
   };
-  return { load, receipts, stored: () => durable?.record };
+  return { host, load, receipts, stored: () => durable?.record };
 }
 
 const BOTH = ["analytics", "marketing"];
@@ -302,3 +307,39 @@ it.each([
     expect(runtime.permittedPurposeIds).toEqual([]);
   },
 );
+
+it("keeps a narrower choice made again after a refusal gave a wider one back", async () => {
+  const { host, load, stored } = site({});
+  const client = await load();
+  await client.savePreferences(ONE);
+
+  // The wider choice waits for its broadcast. A refusal then ends in the
+  // site's own id function, so the wider choice stands again and waits.
+  const { broadcast, id } = host;
+  host.broadcast = () => pause(1_000);
+  const wider = client.savePreferences(BOTH);
+  await vi.advanceTimersByTimeAsync(5);
+  host.broadcast = broadcast;
+  host.id = () => {
+    throw new Error("The site's id function failed.");
+  };
+  const refusal = expect(client.rejectAll()).rejects.toThrow(
+    "The site's id function failed.",
+  );
+  await vi.advanceTimersByTimeAsync(5);
+  await refusal;
+  host.id = id;
+  expect(client.getSnapshot().pendingGrant).toBeDefined();
+
+  const narrower = client.savePreferences(ONE);
+  await vi.runAllTimersAsync();
+
+  await expect(narrower).resolves.toMatchObject({ outcome: "committed" });
+  expect((await wider).outcome).toBe("invalidated");
+  expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual(ONE);
+  expect(stored()?.decisions).toEqual({
+    analytics: "granted",
+    marketing: "denied",
+  });
+  expect((await load()).getSnapshot().runtime.permittedPurposeIds).toEqual(ONE);
+});
