@@ -38,18 +38,22 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
   const { resourcePolicy } = defined;
   const disk: {
     answers: (() => void)[] | undefined;
+    asked: (() => void)[] | undefined;
     clearFails: boolean;
     clears: number;
     full: boolean;
     held: (() => void)[] | undefined;
+    lost: boolean;
     state: PersistedConsentState | null;
     turns: number | undefined;
   } = {
     answers: undefined,
+    asked: undefined,
     clearFails: false,
     clears: 0,
     full: false,
     held: undefined,
+    lost: false,
     state: null,
     turns: undefined,
   };
@@ -86,6 +90,7 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
       if (candidate.pendingGrant) {
         const { held } = disk;
         if (held) await new Promise<void>((resolve) => held.push(resolve));
+        if (held && disk.lost) throw new Error("no answer");
       } else if (disk.full) {
         await wait(4);
         throw new Error("quota exceeded");
@@ -100,6 +105,8 @@ function site(region: string, optOutPurposeIds = ["analytics"]) {
       return { status: "written" };
     },
     read: async () => {
+      const { asked } = disk;
+      if (asked) await new Promise<void>((resolve) => asked.push(resolve));
       await wait(2);
       return disk.state === null
         ? { status: "missing" }
@@ -224,6 +231,46 @@ describe("an acceptance still being written when a refusal fails", () => {
     }
   });
 
+  it("does not stay stored when the visitor refuses again before the store answers", async () => {
+    for (const [region, first, again] of [
+      ["DE", "rejectAll", "withdrawConsent"],
+      ["US-CA", "withdrawConsent", "rejectAll"],
+    ] as const) {
+      for (const saved of [false, true]) {
+        const { disk, load, permitted, release } = site(region);
+        const client = await load();
+        disk.full = true;
+        await client.rejectAll();
+        disk.held = [];
+        void client.acceptAll();
+        await idle();
+        // After a refusal that failed, the next one asks what is stored. The
+        // acceptance lands before that is answered.
+        const asked: (() => void)[] = (disk.asked = []);
+        const refused = client[first]();
+        await idle();
+        disk.asked = undefined;
+        const name = `${region} ${first} ${String(saved)}`;
+        expect(asked, name).toHaveLength(1);
+        await release();
+        expect(disk.state?.pendingGrant, name).toBeDefined();
+
+        disk.full = !saved;
+        const refusedAgain = client[again]();
+        await idle();
+        asked[0]?.();
+        await refused;
+        await expect(refusedAgain, name).resolves.toMatchObject({
+          outcome: saved ? "committed" : "degraded",
+        });
+        await idle();
+        expect(disk.state?.pendingGrant, name).toBeUndefined();
+        disk.full = false;
+        await expect(permitted("DE"), name).resolves.toEqual([]);
+      }
+    }
+  });
+
   it("does not get in the way of a choice made after the refusal", async () => {
     const both = ["analytics", "marketing"];
     for (const [before, chosen] of [
@@ -251,6 +298,33 @@ describe("an acceptance still being written when a refusal fails", () => {
         });
         disk.turns = undefined;
         await expect(permitted("DE"), name).resolves.toEqual(chosen);
+      }
+    }
+  });
+
+  it("does not get in the way of the next choice when its write failed", async () => {
+    for (const refuse of ["rejectAll", "withdrawConsent"] as const) {
+      for (const step of [0, 1, 4]) {
+        const { disk, load, permitted, release } = site("US-CA");
+        const client = await load();
+        disk.held = [];
+        disk.lost = true;
+        void client.savePreferences(["marketing"]);
+        await idle();
+        disk.full = true;
+        disk.turns = 1;
+        const refused = client[refuse]();
+        for (let turn = 0; turn < step; turn += 1) await pause();
+        const later = client.savePreferences(["marketing"]);
+        await release();
+        await refused;
+        disk.full = false;
+        const name = `${refuse} ${String(step)}`;
+        await expect(later, name).resolves.toMatchObject({
+          outcome: "committed",
+        });
+        disk.turns = undefined;
+        await expect(permitted("DE"), name).resolves.toEqual(["marketing"]);
       }
     }
   });
