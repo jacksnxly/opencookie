@@ -116,7 +116,7 @@ export interface SupersedingDenialTransitionProgram<State, Pending, Result> {
   readonly predecessors: readonly (State | null)[];
   readonly publish: () => void;
   readonly rebase?: DenialStatePersistenceCommand<State>["rebase"];
-  readonly receipt?: (status: "confirmed" | "failed") => Promise<void>;
+  readonly receipt: (status: "confirmed" | "failed") => Promise<void>;
   readonly reconcile: (pending: Pending) => Promise<void>;
   readonly broadcast: (pending: Pending) => Promise<void>;
   readonly schedule: (operation: () => Promise<Result>) => Promise<Result>;
@@ -266,7 +266,6 @@ export async function executeDenialTransitionProgram<
       },
       publish: program.publish,
       receipt: async () => {
-        if (program.receipt === undefined) return;
         try {
           await program.receipt(status);
         } catch {
