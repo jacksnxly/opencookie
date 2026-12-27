@@ -502,6 +502,23 @@ describe("a refusal that cannot be saved over a stored one", () => {
     expect([...items]).toEqual(after);
   });
 
+  it("weighs a privacy signal when a choice cannot be saved", async () => {
+    // The signal takes analytics from the default. What the stored choice
+    // allows is all that is left of it, so it stays for a page without one.
+    const signal = ["analytics"];
+    const { disk, load } = browser("US-CA", both, ids, signal);
+    await (await load()).savePreferences(["marketing"]);
+    disk.now += 5_000;
+    const client = await load();
+    disk.full = true;
+    await client.savePreferences(["comfort"]);
+    disk.full = false;
+    const next = await load("US-CA", 1, []);
+    expect(next.getSnapshot().runtime.permittedPurposeIds).toEqual([
+      "marketing",
+    ]);
+  });
+
   it("clears a choice that denied only what the failed one allows", async () => {
     const { disk, items, load, permitted } = browser("US-CA", undefined, ids);
     await (await load()).savePreferences(["comfort"]);
