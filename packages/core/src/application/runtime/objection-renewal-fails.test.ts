@@ -58,6 +58,7 @@ function browser(
   };
   let generated = 0;
   const receipts: string[] = [];
+  const received: unknown[] = [];
   // A visitor can come back from elsewhere, and to a changed policy.
   const load = async (
     from: string | undefined = region,
@@ -84,8 +85,9 @@ function browser(
             },
           }
         : {}),
-      receipt: ({ method, persistenceStatus }) => {
-        receipts.push(`${method} ${persistenceStatus}`);
+      receipt: (receipt) => {
+        receipts.push(`${receipt.method} ${receipt.persistenceStatus}`);
+        received.push(receipt);
         return Promise.resolve();
       },
       reconcile: () => Promise.resolve(),
@@ -123,7 +125,7 @@ function browser(
   };
   const permitted = async () =>
     (await load()).getSnapshot().runtime.permittedPurposeIds;
-  return { disk, items, load, permitted, receipts };
+  return { disk, items, load, permitted, received, receipts };
 }
 
 describe("a refusal that cannot be saved over a stored one", () => {
@@ -851,17 +853,21 @@ describe("a refusal that cannot be saved over a stored one", () => {
 
   it("sends a receipt when a repeated withdrawal is saved over what another tab stored", async () => {
     // Another tab accepts again, or refuses, after a withdrawal here. A refusal
-    // found there is that tab's decision, and its receipt went out there.
-    for (const [theirs, expected] of [
-      [["marketing"], ["withdrawal confirmed"]],
-      [[], []],
+    // found there is that tab's decision, and its receipt went out there. The
+    // withdrawal is saved over that choice, or the storage is full by then.
+    for (const [theirs, full, expected] of [
+      [["marketing"], false, ["withdrawal confirmed"]],
+      [["marketing"], true, ["withdrawal failed"]],
+      [[], false, []],
     ] as const) {
-      const { disk, items, load, permitted, receipts } = browser("DE");
+      const { disk, items, load, permitted, received, receipts } =
+        browser("DE");
       const client = await load();
       await client.savePreferences(["marketing"]);
       await client.withdrawConsent();
       const withdrawn = [...items];
       disk.now += 1_000;
+      const chosenAt = disk.now;
       const other = await load();
       await (theirs.length ? other.savePreferences(theirs) : other.rejectAll());
       const stored = [...items];
@@ -880,13 +886,24 @@ describe("a refusal that cannot be saved over a stored one", () => {
       expect(waits()).toBe(true);
       disk.written = () => {
         disk.written = undefined;
+        disk.full = full;
         for (const [key, value] of stored) items.set(key, value);
       };
       const result = await client.withdrawConsent();
       await accepted;
-      const name = String(theirs);
-      expect(result.outcome, name).toBe("committed");
+      disk.full = false;
+      const name = `${String(theirs)} ${String(full)}`;
+      expect(result.outcome, name).toBe(full ? "degraded" : "committed");
       expect(receipts, name).toEqual(expected);
+      if (expected.length) {
+        // The receipt names the new decision, not the withdrawal it repeats: a
+        // withdrawal keeps the time of the choice it withdraws.
+        expect(received.at(-1), name).toMatchObject({
+          decidedAt: chosenAt,
+          occurredAt: disk.now,
+          revision: 4,
+        });
+      }
       await expect(permitted(), name).resolves.toEqual([]);
     }
   });
