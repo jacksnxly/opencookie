@@ -43,6 +43,7 @@ function page() {
   let generated = 0;
   let clock = 1_700_000_000_000;
   const steps: string[] = [];
+  const contexts: unknown[] = [];
   const receipts: ConsentReceipt[] = [];
   const hooks: Partial<Record<Step, () => Promise<void>>> & {
     /** Runs once, while the first accepted choice is written as active. */
@@ -90,6 +91,7 @@ function page() {
   };
   const client = createOpenCookie({
     broadcast: ({ runtime }, context) => {
+      contexts.push(context);
       if (context) refuse = context.rejectAll;
       steps.push(`broadcast ${runtime.permittedPurposeIds.join()}`);
       return run("broadcast");
@@ -102,7 +104,8 @@ function page() {
       policy,
       policyVersion: "policy-1",
     }),
-    receipt: (receipt) => {
+    receipt: (receipt, context) => {
+      contexts.push(context);
       steps.push(`receipt ${receipt.method} ${receipt.persistenceStatus}`);
       receipts.push(receipt);
       return run("receipt");
@@ -114,7 +117,7 @@ function page() {
     resourcePolicy: defined.resourcePolicy,
     store,
   });
-  return { client, hooks, receipts, steps };
+  return { client, contexts, hooks, receipts, steps };
 }
 
 /** A callback that stays open until it is released. */
@@ -178,6 +181,24 @@ describe("a grant that took effect and is then replaced", () => {
       expect(receipts[0]?.occurredAt).toBe(receipts[0]?.decidedAt);
     },
   );
+
+  it("hands that receipt the context of the choice's other callbacks", async () => {
+    const { client, contexts, hooks, steps } = page();
+    await client.initialize();
+    const slow = held();
+    hooks.reconcile = slow.hook;
+
+    const first = client.savePreferences(["analytics"]);
+    await slow.entered;
+    const next = client.savePreferences(["marketing"]);
+    slow.release();
+    await Promise.all([first, next]);
+
+    // Broadcast, corrective broadcast and receipt of the first choice.
+    expect(steps[4]).toBe("receipt granular confirmed");
+    expect(contexts[0]).toBeDefined();
+    expect(contexts[2]).toBe(contexts[0]);
+  });
 
   it("stops what the grant allowed before it sends the receipt", async () => {
     const { client, hooks, steps } = page();

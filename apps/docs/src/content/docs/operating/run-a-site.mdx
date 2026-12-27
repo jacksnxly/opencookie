@@ -94,8 +94,8 @@ it to a store you control: `bootstrapOpenCookie({ document, receipt: async (rece
 A visitor can replace a choice while its last steps still run. A choice that
 had already taken effect then still sends its receipt, and that receipt can
 arrive after the newer one's. Order receipts by `occurredAt`, and by `revision`
-when that is equal, not by arrival. A choice replaced before it took effect
-sends none.
+when that is equal, not by arrival. Two open tabs can send the same receipt
+twice, with the same `idempotencyKey`, so keep each key once.
 
 `opencookie evidence ingest | query | export | delete | retain`, each with
 `--site shop`, holds the
