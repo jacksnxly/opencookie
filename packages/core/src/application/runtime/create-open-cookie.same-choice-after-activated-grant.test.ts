@@ -263,7 +263,7 @@ describe("a same choice after a grant that has already activated", () => {
     expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([...BOTH]);
   });
 
-  it("keeps today's result when the rejection can remove the activated grant", async () => {
+  it("sends the activated grant's receipt when the rejection can remove it", async () => {
     const gate = gatedStore();
     const reconcile = heldReconcile();
     const receipts: ConsentReceipt[] = [];
@@ -295,6 +295,11 @@ describe("a same choice after a grant that has already activated", () => {
     expect(saved).toMatchObject({ outcome: "committed" });
     expect(receipts.map(brief)).toEqual([
       { method: "reject-all", status: "failed", transitionId: "transition-3" },
+      {
+        method: "accept-all",
+        status: "confirmed",
+        transitionId: "transition-2",
+      },
       {
         method: "accept-all",
         status: "confirmed",
