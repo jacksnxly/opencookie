@@ -52,15 +52,15 @@ test("the core ceilings do not move", async () => {
       "core application ESM": "14075 B",
       "core auto ESM": "27873 B",
       "core browser ESM": "29245 B",
-      "core domain ESM": "10597 B",
-      "core infrastructure ESM": "5890 B",
-      "core reconciliation ESM": "7950 B",
-      "core server ESM": "14731 B",
+      "core domain ESM": "10548 B",
+      "core infrastructure ESM": "5888 B",
+      "core reconciliation ESM": "7891 B",
+      "core server ESM": "14612 B",
     },
   );
   assert.deepEqual(
     coreConsumerGraphs.map(({ limitBytes }) => limitBytes),
-    [34_098, 44_352, 33_153],
+    [34_098, 44_352, 32_494],
   );
 });
 
