@@ -1059,9 +1059,7 @@ export function createVanillaBrowserRuntime(
   const stopRefreshLifecycle = (): void => {
     clearRefreshTimer();
     unsubscribeRefresh?.();
-    unsubscribeRefresh = undefined;
     unsubscribeDecision?.();
-    unsubscribeDecision = undefined;
     if (browserWindow === null) return;
     browserWindow.clearTimeout(decisionTimer);
     browserWindow.removeEventListener("pageshow", onPageShow);
