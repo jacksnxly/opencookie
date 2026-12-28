@@ -17,6 +17,15 @@ const minimumPatchedVersions = new Map([
   ["minimatch", [{ from: "7.0.0", floor: "11.0.8" }]],
   // GHSA-w73w-hhm4-q25p
   ["node-forge", [{ floor: "1.4.4" }]],
+  // GHSA-rfgr-cjwv-66j6
+  [
+    "semver",
+    [
+      { floor: "5.7.3" },
+      { from: "6.0.0", floor: "6.3.2" },
+      { from: "7.0.0", floor: "7.8.6" },
+    ],
+  ],
   // GHSA-mhqm-9wj8-w7r4, GHSA-7c32-79xj-j3jp and the other tar 7 advisories
   ["tar", [{ floor: "8.0.2" }]],
   // GHSA-6jpm-p5cq-9q44
