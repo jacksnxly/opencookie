@@ -48,7 +48,7 @@ export const BUDGETS = new Map([
     "core domain ESM",
     {
       packageName: "core domain",
-      exactBytes: 10_597,
+      exactBytes: 10_548,
       expectedPath: "packages/core/dist/domain.js",
       compression: "gzip",
     },
@@ -66,7 +66,7 @@ export const BUDGETS = new Map([
     "core reconciliation ESM",
     {
       packageName: "core reconciliation",
-      exactBytes: 7_950,
+      exactBytes: 7_891,
       expectedPath: "packages/core/dist/reconciliation.js",
       compression: "gzip",
     },
@@ -75,7 +75,7 @@ export const BUDGETS = new Map([
     "core infrastructure ESM",
     {
       packageName: "core infrastructure",
-      exactBytes: 5_890,
+      exactBytes: 5_888,
       expectedPath: "packages/core/dist/infrastructure.js",
       compression: "gzip",
     },
@@ -93,7 +93,7 @@ export const BUDGETS = new Map([
     "core server ESM",
     {
       packageName: "core server",
-      exactBytes: 14_731,
+      exactBytes: 14_612,
       expectedPath: "packages/core/dist/server.js",
       compression: "gzip",
     },

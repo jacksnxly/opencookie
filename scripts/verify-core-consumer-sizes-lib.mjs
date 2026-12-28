@@ -223,7 +223,7 @@ export const coreConsumerGraphs = Object.freeze([
     ]),
   }),
   Object.freeze({
-    limitBytes: 33_153,
+    limitBytes: 32_494,
     name: "core domain plus application plus infrastructure",
     specifiers: Object.freeze([
       "@opencookie-dev/core/domain",
