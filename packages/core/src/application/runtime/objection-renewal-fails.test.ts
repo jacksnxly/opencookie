@@ -447,6 +447,108 @@ describe("a refusal that cannot be saved over a stored one", () => {
     expect(wrong).toEqual([]);
   });
 
+  // Three choices in a row. The first is stored and still under way, the wider
+  // second cannot be saved, and the third is made at a step of that failure and
+  // cannot be saved either.
+  const threeInARow = async (
+    second: readonly string[] | undefined,
+    third: readonly string[] | undefined,
+    step: number,
+  ) => {
+    const { disk, items, load, permitted } = browser(
+      "US-CA",
+      ["analytics"],
+      ["analytics", "comfort", "marketing"],
+    );
+    const client = await load();
+    const choose = (granted: readonly string[] | undefined) =>
+      granted ? client.savePreferences(granted) : client.acceptAll();
+    const made: Promise<unknown>[] = [];
+    let steps = -1;
+    const next = () => {
+      if (steps++ === step) made.push(choose(third));
+    };
+    disk.written = () => {
+      disk.written = undefined;
+      disk.full = true;
+      disk.failed = () => {
+        if (steps < 0) steps = 0;
+        next();
+      };
+      disk.read = () => {
+        if (steps >= 0) next();
+      };
+      made.push(choose(second));
+    };
+    await client.savePreferences(["marketing"]);
+    await made[0];
+    disk.failed = undefined;
+    disk.read = undefined;
+    await made[1];
+    expect(made).toHaveLength(2);
+    expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual([]);
+    disk.full = false;
+    return { next: await permitted(), stored: items.size };
+  };
+
+  it("never brings back a purpose that the choice waiting behind a failed one denied too", async () => {
+    // Step 0 is the failing write, the others are the reads that follow it, up
+    // to the last one before the store is cleared.
+    for (const second of [undefined, ["analytics", "marketing"]]) {
+      for (let step = 0; step < 7; step += 1) {
+        await expect(
+          threeInARow(second, ["comfort"], step),
+          `${String(second)} ${String(step)}`,
+        ).resolves.toEqual({ next: ["marketing"], stored: 1 });
+      }
+    }
+  });
+
+  it("does not count a rejected call as the last choice", async () => {
+    // The page asks for a purpose the policy does not have. The second choice
+    // is still the last one, and it allows what the first one denied.
+    for (const unknown of [["unknown"], ["comfort", "unknown"]]) {
+      await expect(
+        threeInARow(undefined, unknown, 6),
+        String(unknown),
+      ).resolves.toEqual({ next: ["analytics"], stored: 0 });
+    }
+  });
+
+  it("clears what only the first of three choices denied", async () => {
+    for (const third of [undefined, ["analytics"]]) {
+      await expect(
+        threeInARow(undefined, third, 6),
+        String(third),
+      ).resolves.toEqual({ next: ["analytics"], stored: 0 });
+    }
+  });
+
+  it("goes by the last choice, not by an older one that had to wait", async () => {
+    // The second refusal waits for the first one's write and is looked at again
+    // only after the visitor has allowed everything.
+    for (const first of ["rejectAll", "withdrawConsent"] as const) {
+      const { disk, items, load, permitted } = browser("US-CA");
+      const client = await load();
+      let writes = 0;
+      disk.written = () => {
+        writes += 1;
+        if (writes === 2) disk.full = true;
+      };
+      const results = await Promise.all([
+        client[first](),
+        client.rejectAll(),
+        client.savePreferences(["marketing"]),
+        client.savePreferences(["analytics", "marketing"]),
+      ]);
+      expect(writes, first).toBe(2);
+      expect(results.at(-1), first).toMatchObject({ outcome: "pending" });
+      expect(items.size, first).toBe(0);
+      disk.full = false;
+      await expect(permitted(), first).resolves.toEqual(["analytics"]);
+    }
+  });
+
   it("leaves a choice whose saving got no answer when the default permits more", async () => {
     const { disk, load, permitted } = browser("US-CA", both, ids);
     const client = await load();
