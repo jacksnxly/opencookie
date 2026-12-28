@@ -2940,7 +2940,7 @@ async function startVerdaccio(repositoryRoot, temporaryDirectory, abortSignal) {
     listen: `127.0.0.1:${String(port)}`,
   };
   validateVerdaccioConfiguration(configuration);
-  const configurationPath = path.join(registryDirectory, "config.json");
+  const configurationPath = path.join(registryDirectory, "config.yaml");
   await writeFile(
     configurationPath,
     `${JSON.stringify(configuration, null, 2)}\n`,

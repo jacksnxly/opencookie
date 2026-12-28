@@ -1270,7 +1270,7 @@ async function startVerdaccio({
   validateVerdaccioConfiguration(runtimeConfiguration);
 
   const verdaccioDirectory = path.join(temporaryDirectory, "verdaccio");
-  const configurationPath = path.join(verdaccioDirectory, "config.json");
+  const configurationPath = path.join(verdaccioDirectory, "config.yaml");
   await mkdir(verdaccioDirectory, { recursive: true });
   await writeFile(
     configurationPath,
