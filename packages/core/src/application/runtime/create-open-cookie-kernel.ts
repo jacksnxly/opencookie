@@ -3356,18 +3356,15 @@ export function createOpenCookieKernel(
         // found, and from here on that grant counts both as known.
         if (unread && observedAttempt) observedAttempt.C = undefined;
         // A choice that ended the start does not wait for the start's port
-        // here either. It goes by what the store holds now.
+        // here either. It goes by what the store holds now. So does a refusal
+        // made inside a callback: the choice that called it waits for the
+        // refusal, and what is awaited here would wait for that choice.
         const adoption =
-          observedAttempt === started && (terminal || intent.S)
+          reentrant || (observedAttempt === started && (terminal || intent.S))
             ? undefined
             : adoptedBarrier(observedAttempt, known);
         if (adoption) {
-          return {
-            completion:
-              decisionCommand && reentrant
-                ? adoption.then(() => pendingResult(reentrant, "invalidated"))
-                : adoption.then(() => repeat(undefined)),
-          };
+          return { completion: adoption.then(() => repeat(undefined)) };
         }
         const barrier = settlementBarrier();
         if (barrier) {
