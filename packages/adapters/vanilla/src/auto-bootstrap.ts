@@ -46,10 +46,13 @@ export interface AutoBootstrapRuntimeOptions {
   readonly storage?: AutoOpenCookieStorage;
 }
 
-/** A reader of the stored decision exactly as stored, or undefined if none. */
+/**
+ * A reader of the stored decision exactly as stored: null if there is none,
+ * undefined if the storage cannot be read.
+ */
 export function storedDecisionReader(
   persistence: AutoOpenCookiePersistenceInput,
-): () => Promise<string | undefined> {
+): () => Promise<string | null | undefined> {
   if (persistence.kind === "unavailable")
     return () => Promise.resolve(undefined);
   // The defaults core applies: a cookie name may not contain a dot.
@@ -58,21 +61,19 @@ export function storedDecisionReader(
     (persistence.kind === "cookie"
       ? "opencookie-consent"
       : "opencookie.consent");
-  const read = (): string | undefined => {
+  const read = (): string | null | undefined => {
     if (persistence.kind !== "cookie") {
       // The default storage's peek leaves its write guard untouched.
       const { storage } = persistence;
       const { peek } = storage as Partial<DefaultBrowserStorage>;
-      return (
-        (peek === undefined ? storage.getItem(key) : peek(key)) ?? undefined
-      );
+      return peek === undefined ? storage.getItem(key) : peek(key);
     }
     const values = persistence
       .read()
       .split(";")
       .map(trimCookieSpace)
       .filter((entry) => entry.startsWith(`${key}=`));
-    return values.length === 0 ? undefined : values.join(";");
+    return values.length === 0 ? null : values.join(";");
   };
   return () => Promise.resolve().then(read);
 }

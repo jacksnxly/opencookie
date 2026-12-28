@@ -625,13 +625,17 @@ export function prepareVanillaBrowserRuntime(
   const readStoredDecision =
     callerStore === undefined
       ? () =>
-          Promise.resolve().then(
-            () =>
-              (callerStorage === undefined
-                ? defaultStorage.peek(decisionKey)
-                : callerStorage.getItem(decisionKey)) ?? undefined,
+          Promise.resolve().then(() =>
+            callerStorage === undefined
+              ? defaultStorage.peek(decisionKey)
+              : callerStorage.getItem(decisionKey),
           )
-      : () => callerStore.read().then((result) => JSON.stringify(result));
+      : () =>
+          callerStore
+            .read()
+            .then((result) =>
+              result.status === "missing" ? null : JSON.stringify(result),
+            );
 
   return {
     categoryDependencyResolver: resolvePurposeSelection,

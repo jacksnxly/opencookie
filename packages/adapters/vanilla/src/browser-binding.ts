@@ -214,6 +214,9 @@ export function createOpenCookieBrowserBinding(
   // The keys the client's store uses, so a mount can notice another tab
   // changing them.
   const decisionKeys = new Set<string>();
+  // Whether the client wrote here. One that only clears an old key keeps its
+  // decision elsewhere.
+  let storageWritten = false;
   const availableStorage = (): OpenCookieBrowserStorage | undefined =>
     activeMount?.storage ?? recoveryStorage;
   const requireAvailableStorage = (): OpenCookieBrowserStorage => {
@@ -356,6 +359,7 @@ export function createOpenCookieBrowserBinding(
       setItem(key: string, value: string): void {
         decisionKeys.add(key);
         requireAvailableStorage().setItem(key, value);
+        storageWritten = true;
       },
     }),
   });
@@ -417,12 +421,20 @@ export function createOpenCookieBrowserBinding(
         storage,
       };
       activeMount = mount;
-      const readStoredDecision = (): Promise<string> =>
-        Promise.resolve().then(() =>
-          JSON.stringify(
-            [...decisionKeys].map((key) => [key, storage.peek(key)]),
-          ),
-        );
+      // Null only when the client wrote here and every key it uses is known to
+      // hold nothing. Nothing is known of a store the client keeps elsewhere.
+      const readStoredDecision = (): Promise<string | null | undefined> =>
+        Promise.resolve().then(() => {
+          const held = [...decisionKeys].map(
+            (key) => [key, storage.peek(key)] as const,
+          );
+          if (held.some(([, value]) => typeof value === "string")) {
+            return JSON.stringify(held);
+          }
+          return storageWritten && held.every(([, value]) => value === null)
+            ? null
+            : undefined;
+        });
       const precedingRuntimeCleanup = previousRuntimeCleanup;
       // Every key the client reads holds nothing. A plain peek, so it records
       // no key and sets no mark; false when it cannot look.
