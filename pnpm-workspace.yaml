@@ -25,6 +25,10 @@ overrides:
   # @vercel/nft, its one dependent here, never runs them. Drop the line once
   # node-pre-gyp asks for tar 8.
   "@mapbox/node-pre-gyp>tar": 8.0.5
+  # semver 7.8.6 fixes GHSA-rfgr-cjwv-66j6. The API report tool and its library
+  # still ask for ~7.7.4. Drop a line once its package asks for 7.8.6 or later.
+  "@microsoft/api-extractor>semver": 7.8.6
+  "@rushstack/node-core-library>semver": 7.8.6
   # css-what 8.1 and domutils 4.1 fix the advisories published in December 2026.
   # svgo, which still asks for the majors before them, only calls parse() and
   # isTraversal() of css-what and is(), selectAll() and selectOne() of css-select,
