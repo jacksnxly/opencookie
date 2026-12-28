@@ -132,9 +132,11 @@ export interface VanillaBrowserRuntimeOptions {
     VanillaOpenCookieMountOptions["purposeStores"] | undefined;
   /**
    * Reads the stored decision, to notice another tab changing it. Two reads of
-   * an unchanged decision must give the same string.
+   * an unchanged decision must give the same string. Null means that the store
+   * is known to hold none, undefined that it cannot be read.
    */
-  readonly readStoredDecision?: (() => Promise<string | undefined>) | undefined;
+  readonly readStoredDecision?:
+    (() => Promise<string | null | undefined>) | undefined;
   /** Reloads the page; defaults to `location.reload()`. */
   readonly reload?: (() => void) | undefined;
   readonly sectionResolver: VanillaPolicyPresentationResolver;
@@ -938,21 +940,21 @@ export function createVanillaBrowserRuntime(
   const reload = options.reload ?? (() => browserWindow?.location.reload());
   // The stored value that already asked for a reload. A repeat of that value
   // does nothing; a different one, such as a later withdrawal, compares again.
-  // Null until the first reload, so a missing read is not itself a repeat.
-  let reloadedFor: string | null | undefined = null;
-  const requestReload = (stored: string | undefined): void => {
+  // False until the first reload, so a missing read is not itself a repeat.
+  let reloadedFor: string | false | null | undefined = false;
+  const requestReload = (stored: string | null | undefined): void => {
     if (destroyed || reloadedFor === stored) return;
     reloadedFor = stored;
     reload();
   };
-  const readDecision = async (): Promise<string | undefined> => {
+  const readDecision = async (): Promise<string | null | undefined> => {
     try {
       return await readStoredDecision?.();
     } catch {
       return undefined;
     }
   };
-  let knownDecision: Promise<string | undefined> | undefined;
+  let knownDecision: Promise<string | null | undefined> | undefined;
   let { lastPersistenceStatus: knownStatus, record: knownRecord } =
     client.getSnapshot();
   let unsubscribeDecision: (() => void) | undefined;
@@ -969,8 +971,15 @@ export function createVanillaBrowserRuntime(
     if (destroyed || baseline !== knownDecision) return;
     // The value read after a choice made here can already be one another tab
     // wrote back over it, so the client judges it once as well. Only a value
-    // that is new to this tab can reload the page.
-    const news = stored !== known;
+    // that is new to this tab can reload the page. A store emptied just before
+    // this tab read back its own choice is new too, while the page permits
+    // something: after an objection, a reload would bring back a region's
+    // default. One that cannot be read is no news to a tab that knew it empty.
+    const news =
+      (stored !== known && (known || stored !== undefined)) ||
+      (chosen &&
+        stored === null &&
+        client.getSnapshot().runtime.permittedPurposeIds.length > 0);
     if (!news) {
       // A choice another tab is still saving is looked at again, because a
       // cookie shared with another subdomain sends no event once it is stored.
