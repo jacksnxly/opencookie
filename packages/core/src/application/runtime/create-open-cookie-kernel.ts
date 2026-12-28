@@ -804,6 +804,9 @@ export function createOpenCookieKernel(
   let commandGeneration = 0;
   let authorityOrder = 0;
   let authorityIntent: CommandIntent | undefined;
+  // What the last choice made here allows; not set for one that allows all. A
+  // call the policy rejects is no choice.
+  let latest: readonly string[] | undefined;
   let initializingTerminal: CommandIntent | undefined;
   let unreadTerminal: CommandIntent | undefined;
   let terminalPending: TerminalTask | undefined;
@@ -905,7 +908,8 @@ export function createOpenCookieKernel(
   // privacy signal restricts. When a choice cannot be saved, a stored one stays
   // if both deny a purpose permitted that way, also one still being saved. One
   // that permits nothing beyond it stays as well while both deny a purpose of
-  // the default itself, since a later page may come without the signal.
+  // the default itself, since a later page may come without the signal. A newer
+  // choice that still waits counts as well, since its save can fail too.
   // Elsewhere a stored refusal stays, since a later page may be in a listed
   // region.
   const keeps =
@@ -915,7 +919,8 @@ export function createOpenCookieKernel(
         (stagedCandidate(state) ?? state.record) as PersistedDecisionRecord,
       );
       const denies = (id: string) =>
-        !granted.includes(id) && choice?.decisions[id] !== "granted";
+        !granted.includes(id) &&
+        (choice?.decisions[id] !== "granted" || latest?.includes(id) === false);
       const empty = runtimeFor(
         undefined,
         highWater,
@@ -3127,6 +3132,16 @@ export function createOpenCookieKernel(
     // A choice or withdrawal ends the unread-start window, even if it fails.
     startStoreUnread = false;
     choices += 1;
+    if (
+      intent.n === commandGeneration &&
+      granted.every((id) =>
+        projectConsentPolicy(
+          context.policySnapshot,
+        ).optionalPurposeIds.includes(id),
+      )
+    ) {
+      latest = method === "accept-all" ? undefined : granted;
+    }
     const decisionCommand = method !== undefined;
     const terminal =
       method === undefined ||
