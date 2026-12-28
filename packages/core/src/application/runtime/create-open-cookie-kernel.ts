@@ -598,69 +598,6 @@ async function write(
   return { f: "grant-write-conflict", p: lost, stored: storedRecord(found) };
 }
 
-async function clearFailedStage(
-  store: CapturedConsentRuntimeKernelPorts["store"],
-  states: readonly (PersistedConsentState | null)[],
-  candidate: PersistedConsentState | undefined,
-  effective: PersistedDecisionRecord,
-  keeps: (state: PersistedConsentState) => boolean,
-  cancelled?: () => boolean,
-): Promise<
-  readonly [
-    cleared: boolean,
-    remaining: readonly (PersistedConsentState | null)[],
-    diagnostic?: ConsentRuntimeDecisionDiagnostic,
-  ]
-> {
-  let failed = false;
-  let unconfirmed = false;
-  let unsafe = false;
-  const retained: PersistedConsentState[] = [];
-  const cleanupFrontier = frontier([
-    ...(candidate ? [candidate] : EMPTY),
-    ...states,
-  ]);
-  for (const [index, state] of cleanupFrontier.entries()) {
-    if (cancelled?.()) {
-      return [false, [...retained, ...cleanupFrontier.slice(index)]];
-    }
-    if (!state) continue;
-    const isCandidate = !!candidate && same(state, candidate);
-    if (
-      keeps(state) ||
-      !(isCandidate || mustClearFailedStageExpected(state, effective))
-    ) {
-      retained.push(state);
-      continue;
-    }
-    unsafe ||= !isCandidate;
-    let status: Awaited<ReturnType<typeof store.clearIfCurrent>> | undefined;
-    try {
-      status = await store.clearIfCurrent(state);
-    } catch {
-      failed = true;
-    }
-    if (status === "cleared") return [true, EMPTY];
-    if (status !== "conflict") {
-      unconfirmed = true;
-      retained.push(state);
-    }
-  }
-  // What is left is a conflict: the store holds none of these states.
-  if (!unconfirmed && !unsafe) return [false, retained];
-  return [
-    false,
-    retained,
-    {
-      code: failed
-        ? "grant-clear-failed"
-        : unconfirmed
-          ? "grant-clear-unconfirmed"
-          : "grant-clear-conflict",
-    },
-  ];
-}
-
 function mustClearFailedStageExpected(
   state: PersistedConsentState,
   effective: PersistedDecisionRecord,
@@ -1425,6 +1362,72 @@ export function createOpenCookieKernel(
         currentState = state;
       }
     });
+  // Clears what a failed save left in the store, less what has to stay, and
+  // answers with what went wrong.
+  const clearFailedStage = async (
+    attempt: Attempt,
+    candidate: PersistedConsentState | undefined,
+    effective: PersistedDecisionRecord,
+    cancelled?: () => boolean,
+  ): Promise<readonly ConsentRuntimeDecisionDiagnostic[]> => {
+    let failed = false;
+    let unconfirmed = false;
+    let unsafe = false;
+    const stays = keeps(attempt.c);
+    const retained: PersistedConsentState[] = [];
+    const states = frontier([
+      ...(candidate ? [candidate] : EMPTY),
+      ...attempt.l,
+    ]);
+    for (const [index, state] of states.entries()) {
+      if (cancelled?.()) {
+        attempt.l = [...retained, ...states.slice(index)];
+        return EMPTY;
+      }
+      if (!state) continue;
+      const isCandidate = !!candidate && same(state, candidate);
+      if (
+        stays(state) ||
+        !(isCandidate || mustClearFailedStageExpected(state, effective))
+      ) {
+        retained.push(state);
+        continue;
+      }
+      unsafe ||= !isCandidate;
+      let status:
+        Awaited<ReturnType<typeof attempt.p.store.clearIfCurrent>> | undefined;
+      try {
+        status = await attempt.p.store.clearIfCurrent(state);
+      } catch {
+        failed = true;
+      }
+      if (status === "cleared") {
+        // The same choice made again goes first here. It would otherwise take
+        // this failed one for its own, and neither would be saved.
+        await Promise.resolve();
+        attempt.l = [null];
+        await settleCurrentState(attempt, null);
+        return EMPTY;
+      }
+      if (status !== "conflict") {
+        unconfirmed = true;
+        retained.push(state);
+      }
+    }
+    attempt.l = retained;
+    // What is left is a conflict: the store holds none of these states.
+    return unconfirmed || unsafe
+      ? [
+          {
+            code: failed
+              ? "grant-clear-failed"
+              : unconfirmed
+                ? "grant-clear-unconfirmed"
+                : "grant-clear-conflict",
+          },
+        ]
+      : EMPTY;
+  };
   const rollbackActivation = async (attempt: Attempt) => {
     if (attempt.I) return settleAdopted(attempt);
     const lineage = attempt.l;
@@ -1483,20 +1486,8 @@ export function createOpenCookieKernel(
     } catch {
       // Exact conditional cleanup below is the remaining fail-closed path.
     }
-    const [cleared, remaining, diagnostic] = await clearFailedStage(
-      attempt.p.store,
-      attempt.l,
-      attempt.a,
-      effective,
-      keeps(attempt.c),
-    );
-    if (cleared) {
-      attempt.l = [null];
-      await settleCurrentState(attempt, null);
-    } else {
-      attempt.l = remaining;
-    }
-    attempt.z = [...(attempt.z ?? EMPTY), ...(diagnostic ? [diagnostic] : [])];
+    const cleanup = await clearFailedStage(attempt, attempt.a, effective);
+    attempt.z = [...(attempt.z ?? EMPTY), ...cleanup];
     restaging();
   };
   const failedStage = (
@@ -1553,21 +1544,15 @@ export function createOpenCookieKernel(
       unsafe || (expected === undefined && !retain) ? null : expected,
     );
     const cleanup = async () => {
-      const [cleared, remaining, cleanupDiagnostic] = await clearFailedStage(
-        attempt.p.store,
-        attempt.l,
-        clearCandidate ? staged : undefined,
-        projection.effectiveRecord,
-        keeps(attempt.c),
-        () => attempt.x,
-      );
-      if (cleared) {
-        attempt.l = [null];
-        await settleCurrentState(attempt, null);
-      } else {
-        attempt.l = remaining;
-      }
-      attempt.z = [failure, ...(cleanupDiagnostic ? [cleanupDiagnostic] : [])];
+      attempt.z = [
+        failure,
+        ...(await clearFailedStage(
+          attempt,
+          clearCandidate ? staged : undefined,
+          projection.effectiveRecord,
+          () => attempt.x,
+        )),
+      ];
     };
     return { completion: correction(attempt, clockFailure, cleanup) };
   };
