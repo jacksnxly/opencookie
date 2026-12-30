@@ -185,6 +185,7 @@ test("packed consumer stores ignore the harness's own package store", async (t) 
     root,
     "http://127.0.0.1:4873/",
     [],
+    "token.from_the-registry",
   );
   const expected = packedConsumerStoreDirectory(homedir(), process.platform);
   assert.equal(consumer.environment.PNPM_CONFIG_STORE_DIR, expected);
@@ -208,6 +209,27 @@ test("packed consumer stores ignore the harness's own package store", async (t) 
   );
 });
 
+test("only the publisher's npm configuration holds the publish token", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "opencookie-dx-token-"));
+  t.after(() => rm(root, { force: true, recursive: true }));
+
+  const { consumer } = await npmEnvironments(
+    root,
+    "http://127.0.0.1:4873/",
+    [],
+    "token.from_the-registry",
+  );
+  assert.match(
+    await readFile(path.join(root, "publisher-npm", "user.npmrc"), "utf8"),
+    /^\/\/127\.0\.0\.1:4873\/:_authToken=token\.from_the-registry$/mu,
+  );
+  assert.doesNotMatch(
+    await readFile(path.join(root, "consumer-npm", "user.npmrc"), "utf8"),
+    /token/iu,
+  );
+  assert.doesNotMatch(JSON.stringify(consumer), /token\.from_the-registry/u);
+});
+
 test("packed consumer environments add no configuration npm rejects", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "opencookie-dx-npmcfg-"));
   t.after(() => rm(root, { force: true, recursive: true }));
@@ -216,6 +238,7 @@ test("packed consumer environments add no configuration npm rejects", async (t) 
     root,
     "http://127.0.0.1:4873/",
     [],
+    "token.from_the-registry",
   );
   // The packed harness parses npm's combined output as JSON, so any config
   // key npm does not recognise turns a warning line into a parse failure.

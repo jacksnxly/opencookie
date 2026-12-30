@@ -28,6 +28,7 @@ import {
   withDisposableRegistry,
 } from "../verify-packages-lib.mjs";
 import {
+  createLocalPublishToken,
   discoverPublicPackages,
   parsePackResult,
 } from "../verify-packages-workflow.mjs";
@@ -2956,6 +2957,7 @@ async function startVerdaccio(repositoryRoot, temporaryDirectory, abortSignal) {
     { cwd: registryDirectory, env: process.env },
   );
   const url = assertLoopbackRegistryUrl(`http://127.0.0.1:${String(port)}/`);
+  let publishToken;
   try {
     await waitForUrl(
       new URL("-/ping", url),
@@ -2963,11 +2965,12 @@ async function startVerdaccio(repositoryRoot, temporaryDirectory, abortSignal) {
       Date.now() + 15_000,
       abortSignal,
     );
+    publishToken = await createLocalPublishToken(url);
   } catch (error) {
     await controller.stop();
     throw error;
   }
-  return { stop: () => controller.stop(), url };
+  return { publishToken, stop: () => controller.stop(), url };
 }
 
 async function writeConsumerCommandGuard(target, executable, command) {
@@ -3056,10 +3059,10 @@ export async function npmEnvironments(
   temporaryDirectory,
   registryUrl,
   repositoryRoots,
+  publishToken,
 ) {
   const safeRegistryUrl = assertLoopbackRegistryUrl(registryUrl);
   const parsedRegistryUrl = new URL(safeRegistryUrl);
-  const localPublishToken = randomBytes(24).toString("base64url");
   const publisherDirectory = path.join(temporaryDirectory, "publisher-npm");
   const publisherCache = path.join(publisherDirectory, "cache");
   const publisherUserConfiguration = path.join(
@@ -3094,7 +3097,7 @@ export async function npmEnvironments(
     [
       `registry=${safeRegistryUrl}`,
       `@opencookie-dev:registry=${safeRegistryUrl}`,
-      `//${parsedRegistryUrl.host}${parsedRegistryUrl.pathname}:_authToken=${localPublishToken}`,
+      `//${parsedRegistryUrl.host}${parsedRegistryUrl.pathname}:_authToken=${publishToken}`,
       "audit=false",
       "fund=false",
       "provenance=false",
@@ -3745,12 +3748,13 @@ export async function withPackedConsumerEnvironment({
     );
     return await withDisposableRegistry(
       () => startVerdaccio(buildRoot, temporaryDirectory, abortSignal),
-      async ({ url: registryUrl }) => {
+      async ({ publishToken, url: registryUrl }) => {
         throwIfAborted(abortSignal, "prepare packed Pass C environment");
         const environments = await npmEnvironments(
           temporaryDirectory,
           registryUrl,
           [root, buildRoot],
+          publishToken,
         );
         throwIfAborted(abortSignal, "prepare packed Pass C environment");
         await publishTarballs(
