@@ -7,6 +7,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -15,6 +16,7 @@ import {
   assertApplicationReconciliationLink,
   assertNoRawNul,
   assertSingleDefinedPolicyBrand,
+  createLocalPublishToken,
   discoverPublicPackages,
   locateExternalPeerDependency,
   parsePackResult,
@@ -193,7 +195,7 @@ test("runs representative root and subpath exports through packed ESM, CommonJS,
       const userConfiguration = await readFile(userConfigurationPath, "utf8");
       assert.match(
         userConfiguration,
-        /^\/\/127\.0\.0\.1:4873\/:_authToken=[a-zA-Z0-9_-]+$/mu,
+        /^\/\/127\.0\.0\.1:4873\/:_authToken=token\.from_the-registry$/mu,
       );
       assert.doesNotMatch(userConfiguration, /registry\.npmjs\.org/iu);
     }
@@ -226,6 +228,7 @@ test("runs representative root and subpath exports through packed ESM, CommonJS,
     repositoryRoot,
     runCommand,
     startRegistry: async () => ({
+      publishToken: "token.from_the-registry",
       stop: async () => {
         registryStopCount += 1;
       },
@@ -767,3 +770,69 @@ test("rejects a pack result that lists no files", async () => {
     /did not list its files/u,
   );
 });
+
+async function serveLogin(t, respond) {
+  const requests = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => (body += chunk));
+    request.on("end", () => {
+      requests.push({
+        body: JSON.parse(body),
+        method: request.method,
+        url: request.url,
+      });
+      const [status, reply] = respond();
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(reply);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return {
+    requests,
+    url: `http://127.0.0.1:${String(server.address().port)}/`,
+  };
+}
+
+test("publishes with the token of an account made on the disposable registry", async (t) => {
+  const { requests, url } = await serveLogin(t, () => [
+    201,
+    JSON.stringify({ ok: "created", token: "token.from_the-registry" }),
+  ]);
+
+  assert.equal(await createLocalPublishToken(url), "token.from_the-registry");
+  await createLocalPublishToken(url);
+
+  assert.equal(requests.length, 2);
+  for (const { body, method, url: requestUrl } of requests) {
+    assert.equal(method, "PUT");
+    assert.equal(requestUrl, `/-/user/org.couchdb.user:${body.name}`);
+    assert.match(body.password, /^[a-zA-Z0-9_-]{32}$/u);
+  }
+  assert.notEqual(requests[0].body.password, requests[1].body.password);
+});
+
+test("makes no account outside the disposable registry", async () => {
+  await assert.rejects(
+    createLocalPublishToken("https://registry.npmjs.org/"),
+    /literal loopback registry URL/u,
+  );
+});
+
+for (const [title, reply] of [
+  ["refuses the account", [401, '{"error":"access denied"}']],
+  ["returns no token", [201, '{"ok":"created"}']],
+  [
+    "returns a token that would break the npm configuration",
+    [201, '{"token":"a\\nregistry=x"}'],
+  ],
+]) {
+  test(`stops when the disposable registry ${title}`, async (t) => {
+    const { url } = await serveLogin(t, () => reply);
+    await assert.rejects(
+      createLocalPublishToken(url),
+      /disposable registry gave no usable publish token \(HTTP \d{3}\)/u,
+    );
+  });
+}

@@ -329,10 +329,11 @@ export async function runPackageVerification({
             repositoryRoot: resolvedRepositoryRoot,
             temporaryDirectory,
           }),
-        async ({ url: registryUrl }) => {
+        async ({ publishToken, url: registryUrl }) => {
           const npmConfiguration = await writeIsolatedNpmConfiguration(
             temporaryDirectory,
             registryUrl,
+            publishToken,
           );
 
           for (const packageRecord of publicPackages) {
@@ -552,10 +553,13 @@ async function stagePackage({ destination, packageRecord, publishedVersions }) {
   return destination;
 }
 
-async function writeIsolatedNpmConfiguration(temporaryDirectory, registryUrl) {
+async function writeIsolatedNpmConfiguration(
+  temporaryDirectory,
+  registryUrl,
+  publishToken,
+) {
   const safeRegistryUrl = assertLoopbackRegistryUrl(registryUrl);
   const parsedRegistryUrl = new URL(safeRegistryUrl);
-  const localPublishToken = randomBytes(24).toString("base64url");
   const npmDirectory = path.join(temporaryDirectory, "npm");
   const cacheDirectory = path.join(npmDirectory, "cache");
   const globalConfigurationPath = path.join(npmDirectory, "global-npmrc");
@@ -567,7 +571,7 @@ async function writeIsolatedNpmConfiguration(temporaryDirectory, registryUrl) {
     [
       `registry=${safeRegistryUrl}`,
       `@opencookie-dev:registry=${safeRegistryUrl}`,
-      `//${parsedRegistryUrl.host}${parsedRegistryUrl.pathname}:_authToken=${localPublishToken}`,
+      `//${parsedRegistryUrl.host}${parsedRegistryUrl.pathname}:_authToken=${publishToken}`,
       "audit=false",
       "fund=false",
       "ignore-scripts=true",
@@ -1304,14 +1308,17 @@ async function startVerdaccio({
   );
   const controller = captureChildProcess(child);
 
+  let publishToken;
   try {
     await waitForRegistry(registryUrl, controller);
+    publishToken = await createLocalPublishToken(registryUrl);
   } catch (error) {
     await controller.stop();
     throw error;
   }
 
   return {
+    publishToken,
     stop: controller.stop,
     url: registryUrl,
   };
@@ -1355,6 +1362,35 @@ function captureChildProcess(child) {
       await settlesWithin(closed, 3_000);
     },
   };
+}
+
+// Verdaccio 7 refuses a token it did not issue, so each disposable registry gets
+// an account of its own. Its password is not kept, and the account goes with the
+// registry's temporary directory.
+export async function createLocalPublishToken(registryUrl) {
+  const name = "local-publisher";
+  const response = await fetch(
+    new URL(
+      `-/user/org.couchdb.user:${name}`,
+      assertLoopbackRegistryUrl(registryUrl),
+    ),
+    {
+      body: JSON.stringify({
+        name,
+        password: randomBytes(24).toString("base64url"),
+      }),
+      headers: { "content-type": "application/json" },
+      method: "PUT",
+      signal: AbortSignal.timeout(15_000),
+    },
+  );
+  const { token } = await response.json().catch(() => ({}));
+  if (!response.ok || !/^[\w.~+/=-]+$/u.test(token ?? "")) {
+    throw new PackageVerificationError(
+      `The disposable registry gave no usable publish token (HTTP ${String(response.status)}).`,
+    );
+  }
+  return token;
 }
 
 async function waitForRegistry(registryUrl, controller) {

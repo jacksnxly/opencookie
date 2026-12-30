@@ -75,7 +75,7 @@
     "tsdown": "0.23.13",
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0",
-    "verdaccio": "6.11.5",
+    "verdaccio": "7.2.1",
     "vitest": "5.1.2"
   }
 }
