@@ -17,14 +17,24 @@ overrides:
   # minimatch 11 fixes GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4. These three
   # still ask for 10.x but call only minimatch(), new Minimatch(), .match() and
   # .hasMagic(), which 11 keeps. Drop a line once its tool asks for 11 itself.
-  "@microsoft/api-extractor>minimatch": 11.0.10
-  "@stryker-mutator/core>minimatch": 11.0.10
-  "readdir-glob@3>minimatch": 11.0.10
-  # tar 8 fixes the tar 7 advisories published 2026-12-02. node-pre-gyp, which
+  # 11.0.31 also fixes GHSA-p9q2-3w37-w9wr and GHSA-j45f-28x4-x885; verdaccio pins
+  # 11.0.10. Drop its two lines once it asks for 11.0.31 or later.
+  "@microsoft/api-extractor>minimatch": 11.0.31
+  "@stryker-mutator/core>minimatch": 11.0.31
+  "readdir-glob@3>minimatch": 11.0.31
+  "@verdaccio/core>minimatch": 11.0.31
+  "@verdaccio/package-filter>minimatch": 11.0.31
+  # tar 8.2.2 fixes the tar advisories published in December 2026. node-pre-gyp, which
   # still asks for ^7, loads tar only in its install and package commands;
   # @vercel/nft, its one dependent here, never runs them. Drop the line once
   # node-pre-gyp asks for tar 8.
-  "@mapbox/node-pre-gyp>tar": 8.0.5
+  "@mapbox/node-pre-gyp>tar": 8.2.3
+  # glob 15.0.20 fixes GHSA-c239-qjhw-c3qg. @vercel/nft, which still asks for ^14,
+  # only calls glob(), which 15 keeps. Drop the line once it asks for 15 itself.
+  "@vercel/nft>glob": 15.0.20
+  # ws 8.23.4 fixes GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525. Nuxt's developer
+  # tools pin 8.23.1. Drop the line once they ask for 8.23.4 or later.
+  "@nuxt/devtools>ws": 8.23.4
   # semver 7.8.6 fixes GHSA-rfgr-cjwv-66j6. The API report tool and its library
   # still ask for ~7.7.4. Drop a line once its package asks for 7.8.6 or later.
   "@microsoft/api-extractor>semver": 7.8.6
@@ -38,7 +48,6 @@ overrides:
 minimumReleaseAgeExclude:
   - "@vue/language-core@3.3.11"
   - vue-tsc@3.3.11
-  - tar@8.0.5
 preferWorkspacePackages: false
 saveWorkspaceProtocol: rolling
 patchedDependencies:
