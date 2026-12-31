@@ -67,7 +67,7 @@ export function parseDeclaredStores(value: string): readonly DeclaredStore[] {
 // `__Secure-`. Browsers match them ASCII case-insensitively (rfc6265bis,
 // section 5.6), so a letter such as U+017F does not stand in for `s`; the
 // rest of a name stays case-sensitive.
-const COOKIE_PREFIX = /^__(?:[Hh][Oo][Ss][Tt]|[Ss][Ee][Cc][Uu][Rr][Ee])-/u;
+const COOKIE_PREFIX = /^__(?:Host|Secure)-/i;
 
 /** `name` without one leading `__Host-` or `__Secure-`. */
 function withoutCookiePrefix(name: string): string {
@@ -207,24 +207,21 @@ const cookieNames = (document: Document): readonly string[] =>
 function deleteCookie(document: Document, name: string): void {
   const { hostname, pathname, protocol } = document.location;
   const secure = protocol === "https:" ? "; Secure" : "";
-  if (name.startsWith("__Host-")) {
-    document.cookie = `${name}=; Max-Age=0; Path=/${secure}`;
-    return;
-  }
-  const labels = hostname.split(".");
-  // A URL's IPv4 host is always dotted decimal digits.
-  const accepted = /^[\d.]+$/u.test(hostname) ? 1 : labels.length - 1 || 1;
-  const domains = [
-    "",
-    ...labels
-      .slice(0, accepted)
-      .map((_, index) => `; Domain=${labels.slice(index).join(".")}`),
-  ];
+  const domains = [""];
   const paths = ["/"];
-  let path = "";
-  for (const segment of pathname.split("/").filter((part) => part !== "")) {
-    path += `/${segment}`;
-    paths.push(path, `${path}/`);
+  if (!name.startsWith("__Host-")) {
+    const labels = hostname.split(".");
+    // A URL's IPv4 host is always dotted decimal digits.
+    const accepted = /^[\d.]+$/u.test(hostname) ? 1 : labels.length - 1 || 1;
+    for (let index = 0; index < accepted; index += 1) {
+      domains.push(`; Domain=${labels.slice(index).join(".")}`);
+    }
+    let path = "";
+    for (const segment of pathname.split("/")) {
+      if (segment === "") continue;
+      path += `/${segment}`;
+      paths.push(path, `${path}/`);
+    }
   }
   for (const domain of domains) {
     for (const cookiePath of paths) {
