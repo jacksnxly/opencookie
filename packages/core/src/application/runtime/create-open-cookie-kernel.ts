@@ -86,8 +86,8 @@ interface Attempt {
   // Adopted from another tab's stored decision: nothing here writes the store.
   I?: true;
   S?: true;
-  // Tried again by itself after a failed save.
-  T?: boolean | undefined;
+  // True: tried again by itself after a failed save. 0: its signal failed.
+  T?: boolean | 0 | undefined;
   // Kept purposes of a stored decision after another tab's write beat this
   // attempt's; a retry spreads it, and a new choice starts without it.
   K?: boolean;
@@ -1974,6 +1974,7 @@ export function createOpenCookieKernel(
           try {
             await call(attempt, step, attempt.e);
           } catch {
+            attempt.T = 0;
             return await correct(attempt, [
               { code: "grant-signal-broadcast-failed" },
             ]);
@@ -3839,8 +3840,7 @@ export function createOpenCookieKernel(
       return itself || attempt.T
         ? joined
         : joined.then((result) =>
-            snapshot.pendingGrant?.phase === "persistence" &&
-            pending?.c === attempt.c
+            pending?.c === attempt.c && pending.T !== 0
               ? retry(pending, true)
               : result,
           );
