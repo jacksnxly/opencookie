@@ -236,7 +236,7 @@ export async function type(page) {
       if (!hosted.has(name))
         errors.push("type missing served font " + name + ", " + selector);
       if (
-        !document.fonts.check(spec) ||
+        !document.fonts.check(spec, "Aa") ||
         ![...document.fonts].some(
           (face) =>
             face.family.replaceAll(/['"]/gu, "") === name &&
@@ -518,13 +518,22 @@ async function outline(page) {
       parseFloat(s.outlineWidth) > 0 &&
       s.outlineStyle !== "none" &&
       !s.outlineColor.endsWith(", 0)") &&
-      s.outlineColor !== s.backgroundColor
+      // A ring with a gap stands on the page, not on the control itself.
+      (parseFloat(s.outlineOffset) > 0 || s.outlineColor !== s.backgroundColor)
     );
   });
 }
 
 export async function tabOrder(page) {
-  const issues = [];
+  // The runtime puts the focus into its window when it opens. Nothing else may
+  // take it. The order itself is judged from the top of the page.
+  const issues = await page.evaluate(() => {
+    const e = document.activeElement;
+    const allowed = e === document.body || e.closest("[data-window]");
+    document.body.tabIndex = -1;
+    document.body.focus();
+    return allowed ? [] : ["keyboard focus outside the window, " + e.localName];
+  });
   const headers = await page
     .locator("header a[href]:visible")
     .evaluateAll((links) => links.filter((e) => e.tabIndex >= 0).length);
