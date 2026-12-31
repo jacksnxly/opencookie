@@ -619,20 +619,18 @@ export function prepareVanillaBrowserRuntime(
   const callerStorage = options.storage;
   const defaultStorage = defaultBrowserStorage(document);
   const storage = callerStorage ?? defaultStorage;
-  const readStoredDecision =
+  const readStoredDecision = () =>
     callerStore === undefined
-      ? () =>
-          Promise.resolve().then(() =>
-            callerStorage === undefined
-              ? defaultStorage.peek(decisionKey)
-              : callerStorage.getItem(decisionKey),
-          )
-      : () =>
-          callerStore
-            .read()
-            .then((result) =>
-              result.status === "missing" ? null : JSON.stringify(result),
-            );
+      ? Promise.resolve().then(() =>
+          callerStorage === undefined
+            ? defaultStorage.peek(decisionKey)
+            : callerStorage.getItem(decisionKey),
+        )
+      : callerStore
+          .read()
+          .then((result) =>
+            result.status === "missing" ? null : JSON.stringify(result),
+          );
 
   return {
     categoryDependencyResolver: resolvePurposeSelection,
@@ -644,9 +642,10 @@ export function prepareVanillaBrowserRuntime(
     document,
     // The default store keeps the decision under the trimmed key, which no
     // cleanup deletes. A caller's store keeps it under a key not seen here.
-    ...(callerStore === undefined
-      ? { keepStorageName: (name: string) => name === decisionKey }
-      : {}),
+    keepStorageName:
+      callerStore === undefined
+        ? (name) => defaultStorage.keepStorageName(name, decisionKey)
+        : undefined,
     knownPurposeIds,
     get nonce() {
       return options.nonce;

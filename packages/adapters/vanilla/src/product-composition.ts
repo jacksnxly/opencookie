@@ -37,9 +37,7 @@ export function defaultBrowserIdGenerator(
     const crypto = document.defaultView?.crypto as
       { readonly randomUUID?: () => string } | undefined;
     const uuid = crypto?.randomUUID?.();
-    return uuid === undefined
-      ? `${kind}-${String(now())}-${String(nextFallbackSequence())}`
-      : `${kind}-${uuid}`;
+    return `${kind}-${uuid === undefined ? `${String(now())}-${String(nextFallbackSequence())}` : uuid}`;
   };
 }
 
@@ -48,6 +46,8 @@ export interface DefaultBrowserStorage extends Pick<
   Storage,
   "getItem" | "removeItem" | "setItem"
 > {
+  /** Keeps the decision key out of vendor cleanup. */
+  readonly keepStorageName: (name: string, key: string) => boolean;
   /**
    * Reads a key without permitting a write, so watching storage never lets the
    * store write over a value it has not read. Undefined if unreadable.
@@ -55,55 +55,107 @@ export interface DefaultBrowserStorage extends Pick<
   readonly peek: (key: string) => string | null | undefined;
 }
 
-/** Lazy Web Storage default shared by generic and auto preparation. @internal */
+/**
+ * True for a stored choice that grants a purpose, or that carries a pending
+ * or staged grant. Parsing first undoes JSON escapes, and only values count: a
+ * purpose may be named "granted". A broken value grants nothing, and core
+ * reports it.
+ */
+function grants(value: string): boolean {
+  try {
+    return /:"granted"|Grant":\{/u.test(JSON.stringify(JSON.parse(value)));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Lazy Web Storage default. A refusal that Web Storage does not take goes into
+ * a cookie, on HTTPS only. Its `__Host-` name keeps other hosts out, the port
+ * in it keeps two ports from sharing one, and as a name of OpenCookie's own no
+ * vendor cleanup deletes it. Another port could still write it, but a cookie
+ * that grants is never written nor read, so it can only forbid. @internal
+ */
 export function defaultBrowserStorage(
   document: Document,
 ): DefaultBrowserStorage {
   let resolvedStorage: Storage | undefined;
-  let writePermitted = false;
+  // The entry the last read found. Undefined: no read permits a write.
+  let predecessor: string | null | undefined;
   const storage = (): Storage => {
-    if (resolvedStorage !== undefined) return resolvedStorage;
-    const resolved = document.defaultView?.localStorage;
-    if (resolved === undefined) {
+    resolvedStorage ??= document.defaultView?.localStorage;
+    if (resolvedStorage === undefined) {
       throw new Error("Browser local storage is unavailable.");
     }
-    resolvedStorage = resolved;
     return resolvedStorage;
   };
-  const writableStorage = (): Storage => {
-    if (!writePermitted || resolvedStorage === undefined) {
-      throw new Error(
-        "Browser local storage must be read successfully before it is changed.",
-      );
-    }
-    writePermitted = false;
-    return resolvedStorage;
+  // A document without a window has neither storage nor an address.
+  const location = document.defaultView?.location;
+  const secure = location?.protocol === "https:";
+  const cookieName = (key: string) =>
+    `__Host-opencookie-refusal${location?.port ?? ""}.${encodeURIComponent(key)}`;
+  // One host and one path: the name can occur only once. Chromium shows it on
+  // http://localhost too, which is another origin.
+  const readCookie = (key: string): string | undefined => {
+    const prefix = `${cookieName(key)}=`;
+    return secure
+      ? document.cookie
+          .split("; ")
+          .find((entry) => entry.startsWith(prefix))
+          ?.slice(prefix.length)
+      : undefined;
+  };
+  const writeCookie = (key: string, encoded: string, age: number): void => {
+    document.cookie = `${cookieName(key)}=${encoded}; Path=/; Secure; SameSite=Lax; Max-Age=${String(age)}`;
+  };
+  const clearCookie = (key: string): void => {
+    if (readCookie(key)) writeCookie(key, "", 0);
+  };
+  const readRefusal = (key: string): string | null => {
+    const refusal = decodeURIComponent(readCookie(key) ?? "");
+    return grants(refusal) ? null : refusal || null;
   };
   return Object.freeze({
+    keepStorageName: (name: string, key: string) => name === key,
     getItem: (key: string) => {
-      let resolved: Storage;
-      try {
-        resolved = storage();
-      } catch (error) {
-        // A read that did not happen fails; it never answers "nothing stored".
-        writePermitted = false;
-        throw error;
-      }
-      writePermitted = false;
-      const value = resolved.getItem(key);
-      writePermitted = true;
+      predecessor = undefined;
+      const local = storage().getItem(key);
+      const value = local ?? readRefusal(key);
+      predecessor = local;
       return value;
     },
     removeItem: (key: string) => {
-      writePermitted = false;
+      predecessor = undefined;
       storage().removeItem(key);
+      clearCookie(key);
     },
     setItem: (key: string, value: string) => {
-      writableStorage().setItem(key, value);
+      const previous = predecessor;
+      predecessor = undefined;
+      if (previous === undefined) {
+        throw new Error(
+          "Browser local storage must be read successfully before it is changed.",
+        );
+      }
+      try {
+        storage().setItem(key, value);
+      } catch (error) {
+        if (!secure || grants(value)) throw error;
+        const encoded = encodeURIComponent(value);
+        writeCookie(key, encoded, 34_560_000);
+        // The older choice goes only once the cookie holds the refusal, and
+        // only if no other tab has stored a choice meanwhile. The cookie
+        // stays in any case: it can only forbid.
+        if (readCookie(key) !== encoded || storage().getItem(key) !== previous)
+          throw error;
+        storage().removeItem(key);
+        return;
+      }
+      if (storage().getItem(key) === value) clearCookie(key);
     },
     peek: (key: string) => {
       try {
-        return storage().getItem(key);
+        return storage().getItem(key) ?? readRefusal(key);
       } catch {
         return undefined;
       }
@@ -125,11 +177,7 @@ export function createVanillaBrowserClock(
     let elapsedNow: number | undefined;
     try {
       const observed = performance?.now();
-      if (
-        observed !== undefined &&
-        Number.isFinite(observed) &&
-        observed >= 0
-      ) {
+      if (typeof observed === "number" && observed >= 0) {
         const wholeMilliseconds = Math.floor(observed);
         if (Number.isSafeInteger(wholeMilliseconds)) {
           elapsedNow = wholeMilliseconds;
@@ -145,13 +193,14 @@ export function createVanillaBrowserClock(
       elapsedNow >= previousElapsed
         ? elapsedNow - previousElapsed
         : 0;
-    if (logicalNow !== undefined && elapsedSincePrevious > 0) {
-      logicalNow += elapsedSincePrevious;
-    }
-    if (logicalNow === undefined && minimum > wallNow) {
+    if (logicalNow !== undefined) {
+      logicalNow = Math.max(
+        logicalNow + elapsedSincePrevious,
+        wallNow,
+        minimum,
+      );
+    } else if (minimum > wallNow) {
       logicalNow = minimum + elapsedSincePrevious;
-    } else if (logicalNow !== undefined) {
-      logicalNow = Math.max(logicalNow, wallNow, minimum);
     }
     if (elapsedNow !== undefined) previousElapsed = elapsedNow;
     return logicalNow ?? Math.max(wallNow, minimum);
