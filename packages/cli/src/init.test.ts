@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it, vi } from "vitest";
 import ts from "typescript";
 
@@ -232,6 +234,15 @@ describe("planInitialization", () => {
       });
       const plan = await planInitialization(ports.fileSystem, "/app");
       expect(plan.packages).toContain(adapter);
+      expect(
+        plan.files
+          .filter((file) =>
+            file.content.includes(
+              'import "@opencookie-dev/vanilla/templates/panel.css";',
+            ),
+          )
+          .map((file) => file.path),
+      ).toEqual([integrationPath]);
       expect(plan.files.map((file) => file.path)).toEqual(
         expect.arrayContaining([
           ".opencookie-init.json",
@@ -256,6 +267,15 @@ describe("planInitialization", () => {
       "pages/index.tsx": "",
     });
     const appPlan = await planInitialization(app.ports.fileSystem, "/app");
+    for (const plan of [appPlan, pagesPlan]) {
+      const providers = plan.files.filter((file) =>
+        file.content.includes("/templates/panel.css"),
+      );
+      expect(providers).toHaveLength(1);
+      expect(providers[0]?.content).toMatch(
+        /^"use client";\n\nimport "@opencookie-dev\/vanilla\/templates\/panel.css";/u,
+      );
+    }
     expect(appPlan.framework).toBe("next-app");
     expect(appPlan.files.map((file) => file.path)).toContain(
       "src/app/opencookie-provider.tsx",
@@ -384,7 +404,9 @@ describe("planInitialization", () => {
     const { ports } = memoryPorts({
       "index.html": "<!doctype html><html><body></body></html>\n",
     });
-    const plan = await planInitialization(ports.fileSystem, "/site");
+    const plan = await planInitialization(ports.fileSystem, "/site", {
+      template: "default",
+    });
     expect(plan.framework).toBe("plain-html");
     expect(plan.installCommand).toBeUndefined();
     expect(plan.packages).toEqual(["@opencookie-dev/vanilla"]);
@@ -1282,4 +1304,84 @@ it("leaves lockfiles unread during a failed workspace add", async () => {
     `If pnpm lists ignored build scripts, run pnpm approve-builds in ${resolve("/workspace/pkg")} first.`,
   );
   expect(read).not.toHaveBeenCalledWith("pnpm-lock.yaml");
+});
+
+describe("the init template", () => {
+  const site = { "index.html": "<html><body></body></html>" };
+  const asset = { content: "script", integrity: sha384Integrity("script") };
+
+  it.each(["panel", "soft", "minimal"] as const)(
+    "pins %s to the script release and copies its exact self-hosted bytes",
+    async (template) => {
+      const css = readFileSync(
+        new URL(
+          "../../adapters/vanilla/templates/" + template + ".css",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      for (const selfHost of [true, false]) {
+        const { ports } = memoryPorts(site);
+        const plan = await planInitialization(ports.fileSystem, "/site", {
+          selfHost,
+          template,
+          loadVanillaBrowserAsset: () => Promise.resolve(asset),
+        });
+        const snippet =
+          plan.files.find((file) => file.path === ".opencookie/snippet.html")
+            ?.content ?? "";
+        const base = /src="([^"]+)\/dist\/auto.iife.js"/u.exec(snippet)?.[1];
+        const local = "vendor/opencookie/" + template + ".css";
+        const href = selfHost
+          ? "/" + local
+          : base + "/templates/" + template + ".css";
+        expect(snippet).toContain(
+          '<link rel="stylesheet" href="' +
+            href +
+            '" integrity="' +
+            sha384Integrity(css) +
+            '" crossorigin="anonymous">',
+        );
+        expect(plan.edits[0]?.content).toContain(snippet.trim());
+        if (selfHost)
+          expect(plan.files).toContainEqual({ path: local, content: css });
+      }
+    },
+  );
+
+  it.each(["soft", "default"] as const)(
+    "keeps %s after an interrupted run and skips the chooser on reruns",
+    async (template) => {
+      const { ports, files } = memoryPorts(site);
+      const chooseTemplate = vi.fn(() => Promise.resolve(template));
+      const options = { projectRoot: "/site", yes: false };
+      await initializeProject({ ...ports, chooseTemplate }, options);
+      expect(chooseTemplate).toHaveBeenCalledOnce();
+      const before = new Map(files);
+      files.delete(".opencookie-init.json");
+      await initializeProject({ ...ports, chooseTemplate }, options);
+      expect(files).toEqual(before);
+      await initializeProject(
+        { ...ports, chooseTemplate },
+        { ...options, template: "minimal" },
+      );
+      expect(chooseTemplate).toHaveBeenCalledOnce();
+      expect(ports.writeLine).toHaveBeenCalledWith(
+        expect.stringContaining("/templates/minimal.css"),
+      );
+      expect(files).toEqual(before);
+    },
+  );
+
+  it("cancels at end of input before confirming", async () => {
+    const { ports, files } = memoryPorts(site);
+    expect(
+      await initializeProject(
+        { ...ports, chooseTemplate: () => Promise.resolve(undefined) },
+        { projectRoot: "/site", yes: false },
+      ),
+    ).toEqual({ status: "cancelled" });
+    expect(ports.confirm).not.toHaveBeenCalled();
+    expect(files.size).toBe(1);
+  });
 });
