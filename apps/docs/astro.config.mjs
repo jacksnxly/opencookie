@@ -8,6 +8,7 @@ export default defineConfig({
   markdown: { processor: unified({ rehypePlugins: [guideMarkup] }) },
   integrations: [
     starlight({
+      disable404Route: true,
       title: "OpenCookie",
       description:
         "A self-hosted, typed consent runtime with explicit enforcement.",

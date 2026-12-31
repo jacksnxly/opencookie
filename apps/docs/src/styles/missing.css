@@ -1,0 +1,107 @@
+main:has(.missing-actions) {
+  max-width: var(--site-width);
+  margin-inline: auto;
+  padding: 0;
+}
+
+main:has(.missing-actions) > .content-panel {
+  padding: var(--edge);
+}
+
+.sl-container:has(.missing-actions) {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto auto 1fr auto;
+  max-width: none;
+  isolation: isolate;
+  --inset: clamp(1.25rem, 5vw, 5rem);
+  --stage-height: clamp(32rem, 60vh, 38rem);
+}
+
+.sl-container:has(.missing-actions)::before {
+  content: "";
+  grid-area: 1 / 1 / 5;
+  min-height: var(--stage-height);
+  background: var(--panel);
+  border-radius: var(--radius-panel);
+  z-index: -1;
+}
+
+.sl-container:has(.missing-actions) .hero {
+  grid-area: 2 / 1;
+  display: block;
+  padding: var(--inset) var(--inset) 0;
+}
+
+.sl-container:has(.missing-actions) .copy {
+  gap: 1.5rem;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.sl-container:has(.missing-actions) h1 {
+  font-size: clamp(2.85rem, 8vw, 7.4rem);
+  max-width: 6.5em;
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  line-height: 0.95;
+  text-wrap: balance;
+}
+
+.sl-container:has(.missing-actions) .tagline {
+  color: var(--quiet);
+  font-size: 1.125rem;
+  line-height: 1.42;
+}
+
+.sl-container:has(.missing-actions) .sl-markdown-content {
+  grid-area: 3 / 1;
+}
+
+.missing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--panel-gap);
+  padding: 0 var(--inset) var(--inset);
+}
+
+.missing-actions button {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.missing-actions button:hover {
+  background: color-mix(in srgb, var(--soft) 90%, var(--ink));
+}
+
+.missing-actions svg {
+  position: absolute;
+  top: calc(var(--stage-height) / 2);
+  right: 15%;
+  transform: translateY(-50%);
+  color: var(--demo-glyph);
+  width: min(16vw, 14rem);
+}
+
+@media (width < 44rem) {
+  .missing-actions svg {
+    position: static;
+    transform: none;
+    order: 1;
+    margin: 2rem auto 0;
+    flex-basis: 100%;
+    height: 8rem;
+    width: 7rem;
+  }
+}
+
+@media (width < 25rem) {
+  .missing-actions {
+    gap: 0.5rem;
+  }
+
+  .missing-actions .docs-button {
+    padding-inline: 0.75rem;
+    font-size: 0.9375rem;
+  }
+}
