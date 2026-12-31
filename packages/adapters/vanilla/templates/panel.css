@@ -19,13 +19,19 @@
 }
 @supports (color: light-dark(red, red)) {
   :where(.oc-root) {
-    --oc-ink: light-dark(#101010, #f8f8f6);
-    --oc-paper: light-dark(#fff, #191919);
-    --oc-muted: light-dark(#62625f, #bdbdb9);
+    /* Pass each pair together so production CSS compilers leave the
+       choice to the browser and the page's actual colour scheme. */
+    --oc-ink-pair: #101010, #f8f8f6;
+    --oc-paper-pair: #fff, #191919;
+    --oc-muted-pair: #62625f, #bdbdb9;
+    --oc-ink: light-dark(var(--oc-ink-pair));
+    --oc-paper: light-dark(var(--oc-paper-pair));
+    --oc-muted: light-dark(var(--oc-muted-pair));
   }
 }
 .oc-root {
   hyphens: auto;
+  hyphenate-limit-chars: 12 4 4;
   overflow-wrap: anywhere;
 }
 .oc-root .oc-bar,
@@ -139,6 +145,9 @@
   max-width: calc(100% - 2rem);
 }
 .oc-root .oc-meta {
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--oc-muted);
   margin-bottom: 0.5rem;
   font-weight: 500;
 }
@@ -243,6 +252,7 @@
   .oc-root .oc-btn--dismiss {
     position: static;
     justify-self: end;
+    margin-bottom: 0.5rem;
   }
   .oc-root .oc-bar-title {
     padding: 0;
