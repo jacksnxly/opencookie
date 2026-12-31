@@ -85,8 +85,9 @@ function message(error) {
   return error.message.split("\n")[0];
 }
 
-async function guideRoutes(dist) {
+export async function auditBuiltRoutes(browser, origin, dist) {
   const files = await readdir(dist, { recursive: true });
+  const issues = [];
   let count = 0;
   for (const file of files.sort()) {
     if (!file.endsWith(".html") || ["index.html", "404.html"].includes(file))
@@ -94,13 +95,11 @@ async function guideRoutes(dist) {
     count++;
     const html = await readFile(path.join(dist, file), "utf8");
     for (const attribute of ["data-title-panel", "data-column"]) {
-      if (!new RegExp(`<[^>]*\\s${attribute}(?:[\\s=>])`, "u").test(html)) {
-        console.error(`LOOK ERROR: /${file}: missing [${attribute}]`);
-        process.exitCode = 1;
-      }
+      if (!new RegExp(`<[^>]*\\s${attribute}(?:[\\s=>])`, "u").test(html))
+        issues.push(`/${file}: missing [${attribute}]`);
     }
   }
-  console.log(`LOOK guide layout: ${count} built content routes`);
+  return { issues, count, roundings: 0 };
 }
 
 export async function visit(browser, origin, kind, mode, width, shots) {
@@ -330,42 +329,44 @@ export async function visit(browser, origin, kind, mode, width, shots) {
   return { issues: [...new Set(issues)], roundings };
 }
 
-async function main() {
-  const {
-    values: { dist, only, shots },
-  } = parseArgs({
-    options: {
-      dist: {
-        type: "string",
-        default: path.resolve(import.meta.dirname, "../apps/docs/dist"),
-      },
-      only: { type: "string" },
-      shots: { type: "string" },
-    },
-  });
+export async function runLook({
+  dist,
+  only,
+  shots,
+  browser: sharedBrowser,
+  log = console.log,
+  error = console.error,
+}) {
+  let passed = true;
+  const reportError = (finding) => {
+    error("LOOK ERROR: " + finding);
+    passed = false;
+  };
   const kinds =
     only === undefined ? Object.keys(routes) : [...new Set(only.split(","))];
   for (const kind of kinds)
     if (!Object.hasOwn(routes, kind)) throw new Error("Unknown kind " + kind);
-  if (only === undefined || kinds.includes("playground"))
-    await guideRoutes(dist);
   if (shots) await mkdir(shots, { recursive: true });
   const server = await serve(dist);
-  let browser;
+  const browser = sharedBrowser ?? (await chromium.launch());
   try {
-    browser = await chromium.launch();
+    let roundings = 0;
+    if (only === undefined || kinds.includes("playground")) {
+      const audit = await auditBuiltRoutes(browser, server.origin, dist);
+      audit.issues.forEach(reportError);
+      roundings += audit.roundings;
+      log(`LOOK guide layout: ${audit.count} built content routes`);
+    }
     const jobs = kinds.flatMap((kind) =>
       modes.flatMap((mode) => widths.map((width) => ({ kind, mode, width }))),
     );
-    let roundings = 0;
     async function worker() {
       while (jobs.length) {
         const { kind, mode, width } = jobs.shift();
         const report = (issue) => {
-          console.error(
-            `LOOK ERROR: ${kind} ${mode} ${width}: ${issue.replaceAll(/\s+/gu, " ")}`,
+          reportError(
+            `${kind} ${mode} ${width}: ${issue.replaceAll(/\s+/gu, " ")}`,
           );
-          process.exitCode = 1;
         };
         try {
           const result = await visit(
@@ -385,18 +386,32 @@ async function main() {
     }
     await Promise.all(Array.from({ length: 4 }, worker));
     if (!roundings) {
-      console.error(
-        `LOOK ERROR: ${kinds[0]} light 390: zero roundings across run, html`,
-      );
-      process.exitCode = 1;
+      reportError(`${kinds[0]} light 390: zero roundings across run, html`);
     }
-    console.log(
+    log(
       `LOOK ${only === undefined ? "full" : "partial"}: ${kinds.length} page kinds, ${modes.length} modes, ${widths.length} widths, ${roundings} roundings`,
     );
+    return passed;
   } finally {
     server.close();
-    await browser?.close();
+    if (!sharedBrowser) await browser.close();
   }
+}
+
+async function main() {
+  const {
+    values: { dist, only, shots },
+  } = parseArgs({
+    options: {
+      dist: {
+        type: "string",
+        default: path.resolve(import.meta.dirname, "../apps/docs/dist"),
+      },
+      only: { type: "string" },
+      shots: { type: "string" },
+    },
+  });
+  if (!(await runLook({ dist, only, shots }))) process.exitCode = 1;
 }
 
 if (import.meta.main)
