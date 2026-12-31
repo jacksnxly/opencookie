@@ -17,7 +17,8 @@
   },
   "type": "module",
   "sideEffects": [
-    "./dist/auto.iife.js"
+    "./dist/auto.iife.js",
+    "./templates/*.css"
   ],
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
