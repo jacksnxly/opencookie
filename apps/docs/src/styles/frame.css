@@ -56,10 +56,6 @@ header.header {
   margin: 0;
 }
 
-.sidebar-content > .docs-section-links {
-  display: none;
-}
-
 .docs-button,
 .docs-header button[data-open-modal],
 .docs-header starlight-theme-select select {
@@ -158,11 +154,6 @@ header.header {
   color: var(--on-colour);
 }
 
-.sl-menu-button {
-  --corner-shape: var(--shape-pill);
-  box-shadow: none !important;
-}
-
 @media (width < 60rem) {
   .docs-header {
     gap: 0.6rem;
@@ -173,33 +164,13 @@ header.header {
   }
 
   .docs-header .docs-section-links,
+  .docs-header starlight-theme-select,
   .docs-header button[data-open-modal] span {
     display: none;
   }
 
-  .sidebar-content > .docs-section-links {
-    display: grid;
-    gap: 0.35rem;
-  }
-
   .docs-footer {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (width < 25rem) {
-  [data-has-sidebar] .docs-brand {
-    font-size: 1rem;
-    gap: 0.3rem;
-  }
-
-  [data-has-sidebar] .docs-header {
-    gap: 0.35rem;
-  }
-
-  [data-has-sidebar] .docs-header .docs-button,
-  [data-has-sidebar] .docs-header button[data-open-modal] {
-    padding-inline: 0.65rem;
   }
 }
 
@@ -217,12 +188,45 @@ header.header {
     width: 1.35rem;
   }
 
-  .docs-header .docs-button,
-  .docs-header button[data-open-modal] {
+  .docs-header .docs-button {
     padding-inline: 0.65rem;
   }
+}
 
-  .docs-header starlight-theme-select select {
-    width: 2rem;
-  }
+.guide-sidebar ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-sidebar-group {
+  margin: 1.45rem 0.85rem 0.25rem;
+  color: var(--quiet);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.guide-sidebar > ul > li:nth-child(-n + 2) .guide-sidebar-group {
+  margin-top: 0.4rem;
+}
+
+.guide-sidebar a {
+  --corner-shape: var(--shape-pill);
+  --pill-height: 2.15rem;
+  display: block;
+  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
+  padding: 0.36rem 0.85rem;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.guide-sidebar a:hover:not([aria-current]) {
+  background: var(--panel);
+}
+
+.guide-sidebar [aria-current="page"] {
+  font-weight: 500;
 }

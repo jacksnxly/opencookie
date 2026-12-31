@@ -1,0 +1,70 @@
+---
+import "../styles/menu.css";
+
+const { hasSidebar } = Astro.locals.starlightRoute;
+---
+
+<div class="page sl-flex">
+  <header class="header"><slot name="header" /></header>
+  {
+    hasSidebar && (
+      <nav
+        id="starlight__sidebar"
+        class="sidebar sidebar-pane print:hidden"
+        aria-label={Astro.locals.t("sidebarNav.accessibleLabel")}
+      >
+        <div class="sidebar-content sl-flex"><slot name="sidebar" /></div>
+      </nav>
+    )
+  }
+  <div class="main-frame"><slot /></div>
+</div>
+
+<style is:global>
+  /* Layout adapted from Starlight 0.43.4's PageFrame (MIT). */
+  @layer starlight.core {
+    .page {
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .page > .header {
+      position: fixed;
+      z-index: var(--sl-z-index-navbar);
+      inset: 0 0 auto;
+      height: var(--sl-nav-height);
+      padding-inline: var(--sl-nav-pad-x);
+      background: var(--sl-color-bg-nav);
+    }
+
+    .main-frame {
+      padding-top: calc(var(--sl-nav-height) + var(--sl-mobile-toc-height));
+      padding-inline-start: var(--sl-content-inline-start);
+    }
+
+    .sidebar-pane {
+      display: none;
+    }
+
+    @media (width >= 60rem) {
+      .sidebar-pane {
+        display: block;
+        position: fixed;
+        inset-block: var(--sl-nav-height) 0;
+        inset-inline-start: 0;
+        z-index: var(--sl-z-index-menu);
+        width: var(--sl-sidebar-width);
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        background: var(--sl-color-bg-sidebar);
+      }
+
+      .sidebar-content {
+        min-height: 100%;
+        flex-direction: column;
+        gap: 1rem;
+        padding: 1rem var(--sl-sidebar-pad-x);
+      }
+    }
+  }
+</style>

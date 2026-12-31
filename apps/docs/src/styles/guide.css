@@ -323,44 +323,6 @@
   letter-spacing: -0.02em;
 }
 
-.guide-sidebar ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.guide-sidebar-group {
-  margin: 1.45rem 0.85rem 0.25rem;
-  color: var(--quiet);
-  font-size: 0.8125rem;
-  font-weight: 500;
-}
-
-.guide-sidebar > ul > li:nth-child(-n + 2) .guide-sidebar-group {
-  margin-top: 0.4rem;
-}
-
-.guide-sidebar a {
-  --corner-shape: var(--shape-pill);
-  --pill-height: 2.15rem;
-  display: block;
-  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
-  padding: 0.36rem 0.85rem;
-  color: var(--ink);
-  font-size: 0.9375rem;
-  letter-spacing: -0.01em;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-}
-
-.guide-sidebar a:hover:not([aria-current]) {
-  background: var(--panel);
-}
-
-.guide-sidebar [aria-current="page"] {
-  font-weight: 500;
-}
-
 mobile-starlight-toc nav {
   top: var(--sl-nav-height);
   border: 0;

@@ -2,6 +2,7 @@
 import Search from "./Search.astro";
 import ThemeSelect from "@astrojs/starlight/components/ThemeSelect.astro";
 import SectionLinks from "./SectionLinks.astro";
+import Menu from "./Menu.astro";
 ---
 
 <nav class="docs-header" aria-label="Main">
@@ -19,7 +20,21 @@ import SectionLinks from "./SectionLinks.astro";
   <Search />
   <ThemeSelect />
   <a class="docs-button" href="/getting-started/">Install</a>
+  <button
+    class="docs-menu-button"
+    type="button"
+    aria-label="Menu"
+    aria-expanded="false"
+    aria-controls="docs-menu"
+    popovertarget="docs-menu"
+    data-menu-button
+  >
+    <svg viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M4 7h12M4 13h12" />
+    </svg>
+  </button>
 </nav>
+<Menu />
 <script is:inline>
   document.querySelector("site-search button[data-open-modal]")?.setAttribute("data-search-button", "");
 </script>
