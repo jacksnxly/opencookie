@@ -101,6 +101,10 @@
   color: var(--oc-ink);
 }
 
+.oc-root .oc-panel :is(.oc-btn--close, .oc-btn--withdraw, .oc-btn--quiet) {
+  background: var(--oc-row);
+}
+
 .oc-root .oc-btn.oc-btn--dismiss {
   top: 1.15rem;
   right: 1.25rem;
@@ -147,8 +151,11 @@
 
 .oc-root .oc-meta {
   margin-bottom: 0.5rem;
+  color: var(--oc-muted);
   font-size: 0.75rem;
   font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .oc-root .oc-purposes {

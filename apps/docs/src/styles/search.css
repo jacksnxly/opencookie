@@ -185,6 +185,7 @@ site-search .search-container,
   gap: 0.25rem 1rem;
   justify-content: space-between;
   align-items: baseline;
+  margin-bottom: 0.4rem;
   padding: 1.1rem var(--row-pad);
   border-radius: var(--radius-card);
   font-size: 1.25rem;
@@ -192,7 +193,7 @@ site-search .search-container,
   line-height: 1.35;
   font-weight: 500;
   color: var(--ink);
-  background: transparent;
+  background: var(--dialog-row);
   outline: none;
   scroll-margin: 0.25rem;
 }
@@ -245,7 +246,7 @@ site-search .search-container,
 }
 
 #starlight__search :is(.popular-pages a, .pagefind-ui__result-title, .pagefind-ui__result-nested):is(:hover, :focus-within) {
-  background: var(--soft);
+  background: color-mix(in srgb, var(--dialog-row) 90%, var(--ink));
   text-decoration: none;
 }
 
@@ -316,23 +317,6 @@ site-search .search-container,
   #starlight__search .popular-pages a {
     font-size: 1.125rem;
   }
-}
-
-:root[data-theme="dark"] #starlight__search :is(
-  .popular-pages a,
-  .pagefind-ui__result-inner > .pagefind-ui__result-title,
-  .pagefind-ui__result-nested
-) {
-  background: var(--dialog-row);
-  margin-bottom: 0.4rem;
-}
-
-:root[data-theme="dark"] #starlight__search :is(
-  .popular-pages a,
-  .pagefind-ui__result-title,
-  .pagefind-ui__result-nested
-):hover {
-  background: color-mix(in srgb, var(--dialog-row) 90%, var(--ink));
 }
 
 #starlight__search .popular-pages a:focus-visible {
