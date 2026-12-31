@@ -64,7 +64,12 @@ function site(region = "DE") {
   const writes: ((result: "fails" | "works") => void)[] = [];
   let count = 0;
   let durable: PersistedConsentState | null = null;
-  const behaviour = { cleans: true, down: false, holds: true };
+  const behaviour = {
+    cleans: true,
+    down: false,
+    holds: true,
+    reusesIds: false,
+  };
   const clock = { now: 1_000 };
   const equal = (expected: PersistedConsentState | null) =>
     durable === null || expected === null
@@ -113,7 +118,8 @@ function site(region = "DE") {
         await correcting;
       },
       consentDurationMs: 86_400_000,
-      idGenerator: (kind) => `${kind}-${String(++generated)}`,
+      idGenerator: (kind) =>
+        behaviour.reusesIds ? kind : `${kind}-${String(++generated)}`,
       now: () => clock.now,
       reconcile: async ({ runtime }) => {
         if (runtime.consentEvaluation.status === "expired") await expiring;
@@ -338,30 +344,37 @@ it("does not try an acceptance again after a refusal made since", async () => {
   expect(permitted(await load())).toEqual([]);
 });
 
-it("does not answer with another choice that is waiting by then", async () => {
-  const { behaviour, finish, holdCallback, load } = site();
-  const page = await load();
-  const before = page.savePreferences(["marketing"]);
-  await turn();
-  await finish("works");
-  await before;
+it.each([
+  { ids: "its own id", reusesIds: false },
+  { ids: "the same id", reusesIds: true },
+])(
+  "does not answer with another choice that is waiting by then with $ids",
+  async ({ reusesIds }) => {
+    const { behaviour, finish, holdCallback, load } = site();
+    behaviour.reusesIds = reusesIds;
+    const page = await load();
+    const before = page.savePreferences(["marketing"]);
+    await turn();
+    await finish("works");
+    await before;
 
-  const first = page.savePreferences(["analytics"]);
-  await turn();
-  const second = page.savePreferences(["analytics"]);
-  await turn();
-  const release = holdCallback();
-  behaviour.cleans = false;
-  await finish("fails");
-  const newer = page.savePreferences(["marketing"]);
-  await turn();
-  release();
+    const first = page.savePreferences(["analytics"]);
+    await turn();
+    const second = page.savePreferences(["analytics"]);
+    await turn();
+    const release = holdCallback();
+    behaviour.cleans = false;
+    await finish("fails");
+    const newer = page.savePreferences(["marketing"]);
+    await turn();
+    release();
 
-  await expect(newer).resolves.toMatchObject({ outcome: "committed" });
-  await expect(first).resolves.toMatchObject({ outcome: "pending" });
-  await expect(second).resolves.toMatchObject({ outcome: "pending" });
-  expect(permitted(page)).toEqual(["marketing"]);
-});
+    await expect(newer).resolves.toMatchObject({ outcome: "committed" });
+    await expect(first).resolves.toMatchObject({ outcome: "pending" });
+    await expect(second).resolves.toMatchObject({ outcome: "pending" });
+    expect(permitted(page)).toEqual(["marketing"]);
+  },
+);
 
 it("leaves no error unhandled when a repeated choice fails after an expiry answered it", async () => {
   const { behaviour, clock, holdExpiry, load } = site();
