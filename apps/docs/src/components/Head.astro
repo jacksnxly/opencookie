@@ -1,9 +1,12 @@
 ---
 import DefaultHead from "@astrojs/starlight/components/Head.astro";
 import latinFont from "@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2?url&no-inline";
+import guideStyles from "../styles/guide.css?url&no-inline";
+import { isGuidePath } from "../site";
 ---
 
 <DefaultHead />
+{isGuidePath(Astro.url.pathname) && <link rel="stylesheet" href={guideStyles} />}
 <link rel="preload" href={latinFont} as="font" type="font/woff2" crossorigin="anonymous" />
 <meta name="theme-color" />
 <script is:inline>

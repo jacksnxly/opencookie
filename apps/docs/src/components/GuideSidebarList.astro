@@ -1,0 +1,27 @@
+---
+import { Badge } from "@astrojs/starlight/components";
+
+interface Props {
+  entries: App.Locals["starlightRoute"]["sidebar"];
+}
+
+const { entries } = Astro.props;
+---
+
+<ul role="list">
+  {entries.map((entry) => (
+    <li>
+      {entry.type === "group" ? (
+        <>
+          <p class="guide-sidebar-group">{entry.label}</p>
+          <Astro.self entries={entry.entries} />
+        </>
+      ) : (
+        <a {...entry.attrs} href={entry.href} aria-current={entry.isCurrent ? "page" : undefined}>
+          {entry.label}
+          {entry.badge && <Badge text={entry.badge.text} variant={entry.badge.variant} class={entry.badge.class} />}
+        </a>
+      )}
+    </li>
+  ))}
+</ul>

@@ -1,0 +1,10 @@
+---
+import DefaultMarkdownContent from "@astrojs/starlight/components/MarkdownContent.astro";
+import { isGuidePath } from "../site";
+---
+
+{isGuidePath(Astro.url.pathname) ? (
+  <div data-column><DefaultMarkdownContent><slot /></DefaultMarkdownContent></div>
+) : (
+  <DefaultMarkdownContent><slot /></DefaultMarkdownContent>
+)}

@@ -26,6 +26,11 @@
   --panel-gap: 0.75rem;
   --panel-padding: 1.5rem;
   --site-width: 90rem;
+  --guide-column: 50rem;
+  --guide-body-size: 1.0625rem;
+  --guide-caution: #754400;
+  --guide-danger: #9c2524;
+  --guide-tip: #0c6b4a;
 
   --sl-font: "Host Grotesk", "Host Grotesk Fallback";
   --sl-font-mono: "Geist Mono", "Geist Mono Fallback";
@@ -67,6 +72,9 @@
   --button: #f4f4f1;
   --button-ink: #101010;
   --demo-glyph: #444440;
+  --guide-caution: #ffd24d;
+  --guide-danger: #ff9a84;
+  --guide-tip: #82dbb6;
 }
 
 @media (width < 60rem) {

@@ -1,7 +1,40 @@
 ---
 import DefaultSidebar from "@astrojs/starlight/components/Sidebar.astro";
+import GuideSidebarList from "./GuideSidebarList.astro";
 import SectionLinks from "./SectionLinks.astro";
+import { isGuidePath } from "../site";
+
+const { sidebar } = Astro.locals.starlightRoute;
 ---
 
 <SectionLinks />
-<DefaultSidebar />
+{isGuidePath(Astro.url.pathname) ? (
+  <div class="guide-sidebar">
+    <GuideSidebarList entries={sidebar} />
+  </div>
+) : <DefaultSidebar />}
+
+<script is:inline>
+  (() => {
+    const scroller = document.getElementById("starlight__sidebar");
+    if (!scroller?.querySelector(".guide-sidebar")) return;
+    const desktop = matchMedia("(min-width: 50rem)");
+    const key = "opencookie.docs-sidebar-scroll";
+    if (desktop.matches) {
+      try {
+        scroller.scrollTop = Number(sessionStorage.getItem(key)) || 0;
+      } catch {
+        // Navigation still works in browsers that restrict Web Storage.
+      }
+    }
+    addEventListener("pagehide", () => {
+      if (desktop.matches) {
+        try {
+          sessionStorage.setItem(key, String(scroller.scrollTop));
+        } catch {
+          // Scroll restoration is optional.
+        }
+      }
+    });
+  })();
+</script>

@@ -1417,3 +1417,44 @@ test("demos stay asleep until both permission and artwork exist, and sleep again
     await window.happyDOM.close();
   }
 });
+
+test("guide markup retains content while making tables scrollable and command lists readable", async () => {
+  const { guideMarkup } = await import("../apps/docs/guide-markup.mjs");
+  const element = (tagName, children = []) => ({
+    type: "element",
+    tagName,
+    properties: {},
+    children,
+  });
+  const text = (value) => ({ type: "text", value });
+  const heading = element("h2", [text("Existing heading")]);
+  heading.properties.id = "existing-heading";
+  const table = element("table");
+  const command = element("code", [text("pnpm install")]);
+  const commandItem = element("li", [text("Install: "), command]);
+  const commands = element("ul", [commandItem]);
+  const plainList = element("ul", [element("li", [text("Use "), command])]);
+  const title = { name: "title", value: "Keep it local" };
+  const aside = {
+    type: "mdxJsxFlowElement",
+    name: "Aside",
+    attributes: [{ name: "type", value: "caution" }, title],
+    children: [],
+  };
+  const tree = {
+    type: "root",
+    children: [heading, table, commands, plainList, aside],
+  };
+  guideMarkup()(tree, {
+    path: "/app/src/content/docs/getting-started/nuxt.mdx",
+  });
+
+  assert.equal(heading.properties.id, "existing-heading");
+  assert.equal(tree.children[1].properties.tabIndex, 0);
+  assert.equal(tree.children[1].children[0], table);
+  assert.deepEqual(commands.properties.className, ["guide-commands"]);
+  assert.equal(commandItem.children[0].children[0].value, "Install: ");
+  assert.equal(commandItem.children[1], command);
+  assert.deepEqual(plainList.properties, {});
+  assert.equal(title.value, "Caution · Keep it local");
+});

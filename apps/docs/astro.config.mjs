@@ -1,8 +1,11 @@
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
+import { unified } from "@astrojs/markdown-remark";
+import { guideMarkup } from "./guide-markup.mjs";
 
 export default defineConfig({
   site: "https://docs.opencookie.dev",
+  markdown: { processor: unified({ rehypePlugins: [guideMarkup] }) },
   integrations: [
     starlight({
       title: "OpenCookie",
@@ -13,6 +16,7 @@ export default defineConfig({
         Footer: "./src/components/Footer.astro",
         Head: "./src/components/Head.astro",
         Header: "./src/components/Header.astro",
+        MarkdownContent: "./src/components/MarkdownContent.astro",
         PageTitle: "./src/components/PageTitle.astro",
         Sidebar: "./src/components/Sidebar.astro",
       },
