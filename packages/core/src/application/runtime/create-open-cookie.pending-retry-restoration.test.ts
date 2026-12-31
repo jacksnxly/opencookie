@@ -726,10 +726,10 @@ describe("createOpenCookie pending grant retry and restoration", () => {
   });
 
   it.each([
-    ["comes back", 2, "committed"],
+    ["comes back", 1, "committed"],
     ["stays broken", Number.POSITIVE_INFINITY, "pending"],
   ] as const)(
-    "gives a repeated stored choice one try of its own after a failing restore when the signal %s",
+    "sends the signal once more, not once per choice, for a stored choice repeated during a failing restore when the signal %s",
     async (_signal, failures, outcome) => {
       const active = grantRecord();
       const memory = exactStateStore({ record: active });
@@ -763,11 +763,11 @@ describe("createOpenCookie pending grant retry and restoration", () => {
       await initialization;
       const results = await Promise.all(choices);
       expect(results.map((result) => result.outcome)).toEqual([
-        "pending",
+        outcome,
         outcome,
       ]);
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(allowed).toBe(3);
+      expect(allowed).toBe(2);
       expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual(
         outcome === "committed" ? ["analytics", "personalization"] : [],
       );
