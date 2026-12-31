@@ -163,6 +163,12 @@ focus ring.
 | `soft`    | Rounded card, soft shadow, the page's own type              |
 | `minimal` | Flat sheet along the bottom edge, the page's own type       |
 
+On a fresh site, `opencookie init` offers these looks in a menu. Enter,
+`--yes` and non-terminal runs select `panel`. Use `--template minimal` to
+choose a look directly or `--template default` for the built-in card.
+To switch later, run init with the new name for the import or link to put
+in place of the old one. Init leaves an existing setup alone.
+
 In an application that bundles CSS:
 
 <RunnableSample id="template-import" display="template" title="main.ts" />
