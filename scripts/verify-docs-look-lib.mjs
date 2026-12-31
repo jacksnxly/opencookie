@@ -498,6 +498,20 @@ export async function idle(page) {
 export async function demo(page, files, running, label) {
   const issues = [];
   const expected = running ? "running" : "asleep";
+  if (running) {
+    // The scripts can finish after the document is idle. Check the artwork
+    // state, and keep the per-demo diagnostics if it never arrives.
+    await page
+      .waitForFunction(
+        () =>
+          document.querySelectorAll(
+            '[data-stage] [data-demo][data-state="running"]',
+          ).length === 4,
+        undefined,
+        { timeout: 2000 },
+      )
+      .catch(() => undefined);
+  }
   for (const name of ["video", "map", "statistics", "marketing"]) {
     const selector = '[data-demo="' + name + '"]';
     const state = await page
