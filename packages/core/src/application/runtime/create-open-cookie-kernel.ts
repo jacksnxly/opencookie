@@ -3820,11 +3820,11 @@ export function createOpenCookieKernel(
     });
     return plan.completion;
   };
-  // Asked for again while it is still under way. When that one ends unsaved,
-  // this one tries once more, unless another choice is waiting by then: a retry
-  // keeps its choice, a new one brings its own, even when a site gives both the
-  // same id. One that joins such a try gets no other (`itself`): a site that
-  // repeats it on every failure would never stop.
+  // Asked for again while it is still under way. When its save fails, this one
+  // tries once more, unless another choice is waiting by then: a retry keeps its
+  // choice, a new one brings its own, even when a site gives both the same id. A
+  // failed signal is only reported. One that joins such a try gets no other
+  // (`itself`): a site that repeats it on every failure would never stop.
   const retry = (
     attempt: Attempt,
     itself?: boolean,
@@ -3839,7 +3839,8 @@ export function createOpenCookieKernel(
       return itself || attempt.T
         ? joined
         : joined.then((result) =>
-            result.outcome === "pending" && pending?.c === attempt.c
+            snapshot.pendingGrant?.phase === "persistence" &&
+            pending?.c === attempt.c
               ? retry(pending, true)
               : result,
           );
@@ -3854,13 +3855,7 @@ export function createOpenCookieKernel(
       await initialize();
       if (initializationPending) return initializationPending;
     }
-    // Only a failed save is tried once more. A failed signal is reported.
-    return pending
-      ? retry(
-          pending,
-          !!pending.q && snapshot.pendingGrant?.phase !== "persistence",
-        )
-      : noPending();
+    return pending ? retry(pending) : noPending();
   };
   const settleStuck = async (flag: "I" | "S") => {
     const stuck = pending;
