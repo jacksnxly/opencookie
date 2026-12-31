@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   collectDocsContractIssues,
+  collectDocsBuildCommandIssues,
   collectInternalLinkIssues,
   collectPageStructureIssues,
 } from "./verify-docs-lib.mjs";
@@ -59,6 +60,14 @@ if (currentApi !== expectedApi) {
   issues.push("Generated API reference does not match package snapshots.");
 }
 issues.push(...(await collectInternalLinkIssues(distRoot)));
+issues.push(
+  ...collectDocsBuildCommandIssues(
+    JSON.parse(
+      await readFile(path.join(repoRoot, "apps/docs/package.json"), "utf8"),
+    ),
+    await readFile(path.join(repoRoot, "docs/tooling/DOCS-SITE.md"), "utf8"),
+  ),
+);
 issues.push(
   ...(await collectPageStructureIssues(distRoot, requiredBuiltRoutes)),
 );
