@@ -318,6 +318,7 @@ export async function buttons(page) {
         const s = getComputedStyle(e),
           { width, height } = e.getBoundingClientRect();
         const props = [
+          "font-family",
           "font-size",
           "font-weight",
           "color",
@@ -385,7 +386,7 @@ export async function motion(page, film) {
         .locator("canvas")
         .evaluateAll((nodes) => nodes.map((c) => c.toDataURL()));
     const first = await read();
-    await page.waitForTimeout(300);
+    await idle(page);
     if (!first.length || JSON.stringify(first) !== JSON.stringify(await read()))
       issues.push("motion missing or moving film, canvas");
   }
@@ -451,6 +452,44 @@ export async function returningStage(page, answered, early) {
     cls < 0.02
     ? []
     : ["returning visitor stage shifted, [data-stage]"];
+}
+
+export async function captureStageBeforeRuntime(page, navigate) {
+  let early;
+  await page.route(
+    /\/_astro\/index\.astro_astro_type_script[^/]*\.js$/u,
+    async (route) => {
+      try {
+        await page
+          .locator(".start-section")
+          .first()
+          .waitFor({ state: "attached" });
+        await idle(page);
+        early = await stage(page);
+      } finally {
+        await route.continue();
+      }
+    },
+    { times: 1 },
+  );
+  await navigate();
+  return early;
+}
+
+export async function invalidStoredChoice(page, initial, early) {
+  const issues = [];
+  const settled = await stage(page);
+  if (
+    !early ||
+    !initial ||
+    !settled ||
+    Math.abs(initial.height - early.height) > 1 ||
+    Math.abs(early.height - settled.height) > 1
+  )
+    issues.push("invalid stored choice shifted, [data-stage]");
+  if (!(await choice(page, true).isVisible()))
+    issues.push("invalid stored choice did not reopen the window");
+  return issues;
 }
 
 export async function decisionCopy(page, expected) {
