@@ -1,14 +1,6 @@
-import {
-  decisionStoreClearPrecondition,
-  decisionStorePreconditionFailure,
-  type DecisionStore,
-  type DecisionStoreConditionalClearResult,
-  type DecisionStoreWriteResult,
-} from "../../application/persistence/persist-grant.js";
-import type {
-  DecisionStoreReadResult,
-  PersistedConsentState,
-} from "../../application/runtime/initialize-consent.js";
+import type { DecisionStore } from "../../application/persistence/persist-grant.js";
+import type { DecisionStoreReadResult } from "../../application/runtime/initialize-consent.js";
+import { browserDecisionStore } from "./browser-decision-store.js";
 import { candidates, COOKIE_NAME } from "./cookie-header.js";
 import {
   decodeDecisionRecordEnvelope,
@@ -58,20 +50,8 @@ export interface CookieDecisionStore extends DecisionStore {
 }
 
 interface CookieStoreSnapshot {
-  readonly encodedValue: string | undefined;
+  readonly raw: string | undefined;
   readonly result: DecisionStoreReadResult;
-}
-
-function promiseFrom<Result>(operation: () => Result): Promise<Result> {
-  try {
-    return Promise.resolve(operation());
-  } catch (error) {
-    return Promise.reject(
-      error instanceof Error
-        ? error
-        : new Error("Decision cookie operation failed."),
-    );
-  }
 }
 
 interface CookieScope {
@@ -363,16 +343,16 @@ function createValidatedCookieDecisionStore(
       matches = candidates(options.jar.read(), options.key);
     } catch {
       return {
-        encodedValue: undefined,
+        raw: undefined,
         result: { reason: "read-failed", status: "invalid" },
       };
     }
     if (matches.length === 0) {
-      return { encodedValue: undefined, result: { status: "missing" } };
+      return { raw: undefined, result: { status: "missing" } };
     }
     if (matches.length > 1) {
       return {
-        encodedValue: undefined,
+        raw: undefined,
         result: {
           candidateCount: matches.length,
           status: "ambiguous-duplicate",
@@ -382,7 +362,7 @@ function createValidatedCookieDecisionStore(
 
     try {
       return {
-        encodedValue: matches[0],
+        raw: matches[0],
         result: decodeDecisionRecordEnvelope(
           decodeURIComponent(matches[0] ?? ""),
           options.schemaVersion,
@@ -390,14 +370,10 @@ function createValidatedCookieDecisionStore(
       };
     } catch {
       return {
-        encodedValue: matches[0],
+        raw: matches[0],
         result: { reason: "malformed-json", status: "invalid" },
       };
     }
-  }
-
-  function read(): Promise<DecisionStoreReadResult> {
-    return Promise.resolve(inspect().result);
   }
 
   function writeValue(value: string | undefined): void {
@@ -408,64 +384,26 @@ function createValidatedCookieDecisionStore(
     );
   }
 
-  return Object.freeze({
-    clear(): Promise<void> {
-      return promiseFrom(() => {
-        writeValue(undefined);
-        if (candidates(options.jar.read(), options.key).length !== 0) {
-          throw new Error("Decision cookie clear was not confirmed.");
-        }
-      });
+  return browserDecisionStore(
+    inspect,
+    (value) => {
+      const current = candidates(options.jar.read(), options.key);
+      return value === null
+        ? current.length === 0
+        : current.length === 1 && current[0] === value;
     },
-    clearIfCurrent(
-      expected: PersistedConsentState,
-    ): Promise<DecisionStoreConditionalClearResult> {
-      return promiseFrom<DecisionStoreConditionalClearResult>(() => {
-        const snapshot = inspect();
-        const failure = decisionStoreClearPrecondition(
-          snapshot.result,
-          expected,
-        );
-        if (failure) return failure;
-        const current = candidates(options.jar.read(), options.key);
-        if (current.length !== 1 || current[0] !== snapshot.encodedValue) {
-          return "readback-mismatch";
-        }
-        writeValue(undefined);
-        return candidates(options.jar.read(), options.key).length === 0
-          ? "cleared"
-          : "readback-mismatch";
-      });
+    (candidate) => {
+      const value = encodeURIComponent(
+        encodeDecisionRecordEnvelope(candidate, options.schemaVersion),
+      );
+      writeValue(value);
+      return value;
     },
-    compareAndSet(
-      expected: PersistedConsentState | null,
-      candidate: PersistedConsentState,
-    ): Promise<DecisionStoreWriteResult> {
-      return promiseFrom<DecisionStoreWriteResult>(() => {
-        const snapshot = inspect();
-        const current = snapshot.result;
-        const failure = decisionStorePreconditionFailure(current, expected);
-        if (failure) return { status: failure };
-
-        const value = encodeURIComponent(
-          encodeDecisionRecordEnvelope(candidate, options.schemaVersion),
-        );
-        writeValue(value);
-
-        let writtenValues: string[];
-        try {
-          writtenValues = candidates(options.jar.read(), options.key);
-        } catch {
-          return { status: "readback-mismatch" };
-        }
-        if (writtenValues.length === 1 && writtenValues[0] === value) {
-          return { status: "written" };
-        }
-        return { status: "readback-mismatch" };
-      });
+    () => {
+      writeValue(undefined);
     },
-    read,
-  });
+    "cookie",
+  );
 }
 
 /** @public */

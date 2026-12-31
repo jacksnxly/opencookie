@@ -455,6 +455,17 @@ interface EstablishedGoogleConsentMode {
   readonly signals: GoogleSignalMapping;
 }
 
+function requireGoogleSent(
+  status: ReturnType<GoogleConsentModeBroadcaster["update"]>["status"],
+  operation: "defaults" | "update",
+): void {
+  if (status !== "sent") {
+    throw new Error(
+      `Google Consent Mode ${operation} failed with status ${status}.`,
+    );
+  }
+}
+
 /**
  * Sends the denied default as soon as the page is known. Google applies no
  * restriction to a consent type nobody has set, so it precedes every check
@@ -465,12 +476,7 @@ function establishGoogleConsentMode(
 ): EstablishedGoogleConsentMode | undefined {
   if (configured === undefined) return undefined;
   const broadcaster = createGoogleConsentModeBroadcaster(configured);
-  const defaults = broadcaster.establishDeniedDefaults();
-  if (defaults.status !== "sent") {
-    throw new Error(
-      `Google Consent Mode defaults failed with status ${defaults.status}.`,
-    );
-  }
+  requireGoogleSent(broadcaster.establishDeniedDefaults().status, "defaults");
   return { broadcaster, signals: captureGoogleSignals(configured) };
 }
 
@@ -478,12 +484,7 @@ function requireGoogleBroadcast(
   broadcaster: GoogleConsentModeBroadcaster,
   state: GoogleConsentModeState,
 ): void {
-  const result = broadcaster.update(state);
-  if (result.status !== "sent") {
-    throw new Error(
-      `Google Consent Mode update failed with status ${result.status}.`,
-    );
-  }
+  requireGoogleSent(broadcaster.update(state).status, "update");
 }
 
 /** The snapshot of a policy passed as a definition, or of the starter one. */
