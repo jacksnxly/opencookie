@@ -27,7 +27,7 @@ const french: VanillaOpenCookieCopy = {
   notControlled: "Non contrôlé par ces choix",
   open: "Choix de confidentialité",
   persistenceFailure:
-    "Votre choix n'a pas pu être enregistré. Aucun autre service facultatif n'a été activé. Nous pourrons vous redemander votre choix lors de votre prochaine visite.",
+    "Votre choix n'a pas pu être enregistré. Aucun autre service facultatif n'a été activé ici. La page suivante ne connaîtra peut-être pas votre choix.",
   rejectAll: "Tout refuser",
   requires: "Nécessite",
   restricted: "Bloqué par le signal de confidentialité de votre navigateur.",

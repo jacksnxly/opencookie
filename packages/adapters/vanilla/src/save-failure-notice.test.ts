@@ -132,13 +132,22 @@ describe("the notice after a failed save", () => {
         expect(tab.permitted()).toEqual(permitted);
         expect(tab.stored() !== null).toBe(keepsEarlier);
         expect(tab.notice()).toBe(
-          "We could not save your choice. No additional optional services were enabled. We may ask you again on your next visit.",
+          "We could not save your choice. No additional optional services were enabled here. The next page may not know your choice.",
         );
       } finally {
         tab.close();
       }
     },
   );
+
+  it("allows for a choice that survives a reported failure in German", () => {
+    expect(VANILLA_COPY_DE.persistenceFailure).toContain(
+      "Die nächste Seite kennt Ihre Auswahl möglicherweise nicht.",
+    );
+    expect(VANILLA_COPY_DE_DU.persistenceFailure).toContain(
+      "Die nächste Seite kennt deine Auswahl möglicherweise nicht.",
+    );
+  });
 
   it("does not say in any language that an earlier choice still applies", () => {
     expect(VANILLA_COPY_EN.persistenceFailure).not.toMatch(/remain|effect/u);
