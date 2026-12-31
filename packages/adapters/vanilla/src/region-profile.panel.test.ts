@@ -72,7 +72,7 @@ const SCRIPTS = [
 const PURPOSE_STORES = { analytics: ["local:an_*"] };
 
 const PERSISTENCE_FAILURE =
-  "We could not save your choice. No additional optional services were enabled. We may ask you again on your next visit.";
+  "We could not save your choice. No additional optional services were enabled here. The next page may not know your choice.";
 
 const settle = async (turns = 3) => {
   for (let turn = 0; turn < turns; turn += 1) {

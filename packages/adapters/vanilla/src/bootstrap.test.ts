@@ -1735,6 +1735,8 @@ describe("bootstrapOpenCookie", () => {
     );
     expect(reject).not.toBeNull();
     if (reject === null) throw new Error("The rejection must be retryable.");
+    // The refusal already holds on this page; only saving it is repeated.
+    expect(reject.textContent).toBe("Try saving again");
 
     writeAvailable = true;
     reject.focus();

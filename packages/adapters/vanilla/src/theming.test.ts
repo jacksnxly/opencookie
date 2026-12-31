@@ -82,9 +82,8 @@ describe("consumer token overrides", () => {
   });
 
   it("never paints text on the accent with a hardcoded colour", async () => {
-    const onAccent = /\.oc-alert,\.oc-btn--choice\{[^{}]*\}/u.exec(
-      await readStylesheet(),
-    );
+    const onAccent = /\.oc-btn--choice\{[^{}]*\}/u.exec(await readStylesheet());
+    expect(onAccent?.[0]).toContain("var(--oc-accent)");
     expect(onAccent?.[0]).not.toMatch(/color:#[0-9a-f]{3,8}/iu);
   });
 });
