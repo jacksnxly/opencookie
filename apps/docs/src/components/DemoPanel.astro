@@ -1,0 +1,44 @@
+---
+import { demonstrations, type Demonstration } from "../start/options";
+
+interface Props {
+  demo: Demonstration;
+}
+
+const { demo } = Astro.props;
+const { file, name } = demonstrations[demo];
+---
+
+<div class="demo-panel" data-demo={demo} data-state="asleep">
+  <div class="demo-art" data-draw={demo} aria-hidden="true"></div>
+  <div class="demo-glyph" aria-hidden="true">
+    {demo === "video" && (
+      <svg viewBox="0 0 36 40" fill="currentColor" stroke="currentColor" stroke-width="5" stroke-linejoin="round">
+        <path d="M4 4v32l28-16Z" />
+      </svg>
+    )}
+    {demo === "map" && (
+      <svg viewBox="0 0 32 40" fill="currentColor" fill-rule="evenodd">
+        <path d="M16 0C6 0 0 7 0 15.500 0 26 16 40 16 40s16-14 16-24.500C32 7 26 0 16 0Zm0 21a6 6 0 1 1 0-12 6 6 0 0 1 0 12Z" />
+      </svg>
+    )}
+    {demo === "statistics" && (
+      <svg viewBox="0 0 44 40" fill="currentColor">
+        <rect x="0" y="22" width="9" height="18" rx="3" />
+        <rect x="12" y="12" width="9" height="28" rx="3" />
+        <rect x="24" y="17" width="9" height="23" rx="3" />
+        <rect x="36" y="0" width="8" height="40" rx="3" />
+      </svg>
+    )}
+    {demo === "marketing" && (
+      <svg viewBox="0 0 48 40" fill="currentColor">
+        <path d="M0 14c0-2 2-3 4-3h12L38 0v36L16 27h-2l3 11c0 1-1 2-2 2h-5c-1 0-2-1-2-2L5 27H4c-2 0-4-1-4-3Zm42-3c4 2 6 4 6 8s-2 6-6 8Z" />
+      </svg>
+    )}
+  </div>
+  <div class="demo-label">
+    <span>{file}</span>
+    <span class="demo-status" data-state-text>asleep</span>
+  </div>
+  <p class="demo-name">{name}</p>
+</div>

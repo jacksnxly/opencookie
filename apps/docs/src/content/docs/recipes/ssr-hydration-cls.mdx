@@ -6,7 +6,11 @@ description: Use a deterministic server snapshot and a stable host to avoid hydr
 import { Steps } from '@astrojs/starlight/components';
 import RunnableSample from '../../../components/RunnableSample.astro';
 
-OpenCookie construction performs no storage or browser access. The first server and client render can use the same uninitialized snapshot.
+OpenCookie construction is SSR-safe. Browser storage is read only when the host calls `initialize()`.
+
+<RunnableSample id="core-client" title="create-consent-client.ts" />
+
+The first server and client render can use the same uninitialized snapshot.
 
 <RunnableSample id="ssr-snapshot" title="server-state.ts" />
 

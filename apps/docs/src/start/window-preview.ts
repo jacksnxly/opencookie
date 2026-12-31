@@ -1,0 +1,40 @@
+import { bootstrapOpenCookie } from "@opencookie-dev/vanilla";
+import { Window } from "happy-dom";
+import { options } from "./options";
+
+export async function renderWindowPreview() {
+  const window = new Window({ url: "https://docs.opencookie.dev/" });
+  try {
+    const mounted = bootstrapOpenCookie({
+      ...options,
+      document: window.document as unknown as Document,
+      copy: {
+        ...options.copy,
+        title: "Your choice",
+        description:
+          "We only load these extras if you say yes. You can change your mind at any time.",
+      },
+    });
+    try {
+      await mounted.ready;
+      const bar = window.document.querySelector(".oc-bar");
+      if (!bar) throw new Error("The runtime did not render a preview bar.");
+
+      // The image alternative labels the entire picture. The live window
+      // alone owns dialog semantics, actions and element IDs.
+      bar.removeAttribute("role");
+      bar.removeAttribute("aria-labelledby");
+      bar.removeAttribute("aria-describedby");
+      bar.removeAttribute("tabindex");
+      for (const element of bar.querySelectorAll("[id], [data-oc-action]")) {
+        element.removeAttribute("id");
+        element.removeAttribute("data-oc-action");
+      }
+      return bar.outerHTML;
+    } finally {
+      mounted.destroy();
+    }
+  } finally {
+    await window.happyDOM.close();
+  }
+}
