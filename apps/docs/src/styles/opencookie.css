@@ -123,6 +123,7 @@ header.header {
   border-radius: 0;
   font-weight: 800;
   box-shadow: 5px 5px 0 var(--oc-ink);
+  padding-inline: 1.25rem;
 }
 
 .hero .actions a:hover {
