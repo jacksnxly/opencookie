@@ -1,0 +1,319 @@
+site-search dialog {
+  --inset: clamp(1.25rem, 3vw, 2rem);
+  margin: min(10vh, 6rem) auto auto;
+  width: calc(100% - 2 * var(--edge));
+  max-width: 800px;
+  height: min(80dvh, 42rem);
+  min-height: 0;
+  max-height: 80dvh;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: var(--page);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+site-search dialog::backdrop {
+  background: rgb(5 5 5 / 48%);
+  backdrop-filter: none;
+}
+
+site-search .dialog-frame {
+  overflow: hidden;
+  padding: var(--inset);
+  gap: 0;
+  min-width: 0;
+}
+
+site-search [data-close-modal] {
+  --corner-shape: var(--shape-pill);
+  top: var(--inset);
+  height: var(--pill-height);
+  min-height: var(--pill-height);
+  padding-inline: 1rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
+  background: var(--soft);
+}
+
+site-search .search-container,
+#starlight__search,
+#starlight__search .pagefind-ui,
+#starlight__search .pagefind-ui__form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+#starlight__search {
+  --pagefind-ui-font: var(--sl-font);
+  --pagefind-ui-text: var(--ink);
+  --pagefind-ui-background: var(--page);
+  --pagefind-ui-border: var(--soft);
+  --pagefind-ui-border-width: 0;
+  --sl-search-cancel-space: 0px;
+  --row-pad: 1.25rem;
+  --field-height: 4.25rem;
+  line-height: 1.4;
+}
+
+#starlight__search .pagefind-ui__form::before {
+  top: calc(var(--field-height) / 2 - 0.675rem);
+  left: 0.35rem;
+  width: 1.35rem;
+  height: 1.35rem;
+  background: var(--quiet);
+}
+
+#starlight__search .pagefind-ui__search-input {
+  width: calc(100% - var(--sl-search-cancel-space));
+  box-sizing: border-box;
+  height: var(--field-height);
+  flex: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.5rem;
+  letter-spacing: -0.025em;
+  padding-inline-start: 2.5rem;
+  /* Pagefind measures its clear button and applies that padding inline. */
+  padding-inline-end: var(--pill-height) !important;
+  outline: none;
+  box-shadow: inset 0 -1px var(--soft);
+}
+
+#starlight__search .pagefind-ui__search-input::placeholder {
+  color: var(--quiet);
+}
+
+#starlight__search .pagefind-ui__search-input:focus {
+  box-shadow: inset 0 -3px var(--ink);
+}
+
+#starlight__search input:placeholder-shown + .pagefind-ui__search-clear {
+  display: none;
+}
+
+#starlight__search .pagefind-ui__search-clear {
+  top: calc((var(--field-height) - var(--pill-height)) / 2);
+  width: var(--pill-height);
+  height: var(--pill-height);
+  border-radius: var(--radius-card);
+  color: var(--ink);
+}
+
+#starlight__search .pagefind-ui__search-clear:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+#starlight__search .pagefind-ui__search-clear:hover {
+  background: var(--soft);
+}
+
+#starlight__search .pagefind-ui__drawer,
+#starlight__search .popular-pages {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  align-content: flex-start;
+  margin-top: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#starlight__search:has(input:not(:placeholder-shown)) .popular-pages,
+#starlight__search:has(input:placeholder-shown) .pagefind-ui__drawer {
+  display: none;
+}
+
+#starlight__search .popular-pages p,
+#starlight__search .pagefind-ui__message {
+  padding: 1rem var(--row-pad);
+  margin: 0;
+  display: block;
+  overflow-wrap: anywhere;
+  font: inherit;
+  height: auto;
+  font-size: 0.9375rem;
+  color: var(--quiet);
+}
+
+#starlight__search .pagefind-ui:has(input:placeholder-shown) {
+  flex: none;
+}
+
+#starlight__search .pagefind-ui__results-area {
+  min-width: 0;
+  width: 100%;
+}
+
+#starlight__search .no-matches {
+  white-space: normal;
+  color: var(--ink);
+  font-size: 1.25rem;
+}
+
+#starlight__search .no-matches::after {
+  content: "Try a shorter phrase or check the spelling.";
+  display: block;
+  margin-top: 0.5rem;
+  color: var(--quiet);
+  font-size: 1rem;
+}
+
+#starlight__search .pagefind-ui__result-inner {
+  gap: 0;
+  min-width: 0;
+}
+
+#starlight__search .pagefind-ui__result-title::before,
+#starlight__search .pagefind-ui__result-nested::before {
+  display: none;
+}
+
+#starlight__search .popular-pages a,
+#starlight__search .pagefind-ui__result-inner > .pagefind-ui__result-title,
+#starlight__search .pagefind-ui__result-nested {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 1.1rem var(--row-pad);
+  border-radius: var(--radius-card);
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--ink);
+  background: transparent;
+  outline: none;
+  scroll-margin: 0.25rem;
+}
+
+#starlight__search .popular-pages a::after {
+  content: "→";
+  font-size: 1.2em;
+  color: var(--quiet);
+}
+
+#starlight__search .pagefind-ui__result-title small {
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+
+#starlight__search .pagefind-ui__result-link {
+  font: inherit;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+#starlight__search .pagefind-ui__result-nested {
+  display: block;
+  margin-left: var(--row-pad);
+  margin-top: 0;
+  padding-block: 0.75rem;
+  font-size: 1rem;
+  color: var(--quiet);
+}
+
+#starlight__search .pagefind-ui__result-nested .pagefind-ui__result-title {
+  color: inherit;
+  font: inherit;
+}
+
+#starlight__search .pagefind-ui__result-excerpt {
+  color: var(--quiet);
+  margin-top: 0.25rem;
+  font-size: 0.9375rem;
+  letter-spacing: normal;
+  font-weight: 400;
+}
+
+#starlight__search mark {
+  background: var(--butter);
+  color: var(--on-colour);
+  font-weight: 500;
+}
+
+#starlight__search :is(.popular-pages a, .pagefind-ui__result-title, .pagefind-ui__result-nested):is(:hover, :focus-within) {
+  background: var(--soft);
+  text-decoration: none;
+}
+
+#starlight__search .pagefind-ui__result-nested .pagefind-ui__result-title {
+  background: transparent;
+  outline: none;
+}
+
+#starlight__search a:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+/* Pagefind repeats the page title when its first match is the introduction. */
+#starlight__search .pagefind-ui__result-inner:has(a[href$="#_top"]) > .pagefind-ui__result-title {
+  display: none;
+}
+
+#starlight__search .pagefind-ui__result-nested:has(a[href$="#_top"]) {
+  margin-left: 0;
+}
+
+#starlight__search .pagefind-ui__result-nested:has(a[href$="#_top"]) .pagefind-ui__result-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--ink);
+  font-size: 1.25rem;
+}
+
+#starlight__search :is(.pagefind-ui__result-title, .pagefind-ui__result-nested):focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+#starlight__search .pagefind-ui__result-nested .pagefind-ui__result-title:focus-within {
+  outline: none;
+}
+
+@media (width < 40rem) {
+  site-search dialog {
+    margin: 0;
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+}
+
+@media (width < 50rem) {
+  site-search dialog {
+    --inset: var(--edge);
+  }
+
+  #starlight__search {
+    --sl-search-cancel-space: 5rem;
+    --row-pad: 0.8rem;
+    --field-height: var(--pill-height);
+  }
+
+  #starlight__search .pagefind-ui__search-input {
+    padding-inline-start: 2rem;
+    font-size: 1.1875rem;
+  }
+
+  #starlight__search .popular-pages a {
+    font-size: 1.125rem;
+  }
+}

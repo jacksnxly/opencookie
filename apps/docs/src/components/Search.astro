@@ -1,0 +1,120 @@
+---
+import DefaultSearch from "@astrojs/starlight/components/Search.astro";
+import "../styles/search.css";
+
+const popular = [
+  ["Install OpenCookie", "/getting-started/"],
+  ["Plain HTML and self-hosting", "/getting-started/plain-html/"],
+  ["Block before consent", "/recipes/pre-consent-blocking/"],
+  ["Region profiles", "/recipes/region-profiles/"],
+  ["Command line", "/reference/cli/"],
+  ["API index", "/reference/api/"],
+];
+---
+
+<DefaultSearch {...Astro.props} />
+
+<template id="popular-pages">
+  <div class="popular-pages">
+    <p>Popular pages</p>
+    {popular.map(([label, href]) => <a href={href}>{label}</a>)}
+  </div>
+</template>
+
+<script is:inline>
+  (() => {
+    // Starlight reads these translations when it upgrades the search element.
+    const siteSearch = document.querySelector("site-search");
+    const translations = JSON.parse(siteSearch.dataset.translations);
+    translations.zero_results = 'Nothing found for "[SEARCH_TERM]".';
+    siteSearch.dataset.translations = JSON.stringify(translations);
+  })();
+</script>
+
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>("site-search dialog")!;
+  const openButton = document.querySelector<HTMLButtonElement>(
+    "site-search [data-open-modal]",
+  )!;
+  const closeButton = dialog.querySelector<HTMLButtonElement>("[data-close-modal]")!;
+  openButton.setAttribute("aria-keyshortcuts", "/ Control+K Meta+K");
+  closeButton.textContent = "Close";
+
+  window.addEventListener("keydown", (event) => {
+    if (
+      event.key !== "/" ||
+      dialog.open ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      document.activeElement?.matches("input, textarea, select, [contenteditable]")
+    ) return;
+    event.preventDefault();
+    openButton.click();
+  });
+
+  dialog.addEventListener("close", () => openButton.focus({ preventScroll: true }));
+
+  const root = dialog.querySelector<HTMLElement>("#starlight__search");
+  if (root) {
+    const groups = new Map([
+      ["getting-started", "Quick starts"],
+      ["recipes", "Recipes"],
+      ["operating", "Operating"],
+      ["reference", "Reference"],
+      ["playground", "Playground"],
+    ]);
+
+    const status = document.createElement("span");
+    status.className = "sr-only";
+    status.setAttribute("role", "status");
+    dialog.append(status);
+
+    // Pagefind mounts on idle and replaces its rows on each query.
+    const update = () => {
+      const field = root.querySelector("input");
+      if (!field) return;
+      if (!root.querySelector(".popular-pages")) {
+        const template = document.querySelector<HTMLTemplateElement>("#popular-pages")!;
+        root.append(template.content.cloneNode(true));
+        root.querySelector(".pagefind-ui__search-clear")?.addEventListener("click", () => {
+          field.focus();
+        });
+        if (dialog.open) field.focus();
+      }
+
+      const message = root.querySelector(".pagefind-ui__message");
+      const text = message?.textContent ?? "";
+      if (status.textContent !== text) status.textContent = text;
+      message?.classList.toggle("no-matches", text.startsWith("Nothing found for "));
+
+      // A match in the introduction has its own link to the page title.
+      for (const result of root.querySelectorAll(".pagefind-ui__result-inner")) {
+        const link = result.querySelector<HTMLAnchorElement>('a[href$="#_top"]') ?? result.querySelector("a");
+        const title = link?.parentElement;
+        if (!link || !title || title.querySelector("small")) continue;
+        const label = document.createElement("small");
+        label.textContent = groups.get(link.pathname.split("/")[1]) ?? "Start";
+        title.append(label);
+      }
+    };
+    new MutationObserver(update).observe(root, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+    update();
+
+    dialog.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      const rows = Array.from(root.querySelectorAll<HTMLElement>("input, a")).filter(
+        (row) => row.getClientRects().length,
+      );
+      const current = rows.indexOf(document.activeElement as HTMLElement);
+      if (current < 0) return;
+      event.preventDefault();
+      const direction = event.key === "ArrowDown" ? 1 : -1;
+      rows[(current + direction + rows.length) % rows.length]?.focus();
+    });
+  }
+</script>

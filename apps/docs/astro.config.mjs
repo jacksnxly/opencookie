@@ -19,6 +19,7 @@ export default defineConfig({
         Header: "./src/components/Header.astro",
         MarkdownContent: "./src/components/MarkdownContent.astro",
         PageTitle: "./src/components/PageTitle.astro",
+        Search: "./src/components/Search.astro",
         Sidebar: "./src/components/Sidebar.astro",
       },
       customCss: [
