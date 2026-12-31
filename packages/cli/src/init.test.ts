@@ -1349,6 +1349,52 @@ describe("the init template", () => {
   const site = { "index.html": "<html><body></body></html>" };
   const asset = { content: "script", integrity: sha384Integrity("script") };
 
+  // The unstyled output has the 0.4.9 record, snippet and managed block.
+  it.each(["default", "panel"] as const)(
+    "refuses --self-host on an existing CDN site (%s)",
+    async (template) => {
+      const { ports, files } = memoryPorts(site);
+      const options = { projectRoot: "/site", yes: true };
+      await initializeProject(ports, { ...options, template });
+      const before = new Map(files);
+      await expect(
+        initializeProject(
+          { ...ports, loadVanillaBrowserAsset: () => Promise.resolve(asset) },
+          { ...options, selfHost: true },
+        ),
+      ).rejects.toThrow(/index\.html/u);
+      expect(ports.writeLine).not.toHaveBeenCalledWith(
+        expect.stringContaining("already initialized"),
+      );
+      expect(files).toEqual(before);
+    },
+  );
+
+  it.each(["default", "panel"] as const)(
+    "leaves self-hosted %s alone without flags",
+    async (template) => {
+      const { ports, files } = memoryPorts(site);
+      const chooseTemplate = vi.fn(() => Promise.resolve("minimal" as const));
+      const local = {
+        ...ports,
+        chooseTemplate,
+        loadVanillaBrowserAsset: () => Promise.resolve(asset),
+      };
+      await initializeProject(local, {
+        projectRoot: "/site",
+        yes: true,
+        template,
+        selfHost: true,
+      });
+      const before = new Map(files);
+      await expect(
+        initializeProject(local, { projectRoot: "/site", yes: false }),
+      ).resolves.toMatchObject({ status: "unchanged" });
+      expect(chooseTemplate).not.toHaveBeenCalled();
+      expect(files).toEqual(before);
+    },
+  );
+
   it.each(["panel", "soft", "minimal"] as const)(
     "pins %s to the script release and copies its exact self-hosted bytes",
     async (template) => {
