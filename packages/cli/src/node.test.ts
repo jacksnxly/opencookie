@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { fstatSync } from "node:fs";
 import {
   mkdir,
@@ -18,12 +19,37 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CliConflictError,
+  createNodeCliPorts,
   createNodeFileSystem,
   initializeProject,
   nodeCommandPort,
 } from "./index.js";
 
 const temporaryRoots: string[] = [];
+
+it("copies and pins the CSS beside the installed bundle even after a vanilla patch", async () => {
+  const root = await mkdtemp(join(tmpdir(), "opencookie-patch-"));
+  temporaryRoots.push(root);
+  await mkdir(join(root, "dist"));
+  await mkdir(join(root, "templates"));
+  const css = "/* patch: café */\r\n.oc-root { color: teal; }\r\n";
+  await writeFile(join(root, "templates/panel.css"), css);
+  await writeFile(join(root, "dist/auto.iife.js"), "/* patched bundle */");
+  await writeFile(join(root, "index.html"), "<html><body></body></html>");
+  const ports = createNodeCliPorts(root, {
+    vanillaPackageEntrypoint: join(root, "dist/index.js"),
+  });
+  await initializeProject(
+    { ...ports, writeLine: vi.fn() },
+    { projectRoot: root, yes: true, selfHost: true },
+  );
+  const installed = await readFile(join(root, "vendor/opencookie/panel.css"));
+  expect(installed).toEqual(Buffer.from(css));
+  const hash = createHash("sha384").update(installed).digest("base64");
+  const link = `href="/vendor/opencookie/panel.css" integrity="sha384-${hash}"`;
+  for (const file of ["index.html", ".opencookie/snippet.html"])
+    expect(await readFile(join(root, file), "utf8")).toContain(link);
+});
 
 async function symlinkFixture(): Promise<{
   readonly outside: string;
