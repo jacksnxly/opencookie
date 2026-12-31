@@ -104,9 +104,29 @@ header.header {
 }
 
 @media (width >= 60rem) {
-  .docs-header starlight-theme-select {
+  .docs-theme {
+    position: relative;
     margin-inline: -0.75rem;
   }
+}
+
+.docs-theme-tooltip {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 100%;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  visibility: hidden;
+  white-space: nowrap;
+  padding: 0.3rem 0.7rem;
+  border-radius: var(--radius-small);
+  color: var(--ink);
+  background: var(--panel);
+  font-size: 0.8125rem;
+}
+
+.docs-theme:is(:hover, :focus-within) .docs-theme-tooltip {
+  visibility: visible;
 }
 
 .docs-header starlight-theme-select label {
@@ -146,7 +166,30 @@ header.header {
 }
 
 .docs-footer #privacy {
-  grid-column: 1;
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 46rem;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-card);
+  background: var(--panel);
+  scroll-margin-block-start: 1rem;
+}
+
+.docs-footer #privacy h2 {
+  margin: 0 0 0.3rem;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.docs-footer #privacy:target {
+  background: var(--soft);
+}
+
+.docs-footer #privacy:focus {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
 }
 
 .sidebar-content a[aria-current="page"] {
@@ -164,7 +207,7 @@ header.header {
   }
 
   .docs-header .docs-section-links,
-  .docs-header starlight-theme-select,
+  .docs-theme,
   .docs-header button[data-open-modal] span {
     display: none;
   }
