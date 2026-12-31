@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import {
   glob,
   mkdir,
@@ -10,12 +9,16 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { promisify } from "node:util";
 
 import { chromium } from "@playwright/test";
-import { serve, visit } from "./verify-docs-look.mjs";
+import * as check from "./verify-docs-look-lib.mjs";
+import {
+  auditBuiltRoutes,
+  runLook,
+  serve,
+  visit,
+} from "./verify-docs-look.mjs";
 
-const command = path.join(import.meta.dirname, "verify-docs-look.mjs");
 const dist = await mkdtemp(path.join(import.meta.dirname, ".look-"));
 let browser, server;
 
@@ -40,7 +43,15 @@ before(async () => {
   await mkdir(path.join(dist, "demo"));
   for (const name of demos)
     await writeFile(path.join(dist, "demo", name + ".js"), "");
-  await mkdir(path.join(dist, "getting-started/nuxt"), { recursive: true });
+  await Promise.all(
+    ["getting-started/nuxt", "getting-started/plain-html", "_astro"].map(
+      (directory) => mkdir(path.join(dist, directory), { recursive: true }),
+    ),
+  );
+  await writeFile(
+    path.join(dist, "_astro/index.astro_astro_type_script.fixture.js"),
+    "export {};",
+  );
   await writeFile(path.join(dist, "404.html"), fixture(""));
   server = await serve(dist);
   browser = await chromium.launch();
@@ -62,6 +73,8 @@ h1{font-family:"Host Grotesk"}
 code{font-family:"Geist Mono"}
 [data-column],[data-title-panel]{width:min(800px,100%);font-size:17px}
 [data-stage]{height:160px}
+@media(max-width:959px){[data-stage]:is([data-returning],[data-answered]){height:110px}}
+
 button,input{width:120px;height:44px;border:1px solid black;border-radius:6px;corner-shape:superellipse(1.6);background:white;color:black}
 :focus-visible{outline:3px solid blue}
 dialog{max-width:80%;border:1px solid}
@@ -79,14 +92,23 @@ ${fault.css ?? ""}
 <div data-stage>
 <div id="choices"><button id="no">Reject all</button><button id="yes">Accept all</button></div>
 <button id="settings">Settings</button>
+<button data-oc-action="dismiss">Close</button>
+<button hidden data-oc-open-preferences>Choose</button>
+<span role="status" data-decision-status></span>
 ${demos.map((name) => '<div data-demo="' + name + '" data-state="asleep"></div>').join("")}
 <canvas width="10" height="10"></canvas></div>
-<pre tabindex="0"><code>Long line inside its own box: ${"a".repeat(150)}</code></pre>
+<section class="start-section"><pre tabindex="0"><code>Long line inside its own box: ${"a".repeat(150)}</code></pre></section>
 ${fault.html ?? ""}</main>
 <dialog id="search" aria-label="Search"><input type="text" aria-label="Search"><a hidden href="/nuxt/">Nuxt</a></dialog>
 <dialog data-menu aria-label="Menu"><nav>${["Guides", "Recipes", "Reference", "GitHub", "Nuxt"].map((name) => '<a href="/">' + name + "</a>").join("")}</nav></dialog>
-<dialog id="panel" aria-label="Settings"><button data-oc-action="withdraw">Withdraw</button></dialog>
+<dialog id="panel" class="oc-panel" aria-label="Settings"><p class="oc-meta" hidden>Privacy choices</p><fieldset><legend>Privacy choices</legend></fieldset><button data-oc-action="withdraw">Withdraw</button></dialog>
 <script>
+const prior=JSON.parse(localStorage.getItem('opencookie.start-page') || 'null');
+if(prior?.schemaVersion===1 || (${Boolean(fault.invalidHint)} && prior))
+ document.querySelector('[data-stage]').dataset.returning='';
+</script>
+<script type="module">
+import '/_astro/index.astro_astro_type_script.fixture.js';
 const $=s=>document.querySelector(s);
 const search=$('#search');
 $('[data-search-button]').onclick=()=>search.showModal();
@@ -98,10 +120,19 @@ document.addEventListener('keydown',e=>{
 });
 $('[data-menu-button]').onclick=()=>$('[data-menu]').showModal();
 $('#settings').onclick=()=>$('#panel').showModal();
+const stage=$('[data-stage]');
+const key='opencookie.start-page';
+const stored=JSON.parse(localStorage.getItem(key) || 'null');
 function choose(value){
- localStorage.choice=value;
+ if(value!=='close') localStorage.setItem(key,JSON.stringify({schemaVersion:1,record:{value}}));
  $('#choices').hidden=true;
- $('#settings').focus({preventScroll:true});
+ stage.dataset.answered='';
+ $('[data-oc-action="dismiss"]').hidden=true;
+ const opener=$('[data-oc-open-preferences]');
+ opener.hidden=false;
+ opener.textContent=value==='close'?'Choose':'Change choice';
+ $('[data-decision-status]').textContent=value==='yes'?'You said yes. All four are awake.':value==='no'?'You said no. Nothing was loaded.':'No answer yet. Everything stays asleep.';
+ opener.focus({preventScroll:true});
  for(const item of document.querySelectorAll('[data-demo]')){
  item.dataset.state=value==='yes'?'running':'asleep';
  if(value==='yes') fetch('/demo/'+item.dataset.demo+'.js');
@@ -110,92 +141,251 @@ function choose(value){
 $('#yes').onclick=()=>choose('yes');
 $('#no').onclick=()=>choose('no');
 $('#panel button').onclick=()=>{$('#panel').close();choose('no')};
-if(localStorage.choice)choose(localStorage.choice);
+$('[data-oc-action="dismiss"]').onclick=()=>choose('close');
+$('[data-oc-open-preferences]').onclick=()=>$('#panel').showModal();
+if(stored?.schemaVersion===1) choose(stored.record.value);
+if(${Boolean(fault.returnJump)} && stored?.schemaVersion===1) stage.style.height='125px';
+delete stage.dataset.returning;
 ${fault.js ?? ""}
 </script></body></html>`;
 }
 
-async function judge(fault) {
-  const html = fixture(fault);
-  await writeFile(path.join(dist, "index.html"), html);
-  await writeFile(path.join(dist, "getting-started/nuxt/index.html"), html);
-  const issues = [];
+async function writePages(fault = {}, extra = fixture({})) {
+  await writeFile(path.join(dist, "index.html"), fixture(fault));
+  await writeFile(
+    path.join(dist, "getting-started/nuxt/index.html"),
+    fixture({}),
+  );
+  await writeFile(
+    path.join(dist, "getting-started/plain-html/index.html"),
+    extra,
+  );
+}
+
+async function probe(width, fault, checkPage) {
+  await writePages(fault);
+  const context = await browser.newContext({
+    viewport: { width, height: 900 },
+  });
+  try {
+    const page = await context.newPage();
+    const issues = [];
+    const network = await check.watch(page, "light", server.origin, issues);
+    await page.goto(server.origin);
+    await check.idle(page);
+    const findings = await checkPage(page, network.files);
+    network.report();
+    return [...issues, ...findings];
+  } finally {
+    await context.close();
+  }
+}
+
+test("all checks accept the good pages", async () => {
+  await writePages();
   for (const [kind, width] of [
     ["start", 390],
+    ["start", 320],
+    ["start", 960],
     ["guide", 1440],
   ]) {
     const result = await visit(browser, server.origin, kind, "light", width);
-    issues.push(...result.issues);
+    assert.deepEqual(result.issues, []);
     assert.ok(result.roundings > 0);
   }
-  return issues;
-}
+  assert.deepEqual(
+    (await auditBuiltRoutes(browser, server.origin, dist)).issues,
+    [],
+  );
+});
 
-test("all checks accept the good pages", async () =>
-  assert.deepEqual(await judge({}), []));
+const boxes = async (page) => (await check.inspectBoxes(page)).issues;
 
-for (const [check, fault, detail] of [
+for (const [name, width, fault, detail, examine] of [
   [
-    "rounding",
+    "backdrop rounding",
+    390,
     { css: "#panel::backdrop{border-bottom-right-radius:4px}" },
     /::backdrop/,
+    (page) =>
+      check.settings(page, async () => {
+        const issues = await boxes(page);
+        assert.match(issues.join("\n"), /::backdrop/u);
+      }),
   ],
   [
     "width",
+    390,
     { html: '<div id="wide" style="width:2000px">Wide</div>' },
     /#wide/,
+    boxes,
   ],
-  ["axe", { html: "<button></button>" }, /button-name/],
+  ["axe", 390, { html: "<button></button>" }, /button-name/, check.axe],
   [
     "hosts",
+    390,
     { js: "fetch('https://outside.invalid/').catch(()=>{})" },
     /outside.invalid/,
+    () => [],
   ],
-  ["demo", { js: "fetch('/demo/video.js')" }, /before/],
-  ["buttons", { css: "#yes{font-weight:bold}" }, /font-weight/],
   [
-    "jump",
-    {
-      js: "$('#yes').addEventListener('click',()=> $('[data-stage]').style.height='180px')",
-    },
-    /height/,
+    "demo",
+    390,
+    { js: "fetch('/demo/video.js')" },
+    /before/,
+    (page, files) => check.demo(page, files, false, "before"),
   ],
-  ["keyboard", { css: ":focus-visible{outline:none}" }, /outline/],
-  ["motion", { css: "p{transition:color .02s}" }, /transition/],
-  ["type", { css: "h1{font-family:serif}" }, /serif/],
-  ["column", { css: "[data-column]{width:min(790px,100%)}" }, /790/],
+  [
+    "button weight",
+    390,
+    { css: "#yes{font-weight:bold}" },
+    /font-weight/,
+    check.buttons,
+  ],
+  [
+    "button typeface",
+    390,
+    { css: '#yes{font-family:"Geist Mono"}' },
+    /font-family/,
+    check.buttons,
+  ],
+  [
+    "keyboard",
+    390,
+    { css: ":focus-visible{outline:none}" },
+    /outline/,
+    check.tabOrder,
+  ],
+  [
+    "motion",
+    390,
+    { css: "p{transition:color .02s}" },
+    /transition/,
+    (page) => check.motion(page, false),
+  ],
+  ["type", 1440, { css: "h1{font-family:serif}" }, /serif/, check.type],
+  [
+    "column",
+    1440,
+    { css: "[data-column]{width:min(790px,100%)}" },
+    /790/,
+    check.column,
+  ],
   [
     "old",
+    390,
     {
       css: "main{background:repeating-linear-gradient(white,white 10px,#eee 11px)}",
     },
     /gradient/,
+    boxes,
+  ],
+  [
+    "decision line",
+    390,
+    { js: "$('[data-decision-status]').removeAttribute('role')" },
+    /decision-status/,
+    (page) => check.decisionCopy(page, "You said no. Nothing was loaded."),
+  ],
+  [
+    "settings repeats Privacy choices",
+    390,
+    { js: "$('.oc-meta').hidden=false" },
+    /Privacy choices/,
+    async (page) => {
+      await page.locator("#settings").click();
+      return check.settingsCopy(page);
+    },
   ],
 ]) {
-  test(check + " catches its fault alone", async () => {
-    const issues = await judge(fault);
-    assert.deepEqual(
-      [...new Set(issues.map((issue) => issue.split(" ")[0]))],
-      [check],
-      issues.join("\n"),
+  test(name + " identifies its planted fault", async () => {
+    const issues = await probe(width, fault, examine);
+    if (name !== "backdrop rounding") assert.match(issues.join("\n"), detail);
+  });
+}
+
+for (const [name, attribute] of [
+  ["title panel", "data-title-panel"],
+  ["column", "data-column"],
+]) {
+  test(name + " is required on an unsampled route", async () => {
+    await writePages(
+      {},
+      fixture({}).replace("<div " + attribute + ">", "<div>"),
+    );
+    const { issues } = await auditBuiltRoutes(browser, server.origin, dist);
+    assert.deepEqual(issues, [
+      `/getting-started/plain-html/index.html: missing [${attribute}]`,
+    ]);
+  });
+}
+
+test("roundings are checked on an unsampled route", async () => {
+  await writePages(
+    {},
+    fixture({
+      html: '<p id="square" style="border-radius:4px;corner-shape:round">Round</p>',
+    }),
+  );
+  const { issues } = await auditBuiltRoutes(browser, server.origin, dist);
+  assert.match(issues.join("\n"), /plain-html.*#square/u);
+});
+
+for (const [name, width, fault, detail] of [
+  [
+    "phone stage",
+    390,
+    { css: "[data-stage]{height:160px!important}" },
+    /did not shrink/,
+  ],
+  [
+    "returning stage",
+    320,
+    { returnJump: true },
+    /returning visitor stage shifted/,
+  ],
+  [
+    "invalid stored answer",
+    390,
+    { invalidHint: true },
+    /invalid stored choice shifted/,
+  ],
+  [
+    "desktop breakpoint",
+    960,
+    { css: "@media(width:960px){[data-answered]{height:180px}}" },
+    /jump height/,
+  ],
+]) {
+  test(name + " identifies its planted fault", async () => {
+    await writePages(fault);
+    const { issues } = await visit(
+      browser,
+      server.origin,
+      "start",
+      "light",
+      width,
     );
     assert.match(issues.join("\n"), detail);
   });
 }
 
-test("partial command checks the 404, saves shots and fails on missing routes and zero roundings", async () => {
-  const run = promisify(execFile);
+test("partial check uses the 404, saves shots and rejects missing routes and zero roundings", async () => {
+  await writePages();
   const shots = path.join(dist, "shots");
-  const { stdout } = await run(process.execPath, [
-    command,
-    "--dist",
-    dist,
-    "--only=missing",
-    "--shots",
-    shots,
-  ]);
+  const logs = [];
+  assert.equal(
+    await runLook({
+      dist,
+      only: "missing",
+      shots,
+      browser,
+      log: (line) => logs.push(line),
+    }),
+    true,
+  );
   assert.match(
-    stdout,
+    logs.join("\n"),
     /partial.*1 page.*2 modes.*7 widths.*[1-9]\d* roundings/i,
   );
   for (const width of [390, 768, 1440])
@@ -204,13 +394,17 @@ test("partial command checks the 404, saves shots and fails on missing routes an
         (await readFile(path.join(shots, `missing-${mode}-${width}.png`)))
           .length,
       );
-  await assert.rejects(
-    run(process.execPath, [command, "--dist", dist, "--only=api"]),
-    (error) => {
-      assert.equal(error.code, 1);
-      assert.match(error.stderr, /LOOK ERROR: api light 390: .*404/);
-      assert.match(error.stderr, /zero roundings/i);
-      return true;
-    },
+  const errors = [];
+  assert.equal(
+    await runLook({
+      dist,
+      only: "api",
+      browser,
+      log: () => {},
+      error: (line) => errors.push(line),
+    }),
+    false,
   );
+  assert.match(errors.join("\n"), /LOOK ERROR: api light 390: .*404/u);
+  assert.match(errors.join("\n"), /zero roundings/i);
 });
