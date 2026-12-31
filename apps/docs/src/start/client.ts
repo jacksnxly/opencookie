@@ -4,7 +4,7 @@ import {
   type OpenCookieChangeDetail,
 } from "@opencookie-dev/vanilla";
 import { renderDemonstrations } from "./demonstrations";
-import { options, storageKey } from "./options";
+import { demonstrations, options, storageKey } from "./options";
 
 const stage = document.querySelector<HTMLElement>("[data-stage]");
 const slot = stage?.querySelector("[data-window]");
@@ -28,22 +28,61 @@ if (stage && slot) {
 
   const mounted = bootstrapOpenCookie({ ...options, launcher: false });
   const root = document.querySelector("[data-oc-root]");
-  if (root) {
-    slot.append(root);
-    // The released window uses the eyebrow copy for the ungrouped legend too.
-    const labelPurposeGroup = () => {
-      const legend = root.querySelector(".oc-purposes > legend");
-      if (legend?.textContent === options.copy.eyebrow)
-        legend.textContent = "Privacy choices";
-    };
-    new MutationObserver(labelPurposeGroup).observe(root, {
+  if (root) slot.append(root);
+
+  const status = stage.querySelector("[data-decision-status]");
+  const preferences = stage.querySelector("[data-oc-open-preferences]");
+  let summaryFrame = 0;
+  const summarize = () => {
+    if (summaryFrame) return;
+    summaryFrame = requestAnimationFrame(() => {
+      summaryFrame = 0;
+      if (
+        !status ||
+        !preferences ||
+        slot.querySelector("[data-oc-root] .oc-bar")
+      )
+        return;
+      const {
+        record,
+        runtime,
+        grantActivation,
+        pendingGrant,
+        lastPersistenceStatus,
+      } = mounted.client.getSnapshot();
+      if (pendingGrant || grantActivation === "pending") return;
+      const state = runtime.consentEvaluation.status;
+      const answered =
+        record &&
+        (state === "active" || state === "withdrawn") &&
+        !lastPersistenceStatus?.startsWith("failed");
+      const awake = Object.entries(demonstrations).filter(([id]) =>
+        runtime.permittedPurposeIds.includes(id),
+      );
+      let message = "No answer yet. Everything stays asleep.";
+      if (answered) {
+        if (awake.length === 0) message = "You said no. Nothing was loaded.";
+        else if (awake.length === Object.keys(demonstrations).length)
+          message = "You said yes. All four are awake.";
+        else
+          message = `Awake: ${awake.map(([, demo]) => demo.name).join(", ")}.`;
+      }
+      if (status.textContent !== message) status.textContent = message;
+      const label = answered ? "Change choice" : "Choose";
+      if (preferences.textContent !== label) preferences.textContent = label;
+    });
+  };
+  const releaseReserve = () => {
+    stage.removeAttribute("data-returning");
+    slot.querySelector(".demo-window-reserve")?.remove();
+    mounted.client.subscribe(summarize);
+    // Dismiss is local to the window and does not publish a consent decision.
+    new MutationObserver(summarize).observe(slot, {
       childList: true,
       subtree: true,
     });
-    labelPurposeGroup();
-  }
-  const releaseReserve = () =>
-    slot.querySelector(".demo-window-reserve")?.remove();
+    summarize();
+  };
   // On a failed read the runtime keeps the demos blocked and owns recovery.
   void mounted.ready.then(releaseReserve, () => {
     releaseReserve();

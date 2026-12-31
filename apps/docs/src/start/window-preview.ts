@@ -19,8 +19,9 @@ export async function renderWindowPreview(copy = sampleCopy) {
     });
     try {
       await mounted.ready;
-      const bar = window.document.querySelector(".oc-bar");
-      if (!bar) throw new Error("The runtime did not render a preview bar.");
+      const source = window.document.querySelector(".oc-bar");
+      if (!source) throw new Error("The runtime did not render a preview bar.");
+      const bar = source.cloneNode(true);
 
       // The image alternative labels the entire picture. The live window
       // alone owns dialog semantics, actions and element IDs.

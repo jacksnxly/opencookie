@@ -1,7 +1,7 @@
 ---
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import DemoPanel from "../components/DemoPanel.astro";
-import { demonstrations, options } from "../start/options";
+import { demonstrations, options, storageKey } from "../start/options";
 import { renderWindowPreview } from "../start/window-preview";
 import "../styles/window.css";
 import "../styles/start.css";
@@ -44,6 +44,16 @@ const [preview, reserve] = await Promise.all([
         <p>{description}</p>
       </div>
       <div data-stage>
+        <script define:vars={{ storageKey }}>
+          try {
+            // This hint only reserves the compact layout. The window reads and validates the answer.
+            const stored = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+            if (stored?.record && !stored.pendingGrant)
+              document.currentScript.parentElement.setAttribute("data-returning", "");
+          } catch {
+            // Malformed or unavailable storage gets the first-visit layout.
+          }
+        </script>
         <div class="demo-consent">
           <div class="demo-label demo-essential">
             <span>Your site</span>
@@ -51,14 +61,15 @@ const [preview, reserve] = await Promise.all([
           </div>
           <noscript><p class="demo-no-script">Needs JavaScript. Nothing was loaded.</p></noscript>
           <div class="demo-choice">
-            <p class="demo-score" role="status"><span data-count>0</span><small>of 4 awake</small></p>
+            <p class="demo-score"><span data-count>0</span><small>of 4 awake</small></p>
             <div data-window>
               <div class="oc-root demo-window-reserve" inert aria-hidden="true" set:html={reserve} />
             </div>
             <div class="demo-done">
               <p>Change your mind at any time.</p>
+              <p class="demo-decision" role="status" data-decision-status></p>
               <div class="demo-controls">
-                <button class="docs-button" type="button" data-oc-open-preferences>Change choice</button>
+                <button class="docs-button" type="button" data-oc-open-preferences>Choose</button>
                 <button class="docs-button start-secondary" type="button" data-start-over>Start over</button>
               </div>
               <p class="reset-status" role="status" data-reset-status></p>
