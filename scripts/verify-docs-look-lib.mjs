@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerWidth, scrollX, scrollY, requestAnimationFrame, CSS, MutationObserver, CSSRule, location */
+/* global document, getComputedStyle, innerWidth, innerHeight, scrollX, scrollY, requestAnimationFrame, CSS, MutationObserver, CSSRule, location, Node */
 import { AxeBuilder } from "@axe-core/playwright";
 
 export async function inspectBoxes(page) {
