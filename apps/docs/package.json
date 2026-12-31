@@ -9,7 +9,7 @@
     "dev": "astro dev",
     "preview": "astro preview",
     "test": "node --test ../../scripts/verify-docs.test.mjs",
-    "verify": "node --test ../../scripts/verify-docs.test.mjs && node ../../scripts/verify-docs-generate-api.mjs --check && astro check && astro build && node ../../scripts/verify-docs-samples.mjs && node ../../scripts/verify-docs.mjs"
+    "verify": "node --test ../../scripts/verify-docs.test.mjs && node ../../scripts/verify-docs-generate-api.mjs --check && astro check && astro build && node ../../scripts/verify-docs-samples.mjs && node ../../scripts/verify-docs.mjs && node ../../scripts/verify-docs-look.mjs"
   },
   "dependencies": {
     "@astrojs/starlight": "0.43.4",
