@@ -637,7 +637,10 @@ function detachPolicyDefinition(
     remaining: MAX_POLICY_GRAPH_ENTRIES,
   };
   const definition: Record<string, unknown> = {};
-  for (const field of POLICY_DEFINITION_COLLECTIONS) {
+  for (const field of [
+    ...POLICY_DEFINITION_COLLECTIONS,
+    "presentationRootCategoryIds",
+  ] as const) {
     const captured = ownPolicyValue(input, field, field, issues);
     definition[field] =
       captured === undefined
@@ -647,24 +650,11 @@ function detachPolicyDefinition(
             field,
             issues,
             budget,
-            POLICY_ENTRY_FIELDS[field],
+            field === "presentationRootCategoryIds"
+              ? undefined
+              : POLICY_ENTRY_FIELDS[field],
           );
   }
-  const roots = ownPolicyValue(
-    input,
-    "presentationRootCategoryIds",
-    "presentationRootCategoryIds",
-    issues,
-  );
-  definition["presentationRootCategoryIds"] =
-    roots === undefined
-      ? undefined
-      : detachPolicyArray(
-          roots?.value,
-          "presentationRootCategoryIds",
-          issues,
-          budget,
-        );
 
   return issues.length
     ? { issues }
@@ -674,10 +664,6 @@ function detachPolicyDefinition(
 function validateDefinitionCollections(
   definition: PolicyDefinition,
 ): InvalidPolicyDefinitionEntryIssue[] {
-  const candidate: unknown = definition;
-  if (candidate === null || typeof candidate !== "object") {
-    return [{ code: "invalid-policy-definition-entry", path: "$" }];
-  }
   const issues: InvalidPolicyDefinitionEntryIssue[] = [];
   for (const field of POLICY_DEFINITION_COLLECTIONS) {
     const collection = definition[field];
@@ -688,15 +674,9 @@ function validateDefinitionCollections(
       continue;
     }
     for (let index = 0; index < collection.length; index++) {
-      if (!Object.hasOwn(collection, index)) {
-        addPolicyIssue(
-          issues,
-          "invalid-policy-definition-entry",
-          `${field}[${String(index)}]`,
-        );
-        continue;
-      }
-      const entry: unknown = collection[index];
+      const entry: unknown = Object.hasOwn(collection, index)
+        ? collection[index]
+        : undefined;
       if (entry === null || typeof entry !== "object") {
         addPolicyIssue(
           issues,

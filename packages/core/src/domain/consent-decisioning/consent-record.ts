@@ -167,32 +167,21 @@ export function snapshotConsentPolicyInput(
   ): ConsentPolicyInputSnapshotResult => ({ ok: false, path });
   if (!isRecordObject(candidate)) return invalid("policy");
 
-  const capturedCatalogueDigest = captureDataProperty(
-    candidate,
+  const identityFields = [
     "catalogueDigest",
-  );
-  if (
-    !capturedCatalogueDigest ||
-    !isNonBlankString(capturedCatalogueDigest.value)
-  ) {
-    return invalid("policy.catalogueDigest");
-  }
-  const capturedDecisionSurfaceDigest = captureDataProperty(
-    candidate,
     "decisionSurfaceDigest",
-  );
-  if (
-    !capturedDecisionSurfaceDigest ||
-    !isNonBlankString(capturedDecisionSurfaceDigest.value)
-  ) {
-    return invalid("policy.decisionSurfaceDigest");
-  }
-  const capturedPolicyVersion = captureDataProperty(candidate, "policyVersion");
-  if (
-    !capturedPolicyVersion ||
-    !isNonBlankString(capturedPolicyVersion.value)
-  ) {
-    return invalid("policy.policyVersion");
+    "policyVersion",
+  ] as const;
+  const identity = Object.create(null) as Record<
+    (typeof identityFields)[number],
+    string
+  >;
+  for (const field of identityFields) {
+    const captured = captureDataProperty(candidate, field);
+    if (!captured || !isNonBlankString(captured.value)) {
+      return invalid(`policy.${field}`);
+    }
+    identity[field] = captured.value;
   }
 
   const capturedOptionalPurposeIds = captureDataProperty(
@@ -214,10 +203,10 @@ export function snapshotConsentPolicyInput(
   return {
     ok: true,
     policy: Object.freeze({
-      catalogueDigest: capturedCatalogueDigest.value,
-      decisionSurfaceDigest: capturedDecisionSurfaceDigest.value,
+      catalogueDigest: identity.catalogueDigest,
+      decisionSurfaceDigest: identity.decisionSurfaceDigest,
       optionalPurposeIds: stableUnique(purposeIds),
-      policyVersion: capturedPolicyVersion.value,
+      policyVersion: identity.policyVersion,
     }),
   };
 }
