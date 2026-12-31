@@ -1,0 +1,215 @@
+.oc-playground {
+  margin-block: 2rem;
+  container-type: inline-size;
+}
+
+.oc-playground h2 {
+  margin: 0;
+  font-size: clamp(2rem, 5cqi, 2.6rem);
+  font-weight: 500;
+  letter-spacing: -0.045em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.oc-playground header p {
+  margin: 0.75rem 0 1.5rem;
+  color: var(--quiet);
+}
+
+.oc-playground__stage {
+  display: grid;
+  gap: var(--panel-gap);
+}
+
+@container (width >= 38rem) {
+  .oc-playground__stage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.oc-playground__panel,
+.oc-receipt {
+  display: grid;
+  border-radius: var(--radius-panel);
+}
+
+.oc-playground__panel {
+  padding: var(--panel-gap);
+  background: var(--mint);
+}
+
+.oc-choices {
+  display: grid;
+  gap: 0.6rem;
+  background: var(--on-mint);
+  color: var(--on-colour);
+  color-scheme: light;
+  padding: clamp(1rem, 3cqi, 1.5rem);
+  border-radius: calc(var(--radius-panel) - var(--panel-gap));
+}
+
+.oc-choices h3 {
+  margin: 0 0 0.4rem;
+  font-size: 1.6rem;
+  letter-spacing: -0.045em;
+  font-weight: 500;
+  line-height: 1.1;
+}
+
+.oc-switch {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr auto;
+  gap: 0.6rem;
+  padding: 0.85rem;
+  border-radius: var(--radius-card);
+  background: #f1f1ef;
+  cursor: pointer;
+}
+
+.oc-switch strong,
+.oc-switch small {
+  display: block;
+  line-height: 1.35;
+}
+
+.oc-switch strong {
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.oc-switch small {
+  margin-top: 0.2rem;
+  color: #62625f;
+  font-size: 0.84375rem;
+}
+
+.oc-switch input {
+  grid-area: 1 / 2;
+  margin: 0;
+  cursor: pointer;
+}
+
+@media (forced-colors: none) {
+  .oc-switch input {
+    appearance: none;
+    width: 46px;
+    height: 28px;
+    padding: 4px;
+    background: #7b7b78;
+    border-radius: var(--radius-card);
+  }
+
+  .oc-switch input::before {
+    content: "";
+    display: block;
+    width: 20px;
+    height: 20px;
+    background: var(--on-mint);
+    border-radius: var(--radius-small);
+  }
+
+  .oc-switch input:checked {
+    background: var(--on-colour);
+  }
+
+  .oc-switch input:checked::before {
+    margin-inline-start: auto;
+  }
+}
+
+.oc-playground__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.65rem;
+}
+
+.oc-playground button {
+  --corner-shape: var(--shape-pill);
+  --pill-height: 3.125rem;
+  min-height: var(--pill-height);
+  border: 0;
+  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
+  background: var(--on-colour);
+  color: var(--on-mint);
+  font: inherit;
+  font-weight: 500;
+  font-size: 0.96875rem;
+  letter-spacing: -0.015em;
+  cursor: pointer;
+}
+
+.oc-playground button[data-decision="granular"] {
+  grid-column: 1 / -1;
+  background: #f1f1ef;
+  color: var(--on-colour);
+}
+
+.oc-playground button:hover {
+  filter: contrast(0.85);
+}
+
+.oc-choices :focus-visible,
+.oc-receipt[data-recorded] :focus-visible {
+  outline-color: var(--on-colour);
+}
+
+.oc-receipt {
+  grid-template-rows: 1fr auto auto;
+  gap: 1rem;
+  padding: clamp(1.25rem, 4cqi, 2rem);
+  background-color: var(--panel);
+  color: var(--ink);
+}
+
+.oc-receipt[data-recorded] {
+  background-color: var(--butter);
+  color: var(--on-colour);
+}
+
+.oc-receipt strong {
+  font-size: clamp(2.2rem, 6cqi, 3.4rem);
+  line-height: 0.98;
+  letter-spacing: -0.055em;
+  font-weight: 500;
+  max-width: 6em;
+  min-height: 2lh;
+  text-wrap: balance;
+}
+
+.oc-receipt dl {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.oc-receipt dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 0.4rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  padding-block: 0.65rem;
+}
+
+.oc-receipt dt {
+  color: inherit;
+  opacity: 0.86;
+}
+
+.oc-receipt dd {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.oc-receipt button {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.oc-receipt[data-recorded] button {
+  color: var(--on-colour);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}

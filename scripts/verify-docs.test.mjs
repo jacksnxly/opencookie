@@ -1128,10 +1128,13 @@ test("playground bulk decisions synchronize controls and receipt", async () => {
   ].join("");
   const root = window.document.querySelector("[data-consent-playground]");
   playgroundModule.initializePlayground(root, window.localStorage);
+  const receipt = root.querySelector("[data-receipt]");
+  assert.equal(receipt.hasAttribute("data-recorded"), false);
   const analytics = root.querySelector('[value="analytics"]');
   const personalization = root.querySelector('[value="personalization"]');
 
   root.querySelector('[data-decision="accept"]').click();
+  assert.equal(receipt.hasAttribute("data-recorded"), true);
   assert.equal(analytics.checked, true);
   assert.equal(personalization.checked, true);
   assert.equal(
@@ -1140,6 +1143,7 @@ test("playground bulk decisions synchronize controls and receipt", async () => {
   );
 
   root.querySelector('[data-decision="reject"]').click();
+  assert.equal(receipt.hasAttribute("data-recorded"), true);
   assert.equal(analytics.checked, false);
   assert.equal(personalization.checked, false);
   assert.equal(
@@ -1169,6 +1173,8 @@ test("playground bulk decisions synchronize controls and receipt", async () => {
     JSON.stringify({ granted: ["personalization"], method: "restored" }),
   );
   const restoredRoot = root.cloneNode(true);
+  const restoredReceipt = restoredRoot.querySelector("[data-receipt]");
+  restoredReceipt.removeAttribute("data-recorded");
   window.document.body.append(restoredRoot);
   playgroundModule.initializePlayground(restoredRoot, window.localStorage);
   assert.equal(
@@ -1184,7 +1190,9 @@ test("playground bulk decisions synchronize controls and receipt", async () => {
     "restored",
   );
 
+  assert.equal(restoredReceipt.hasAttribute("data-recorded"), true);
   restoredRoot.querySelector("[data-reset]").click();
+  assert.equal(restoredReceipt.hasAttribute("data-recorded"), false);
   assert.equal(window.localStorage.getItem("opencookie-docs-playground"), null);
   assert.equal(
     restoredRoot.querySelector('[value="personalization"]').checked,
@@ -1202,27 +1210,39 @@ test("receipt labels render with an AA contrast margin", async () => {
     path.dirname(fileURLToPath(import.meta.url)),
     "..",
   );
-  const css = await readFile(
-    path.join(repositoryRoot, "apps/docs/src/styles/opencookie.css"),
-    "utf8",
-  );
+  const styles = path.join(repositoryRoot, "apps/docs/src/styles");
+  const tokens = await readFile(path.join(styles, "tokens.css"), "utf8");
+  const css = await readFile(path.join(styles, "playground.css"), "utf8");
   const window = new Window();
   const style = window.document.createElement("style");
-  style.textContent = css;
+  style.textContent = tokens + css;
   window.document.head.append(style);
   window.document.body.innerHTML =
-    '<output class="oc-receipt"><dl><div><dt>method</dt><dd>granular</dd></div></dl></output>';
+    '<output class="oc-receipt" data-receipt><dl><div><dt>method</dt><dd>granular</dd></div></dl></output>';
   const receipt = window.document.querySelector(".oc-receipt");
-  const label = window.document.querySelector(".oc-receipt dt");
-  const receiptStyle = window.getComputedStyle(receipt);
-  const labelStyle = window.getComputedStyle(label);
-  const ratio = contrastRatio(
-    rgb(labelStyle.color),
-    rgb(receiptStyle.backgroundColor),
-    Number(labelStyle.opacity),
-  );
-
-  assert.ok(ratio >= 4.8, `Expected contrast >= 4.8:1, received ${ratio}:1`);
+  const label = receipt.querySelector("dt");
+  for (const theme of ["light", "dark"]) {
+    window.document.documentElement.dataset.theme = theme;
+    const palette = window.getComputedStyle(window.document.documentElement);
+    for (const recorded of [false, true]) {
+      receipt.toggleAttribute("data-recorded", recorded);
+      const background = window.getComputedStyle(receipt).backgroundColor;
+      const expected = palette.getPropertyValue(
+        recorded ? "--butter" : "--panel",
+      );
+      assert.deepEqual(rgb(background), rgb(expected));
+      const labelStyle = window.getComputedStyle(label);
+      const ratio = contrastRatio(
+        rgb(labelStyle.color),
+        rgb(background),
+        Number(labelStyle.opacity || 1),
+      );
+      assert.ok(
+        ratio >= 4.8,
+        `${theme} recorded=${recorded}: expected contrast >= 4.8:1, received ${ratio}:1`,
+      );
+    }
+  }
   window.close();
 });
 
