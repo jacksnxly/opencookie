@@ -60,6 +60,7 @@ async function site() {
       state: PersistedConsentState | null,
     ) => Promise<void> | undefined;
     beforeStage?: () => Promise<void>;
+    failLastWrite?: () => Promise<void>;
     beforeSignal?: () => Promise<void>;
     down: boolean;
     loseStagedChoice: boolean;
@@ -90,6 +91,7 @@ async function site() {
           if (ports.down) throw new Error("The store is down.");
         }
         if (!equal(expected)) return { status: "conflict" };
+        if (!candidate.pendingGrant) await ports.failLastWrite?.();
         if (ports.loseStagedChoice && !candidate.pendingGrant) {
           durable = null;
           ports.afterLoss?.();
@@ -202,3 +204,35 @@ it("tries once more when Retry is pressed before the page has shown that the sav
   expect(stored()?.record?.method).toBe("accept-all");
   expect(permitted()).toEqual(PURPOSES);
 });
+
+it.each([
+  ["Accept all", "acceptAll"],
+  ["Retry", "retryPendingGrant"],
+] as const)(
+  "tries once more when %s is pressed while the last write is failing and the prepared choice stays stored",
+  async (_name, press) => {
+    const { calls, page, permitted, ports, stored } = await site();
+    ports.down = false;
+    const write = pause();
+    ports.failLastWrite = async () => {
+      await write.hold();
+      delete ports.failLastWrite;
+      throw new Error("The last write failed.");
+    };
+    const first = page.acceptAll();
+    await write.entered;
+    const second = page[press]();
+    await turn();
+    expect(permitted()).toEqual([]);
+    write.release();
+
+    await expect(first).resolves.toMatchObject({
+      diagnostics: [{ code: "grant-activation-unconfirmed" }],
+      outcome: "pending",
+    });
+    await expect(second).resolves.toMatchObject({ outcome: "committed" });
+    expect(calls.overlapping).toBe(false);
+    expect(stored()?.pendingGrant).toBeUndefined();
+    expect(permitted()).toEqual(PURPOSES);
+  },
+);
