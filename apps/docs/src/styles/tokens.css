@@ -31,6 +31,12 @@
   --guide-caution: #754400;
   --guide-danger: #9c2524;
   --guide-tip: #0c6b4a;
+  --dialog-surface: var(--page);
+  --dialog-row: var(--panel);
+  --playground-card: var(--page);
+  --switch-off: #73736f;
+  --control-edge: #777773;
+  --table-rule: var(--soft);
 
   --sl-font: "Host Grotesk", "Host Grotesk Fallback";
   --sl-font-mono: "Geist Mono", "Geist Mono Fallback";
@@ -75,6 +81,12 @@
   --guide-caution: #ffd24d;
   --guide-danger: #ff9a84;
   --guide-tip: #82dbb6;
+  --dialog-surface: var(--panel);
+  --dialog-row: var(--soft);
+  --playground-card: var(--panel);
+  --switch-off: #969690;
+  --control-edge: #858580;
+  --table-rule: #3e3e39;
 }
 
 @media (width < 60rem) {

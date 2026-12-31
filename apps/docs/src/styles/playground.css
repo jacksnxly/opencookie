@@ -42,9 +42,8 @@
 .oc-choices {
   display: grid;
   gap: 0.6rem;
-  background: var(--on-mint);
-  color: var(--on-colour);
-  color-scheme: light;
+  background: var(--playground-card);
+  color: var(--ink);
   padding: clamp(1rem, 3cqi, 1.5rem);
   border-radius: calc(var(--radius-panel) - var(--panel-gap));
 }
@@ -64,7 +63,7 @@
   gap: 0.6rem;
   padding: 0.85rem;
   border-radius: var(--radius-card);
-  background: #f1f1ef;
+  background: var(--dialog-row);
   cursor: pointer;
 }
 
@@ -81,7 +80,7 @@
 
 .oc-switch small {
   margin-top: 0.2rem;
-  color: #62625f;
+  color: var(--quiet);
   font-size: 0.84375rem;
 }
 
@@ -97,7 +96,7 @@
     width: 46px;
     height: 28px;
     padding: 4px;
-    background: #7b7b78;
+    background: var(--switch-off);
     border-radius: var(--radius-card);
   }
 
@@ -106,12 +105,12 @@
     display: block;
     width: 20px;
     height: 20px;
-    background: var(--on-mint);
+    background: var(--button-ink);
     border-radius: var(--radius-small);
   }
 
   .oc-switch input:checked {
-    background: var(--on-colour);
+    background: var(--button);
   }
 
   .oc-switch input:checked::before {
@@ -132,8 +131,8 @@
   min-height: var(--pill-height);
   border: 0;
   border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
-  background: var(--on-colour);
-  color: var(--on-mint);
+  background: var(--button);
+  color: var(--button-ink);
   font: inherit;
   font-weight: 500;
   font-size: 0.96875rem;
@@ -143,15 +142,14 @@
 
 .oc-playground button[data-decision="granular"] {
   grid-column: 1 / -1;
-  background: #f1f1ef;
-  color: var(--on-colour);
+  background: var(--dialog-row);
+  color: var(--ink);
 }
 
 .oc-playground button:hover {
   filter: contrast(0.85);
 }
 
-.oc-choices :focus-visible,
 .oc-receipt[data-recorded] :focus-visible {
   outline-color: var(--on-colour);
 }

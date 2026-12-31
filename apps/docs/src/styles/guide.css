@@ -83,7 +83,9 @@
 [data-column] img {
   display: block;
   width: 100%;
+  padding: clamp(0.35rem, 1vw, 0.65rem);
   border-radius: var(--radius-card);
+  background: var(--panel);
 }
 
 [data-column] .starlight-aside {
@@ -171,7 +173,7 @@
 [data-column] .guide-table :is(th, td) {
   padding: 0.65rem 0.8rem;
   border: 0;
-  border-bottom: 1px solid var(--soft);
+  border-bottom: 1px solid var(--table-rule);
 }
 
 [data-column] .guide-table th {
@@ -423,7 +425,59 @@ mobile-starlight-toc .toggle {
 }
 
 @media print {
+  html:root[data-theme] {
+    color-scheme: light;
+    --page: #fff;
+    --ink: #000;
+    --quiet: #000;
+    --panel: #fff;
+    --soft: #fff;
+    --sky: #fff;
+    --on-colour: #000;
+    --table-rule: #bcbcbc;
+    --guide-tip: #000;
+    --guide-caution: #000;
+    --guide-danger: #000;
+  }
+
+  .page > .header,
+  .sidebar-pane,
+  .right-sidebar-container,
+  [data-menu],
+  site-search,
+  .sl-skip-link {
+    display: none !important;
+  }
+
+  .page > .main-frame,
+  .content-panel {
+    padding: 0;
+  }
+
   [data-title-panel] {
-    padding-block: 1rem;
+    padding: 0;
+  }
+
+  [data-column],
+  [data-column] :is(p, li, th, td, a) {
+    color: var(--ink);
+  }
+
+  [data-column] .expressive-code pre {
+    overflow: visible;
+  }
+
+  [data-column] .expressive-code pre span {
+    color: var(--ink) !important;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  [data-column] .guide-table {
+    overflow: visible;
+  }
+
+  [data-column] .guide-table code {
+    white-space: normal;
   }
 }

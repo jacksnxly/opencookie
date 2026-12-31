@@ -5,6 +5,7 @@ import guideStyles from "../styles/guide.css?url&no-inline";
 import { isGuidePath } from "../site";
 ---
 
+<meta name="color-scheme" content="light dark" />
 <DefaultHead />
 {isGuidePath(Astro.url.pathname) && <link rel="stylesheet" href={guideStyles} />}
 <link rel="preload" href={latinFont} as="font" type="font/woff2" crossorigin="anonymous" />
