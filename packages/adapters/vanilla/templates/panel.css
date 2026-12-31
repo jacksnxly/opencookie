@@ -1,0 +1,256 @@
+/*
+ * OpenCookie template "panel": a floating window in the page's own type.
+ *
+ * Load it after OpenCookie. Rules stay inside .oc-root and tokens have zero
+ * specificity. Set --oc-radius for the panels and --oc-accent for the choices
+ * and switches. Keep --oc-paper legible against the accent, and --oc-ink and
+ * --oc-muted against the paper. Adjust --oc-border and --oc-shadow for depth.
+ */
+:where(.oc-root) {
+  --oc-ink: #101010;
+  --oc-paper: #fff;
+  --oc-muted: #62625f;
+  --oc-accent: var(--oc-ink);
+  --oc-radius: 2.4rem;
+  --oc-border: color-mix(in srgb, var(--oc-ink) 18%, transparent);
+  --oc-shadow: 0 12px 40px -12px rgb(0 0 0 / 24%);
+  --oc-soft: color-mix(in srgb, var(--oc-ink) 6%, var(--oc-paper));
+  --oc-pill-height: max(44px, 3.125rem);
+}
+@supports (color: light-dark(red, red)) {
+  :where(.oc-root) {
+    --oc-ink: light-dark(#101010, #f8f8f6);
+    --oc-paper: light-dark(#fff, #191919);
+    --oc-muted: light-dark(#62625f, #bdbdb9);
+  }
+}
+.oc-root {
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+.oc-root .oc-bar,
+.oc-root .oc-panel,
+.oc-root .oc-notice {
+  border-radius: var(--oc-radius);
+  corner-shape: superellipse(1.6);
+  padding: min(1.75rem, 6vw);
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+}
+.oc-root .oc-bar {
+  padding: 2rem;
+  left: auto;
+  width: min(100% - 2rem, 29rem);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.oc-root .oc-panel {
+  width: min(100% - 2rem, 29rem);
+}
+.oc-root .oc-panel::backdrop {
+  background: rgb(5 5 5 / 48%);
+}
+.oc-root .oc-bar-title,
+.oc-root .oc-title {
+  color: var(--oc-ink);
+  font: inherit;
+  font-size: clamp(1.25rem, 10vw, 2rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+.oc-root .oc-bar-title {
+  padding: 0 7rem 0 0;
+}
+.oc-root .oc-bar-description,
+.oc-root .oc-description {
+  margin-top: 0.7rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.oc-root .oc-description {
+  margin-bottom: 1.25rem;
+}
+.oc-root .oc-actions {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+.oc-root .oc-bar-actions {
+  grid-column: 1;
+  grid-row: 2;
+  grid-auto-rows: 1fr;
+  width: 100%;
+  margin-top: 1.5rem;
+}
+.oc-root .oc-bar-links {
+  justify-content: center;
+  margin-top: 0.5rem;
+  row-gap: 0;
+}
+.oc-root .oc-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  text-underline-offset: 3px;
+}
+.oc-root .oc-btn {
+  min-height: var(--oc-pill-height);
+  min-width: 44px;
+  max-width: 100%;
+  border: 0;
+  border-radius: min(var(--oc-radius), var(--oc-pill-height) * 0.75) / min(50%, var(--oc-radius));
+  corner-shape: superellipse(1.3);
+  background: var(--oc-soft);
+  color: var(--oc-ink);
+  overflow-wrap: anywhere;
+  font-size: 0.96875rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  padding: 0.5rem 1rem;
+}
+.oc-root .oc-btn--choice,
+.oc-root .oc-btn--save {
+  background: var(--oc-accent);
+  color: var(--oc-paper);
+}
+.oc-root .oc-btn--quiet {
+  background: var(--oc-soft);
+  color: var(--oc-ink);
+}
+.oc-root .oc-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.oc-root .oc-btn--dismiss {
+  top: 1.25rem;
+  right: 1.25rem;
+  min-height: 44px;
+  padding: 0.2rem 0.6rem;
+  background: transparent;
+  color: var(--oc-muted);
+  font-size: 0.875rem;
+}
+.oc-root .oc-launcher {
+  border: 1px solid var(--oc-border);
+  background: var(--oc-paper);
+  max-width: calc(100% - 2rem);
+}
+.oc-root .oc-meta {
+  margin-bottom: 0.5rem;
+  font-weight: 500;
+}
+.oc-root .oc-purposes {
+  min-width: 0;
+  gap: 0.4rem;
+  margin-bottom: 1.25rem;
+}
+.oc-root .oc-purposes legend {
+  margin-bottom: 0.6rem;
+  color: var(--oc-muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.oc-root .oc-purpose,
+.oc-root .oc-exceptions {
+  padding: 0.85rem min(1rem, 4vw);
+  border: 0;
+  border-radius: max(0px, var(--oc-radius) - min(1.75rem, 6vw));
+  corner-shape: superellipse(1.6);
+  background: var(--oc-soft);
+}
+.oc-root .oc-purpose strong {
+  font-weight: 600;
+}
+.oc-root .oc-purpose small {
+  margin-top: 0.05rem;
+  font-size: 0.84375rem;
+}
+/* A failed save leaves the launcher available below the notice. */
+.oc-root .oc-notice {
+  max-height: max(45dvh, 100dvh - 7rem);
+}
+.oc-root .oc-alert::before {
+  flex-basis: max(24px, 1.5rem);
+  border-radius: calc(var(--oc-radius) / 5);
+  corner-shape: superellipse(1.6);
+}
+@media (forced-colors: active) {
+  .oc-root .oc-btn {
+    border: 1px solid ButtonText;
+    color: ButtonText;
+    background: ButtonFace;
+  }
+}
+@media (forced-colors: none) {
+  .oc-root .oc-purpose input {
+    width: 46px;
+    height: 28px;
+    border: 0;
+    border-radius: min(14px, var(--oc-radius));
+    corner-shape: superellipse(1.6);
+    background: var(--oc-muted);
+  }
+  .oc-root .oc-purpose input::before {
+    top: 4px;
+    left: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: clamp(0px, var(--oc-radius) - 4px, 10px);
+    corner-shape: superellipse(1.6);
+  }
+  .oc-root .oc-purpose input:indeterminate,
+  .oc-root .oc-purpose input:checked {
+    background: var(--oc-accent);
+  }
+  .oc-root .oc-purpose input:checked::before {
+    left: 22px;
+  }
+  .oc-root .oc-purpose input:indeterminate::before {
+    left: 13px;
+    height: 4px;
+    top: 12px;
+  }
+}
+@media (max-width: 52.5rem) {
+  .oc-root .oc-bar {
+    padding: 1.5rem;
+  }
+  .oc-root .oc-bar-links {
+    grid-row: 3;
+  }
+}
+@media (max-width: 36rem) {
+  .oc-root .oc-bar,
+  .oc-root .oc-panel,
+  .oc-root .oc-notice {
+    padding: min(1.25rem, 6vw);
+    width: calc(100% - 1rem);
+  }
+  .oc-root .oc-launcher {
+    right: 0.5rem;
+    bottom: 0.5rem;
+    max-width: calc(100% - 1rem);
+  }
+  .oc-root .oc-notice {
+    top: 0.5rem;
+    right: 0.5rem;
+  }
+}
+@container (max-width: 18rem) {
+  .oc-root .oc-btn--dismiss {
+    position: static;
+    justify-self: end;
+  }
+  .oc-root .oc-bar-title {
+    padding: 0;
+  }
+  .oc-root .oc-bar-actions {
+    grid-row: 3;
+  }
+  .oc-root .oc-bar-links {
+    grid-row: 4;
+  }
+}
