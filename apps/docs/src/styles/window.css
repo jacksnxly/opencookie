@@ -150,12 +150,7 @@
 }
 
 .oc-root .oc-meta {
-  margin-bottom: 0.5rem;
-  color: var(--oc-muted);
-  font-size: 0.75rem;
-  font-weight: 500;
-  letter-spacing: normal;
-  text-transform: none;
+  display: none;
 }
 
 .oc-root .oc-purposes {
