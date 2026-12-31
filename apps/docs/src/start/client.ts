@@ -3,7 +3,7 @@ import {
   OPENCOOKIE_CHANGE_EVENT,
   type OpenCookieChangeDetail,
 } from "@opencookie-dev/vanilla";
-import { renderDemonstrations } from "./demonstrations";
+import { describeDecision, renderDemonstrations } from "./demonstrations";
 import { demonstrations, options, storageKey } from "./options";
 
 const stage = document.querySelector<HTMLElement>("[data-stage]");
@@ -11,14 +11,34 @@ const slot = stage?.querySelector("[data-window]");
 
 if (stage && slot) {
   let permitted: ReadonlySet<string> = new Set();
-  const render = () => renderDemonstrations(stage, permitted);
+  const settled = new Set<string>();
+  const names = Object.entries(demonstrations);
+  const status = stage.querySelector("[data-decision-status]");
+  let summaryFrame = 0;
+  const render = () => {
+    renderDemonstrations(stage, permitted);
+    summarize();
+  };
+  const finishDemo = (event: Event) => {
+    if (!(event.target instanceof HTMLScriptElement)) return;
+    for (const [id] of names) {
+      if (event.target.dataset["ocActiveResource"] !== `${id}-file`) continue;
+      settled.add(id);
+      render();
+      break;
+    }
+  };
+  document.addEventListener("load", finishDemo, true);
+  document.addEventListener("error", finishDemo, true);
 
   // The runtime reports confirmed permission. A separate observer waits
   // for the approved script to draw, including when a choice is restored.
   document.addEventListener(OPENCOOKIE_CHANGE_EVENT, (event) => {
-    permitted = new Set(
+    const next = new Set(
       (event as CustomEvent<OpenCookieChangeDetail>).detail.permitted,
     );
+    for (const id of permitted) if (!next.has(id)) settled.delete(id);
+    permitted = next;
     render();
   });
   const drawings = new MutationObserver(render);
@@ -30,19 +50,11 @@ if (stage && slot) {
   const root = document.querySelector("[data-oc-root]");
   if (root) slot.append(root);
 
-  const status = stage.querySelector("[data-decision-status]");
-  const preferences = stage.querySelector("[data-oc-open-preferences]");
-  let summaryFrame = 0;
-  const summarize = () => {
+  function summarize() {
     if (summaryFrame) return;
     summaryFrame = requestAnimationFrame(() => {
       summaryFrame = 0;
-      if (
-        !status ||
-        !preferences ||
-        slot.querySelector("[data-oc-root] .oc-bar")
-      )
-        return;
+      if (!stage || !slot || !status) return;
       const {
         record,
         runtime,
@@ -53,27 +65,31 @@ if (stage && slot) {
       if (pendingGrant || grantActivation === "pending") return;
       const state = runtime.consentEvaluation.status;
       const answered =
-        record &&
+        Boolean(record) &&
         (state === "active" || state === "withdrawn") &&
         !lastPersistenceStatus?.startsWith("failed");
-      const awake = Object.entries(demonstrations).filter(([id]) =>
+      stage.toggleAttribute("data-confirmed-choice", answered);
+      stage.removeAttribute("data-returning");
+      if (slot.querySelector("[data-oc-root] .oc-bar")) return;
+      const allowed = names.filter(([id]) =>
         runtime.permittedPurposeIds.includes(id),
       );
-      let message = "No answer yet. Everything stays asleep.";
-      if (answered) {
-        if (awake.length === 0) message = "You said no. Nothing was loaded.";
-        else if (awake.length === Object.keys(demonstrations).length)
-          message = "You said yes. All four are awake.";
-        else
-          message = `Awake: ${awake.map(([, demo]) => demo.name).join(", ")}.`;
-      }
+      const message = describeDecision(
+        answered,
+        allowed.map(([id, demo]) => ({
+          name: demo.name,
+          drawn:
+            stage
+              .querySelector(`[data-demo="${id}"]`)
+              ?.getAttribute("data-state") === "running",
+          settled: settled.has(id),
+        })),
+        allowed.length === names.length,
+      );
       if (status.textContent !== message) status.textContent = message;
-      const label = answered ? "Change choice" : "Choose";
-      if (preferences.textContent !== label) preferences.textContent = label;
     });
-  };
+  }
   const releaseReserve = () => {
-    stage.removeAttribute("data-returning");
     slot.querySelector(".demo-window-reserve")?.remove();
     mounted.client.subscribe(summarize);
     // Dismiss is local to the window and does not publish a consent decision.

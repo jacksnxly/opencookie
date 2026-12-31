@@ -281,6 +281,15 @@ body:has(.start-page) > [data-oc-reserve] {
   font-size: 0.9375rem;
 }
 
+[data-change-label],
+[data-stage]:is([data-returning], [data-confirmed-choice]) [data-choose-label] {
+  display: none;
+}
+
+[data-stage]:is([data-returning], [data-confirmed-choice]) [data-change-label] {
+  display: inline;
+}
+
 .start-page .start-secondary {
   color: var(--ink);
   background: var(--soft);

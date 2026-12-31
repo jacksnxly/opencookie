@@ -16,6 +16,7 @@
     "@astrojs/starlight": "0.43.4",
     "@fontsource-variable/geist-mono": "6.0.2",
     "@fontsource-variable/host-grotesk": "6.0.1",
+    "@opencookie-dev/core": "workspace:*",
     "@opencookie-dev/vanilla": "workspace:*",
     "astro": "7.5.3"
   },

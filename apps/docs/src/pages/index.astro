@@ -1,5 +1,6 @@
 ---
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { CONSENT_RECORD_SCHEMA_VERSION } from "@opencookie-dev/core";
 import DemoPanel from "../components/DemoPanel.astro";
 import { demonstrations, options, storageKey } from "../start/options";
 import { renderWindowPreview } from "../start/window-preview";
@@ -44,11 +45,17 @@ const [preview, reserve] = await Promise.all([
         <p>{description}</p>
       </div>
       <div data-stage>
-        <script define:vars={{ storageKey }}>
+        <script define:vars={{ storageKey, schemaVersion: CONSENT_RECORD_SCHEMA_VERSION }}>
           try {
             // This hint only reserves the compact layout. The window reads and validates the answer.
             const stored = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-            if (stored?.record && !stored.pendingGrant)
+            const expiresAt = stored?.record?.expiresAt;
+            if (
+              stored?.schemaVersion === schemaVersion &&
+              !Object.hasOwn(stored, "pendingGrant") &&
+              Number.isSafeInteger(expiresAt) &&
+              expiresAt > Date.now()
+            )
               document.currentScript.parentElement.setAttribute("data-returning", "");
           } catch {
             // Malformed or unavailable storage gets the first-visit layout.
@@ -69,7 +76,9 @@ const [preview, reserve] = await Promise.all([
               <p>Change your mind at any time.</p>
               <p class="demo-decision" role="status" data-decision-status></p>
               <div class="demo-controls">
-                <button class="docs-button" type="button" data-oc-open-preferences>Choose</button>
+                <button class="docs-button" type="button" data-oc-open-preferences>
+                  <span data-choose-label>Choose</span><span data-change-label>Change choice</span>
+                </button>
                 <button class="docs-button start-secondary" type="button" data-start-over>Start over</button>
               </div>
               <p class="reset-status" role="status" data-reset-status></p>

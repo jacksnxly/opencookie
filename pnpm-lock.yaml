@@ -113,6 +113,9 @@ importers:
       '@fontsource-variable/host-grotesk':
         specifier: 6.0.1
         version: 6.0.1
+      '@opencookie-dev/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@opencookie-dev/vanilla':
         specifier: workspace:*
         version: link:../../packages/adapters/vanilla
