@@ -110,7 +110,7 @@ export async function visit(browser, origin, kind, mode, width, shots) {
   const start = kind === "start";
   const audit = width === 390 || width === 1440;
   const interactive = start && (audit || width === 768);
-  const viewport = { width, height: 900 };
+  const viewport = { width, height: start && width === 390 ? 844 : 900 };
   async function session(callback) {
     const context = await browser.newContext({
       viewport,
@@ -179,10 +179,24 @@ export async function visit(browser, origin, kind, mode, width, shots) {
     else await run("keyboard Reject", () => check.rejectByKey(page));
     await check.idle(page);
     await page.waitForLoadState("networkidle");
-    await run("jump " + label, () => check.jump(page, before));
+    const compact = width < 960;
+    await run("jump " + label, () => check.jump(page, before, compact));
+    await run("decision " + label, () =>
+      check.decisionCopy(
+        page,
+        accept
+          ? "You said yes. All four are awake."
+          : "You said no. Nothing was loaded.",
+      ),
+    );
     await run("demo " + label, () => check.demo(page, files, accept, label));
     if (accept && audit) await inspect(page, "accepted");
+    const answered = await check.stage(page);
     await reload(page, files, accept, label + " reload");
+    if (width === 390)
+      await run("returning visitor", () =>
+        check.returningStage(page, answered),
+      );
     if (accept) {
       await run("demo withdraw", () => check.settings(page, null, true));
       await reload(page, files, false, "withdraw reload");

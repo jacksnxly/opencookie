@@ -408,11 +408,12 @@ export async function stage(page) {
   });
 }
 
-export async function jump(page, before) {
+export async function jump(page, before, compact = false) {
   const after = await stage(page);
   if (!before?.height || !after?.height)
     return ["jump missing box, [data-stage]"];
-  return Object.keys(before)
+  const issues = Object.keys(before)
+    .filter((key) => !compact || key !== "height")
     .filter(
       (key) => Math.abs(before[key] - after[key]) > (key === "scrollY" ? 0 : 1),
     )
@@ -426,6 +427,42 @@ export async function jump(page, before) {
         after[key] +
         ", [data-stage]",
     );
+  if (compact && after.height >= before.height - 1)
+    issues.push("the answered stage did not shrink, [data-stage]");
+  if (
+    compact &&
+    page.viewportSize()?.width === 390 &&
+    !(await page
+      .locator('[data-demo="video"]')
+      .evaluate((tile) => tile.getBoundingClientRect().top < innerHeight))
+  )
+    issues.push('video below the first screen, [data-demo="video"]');
+  return issues;
+}
+
+export async function returningStage(page, answered) {
+  const restored = await stage(page);
+  const cls = await page.evaluate(() => globalThis.lookCLS);
+  return restored &&
+    answered &&
+    Math.abs(restored.height - answered.height) <= 1 &&
+    cls < 0.02
+    ? []
+    : ["returning visitor stage shifted, [data-stage]"];
+}
+
+export async function decisionCopy(page, expected) {
+  const live = page.locator("[data-decision-status][role=status]");
+  if (
+    (await live.count()) !== 1 ||
+    (await live.textContent())?.trim() !== expected
+  )
+    return ["expected " + expected + ", [data-decision-status]"];
+  return (await page
+    .locator(".demo-score[role=status], .demo-score[aria-live]")
+    .count()) === 0
+    ? []
+    : ["demo count duplicates the decision announcement, .demo-score"];
 }
 
 export async function watch(page, mode, origin, issues) {
@@ -465,6 +502,19 @@ export async function watch(page, mode, origin, issues) {
       last = 0,
       score = 0;
     globalThis.lookCLS = 0;
+    globalThis.lookWindowTextEdits = 0;
+    new MutationObserver((mutations) => {
+      for (const { target } of mutations) {
+        const element =
+          target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
+        if (element?.closest("[data-oc-root] :is(.oc-meta, legend)"))
+          globalThis.lookWindowTextEdits++;
+      }
+    }).observe(document, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
         if (entry.hadRecentInput) continue;
@@ -750,13 +800,14 @@ export async function settings(page, inspect, withdraw = false) {
 
 export async function settingsCopy(page) {
   const dialog = page.locator(".oc-panel[open]");
-  const eyebrow = (await dialog.locator(".oc-meta").textContent())?.trim();
-  const legend = (
-    await dialog.locator(".oc-purposes legend").textContent()
-  )?.trim();
-  return eyebrow === "Settings" && legend === "Privacy choices"
+  const labels = await dialog
+    .getByText("Privacy choices", { exact: true })
+    .filter({ visible: true })
+    .count();
+  const edits = await page.evaluate(() => globalThis.lookWindowTextEdits);
+  return labels === 1 &&
+    edits === 0 &&
+    !(await dialog.locator(".oc-meta").isVisible())
     ? []
-    : [
-        "expected Settings above the title and Privacy choices above the toggles, .oc-panel",
-      ];
+    : ["expected Privacy choices visible only above the toggles, .oc-panel"];
 }
