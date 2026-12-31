@@ -725,6 +725,59 @@ describe("createOpenCookie pending grant retry and restoration", () => {
     expect(idGenerator).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["comes back", 2, "committed"],
+    ["stays broken", Number.POSITIVE_INFINITY, "pending"],
+  ] as const)(
+    "gives a repeated stored choice one try of its own after a failing restore when the signal %s",
+    async (_signal, failures, outcome) => {
+      const active = grantRecord();
+      const memory = exactStateStore({ record: active });
+      const restoring = deferred();
+      const releaseRestore = deferred();
+      let allowed = 0;
+      const client = createOpenCookie({
+        broadcast: async (effect) => {
+          if (accessOf(effect) !== "allowed") return;
+          const call = ++allowed;
+          if (call === 1) {
+            restoring.resolve();
+            await releaseRestore.promise;
+          }
+          if (call <= failures) throw new Error("The signal is unavailable.");
+        },
+        consentDurationMs: 86_400_000,
+        idGenerator: (kind) => `${kind}-restore-repeat`,
+        now: () => 2_000,
+        ...runtimePolicy(),
+        store: memory.store,
+      });
+
+      const initialization = client.initialize();
+      await restoring.promise;
+      const choices = [client.acceptAll(), client.acceptAll()];
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(allowed).toBe(1);
+      releaseRestore.resolve();
+
+      await initialization;
+      const results = await Promise.all(choices);
+      expect(results.map((result) => result.outcome)).toEqual([
+        "pending",
+        outcome,
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(allowed).toBe(3);
+      expect(client.getSnapshot().runtime.permittedPurposeIds).toEqual(
+        outcome === "committed" ? ["analytics", "personalization"] : [],
+      );
+      expect(memory.stored()?.record).toEqual(active);
+      expect(memory.stored()?.pendingGrant === undefined).toBe(
+        outcome === "committed",
+      );
+    },
+  );
+
   it("keeps a failed restoration context expired during its retry", async () => {
     const active = grantRecord();
     const memory = exactStateStore({
