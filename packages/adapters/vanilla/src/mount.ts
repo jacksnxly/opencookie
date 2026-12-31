@@ -96,16 +96,18 @@ export interface VanillaOpenCookieMountOptions {
  *
  * @internal
  */
-export type VanillaOpenCookieHostOptions = Omit<
-  VanillaOpenCookieMountOptions,
-  "copy"
-> & {
+export type VanillaOpenCookieHostOptions = {
+  readonly [
+    Name in keyof Omit<VanillaOpenCookieMountOptions, "client" | "copy">
+  ]: VanillaOpenCookieMountOptions[Name] | undefined;
+} & {
+  readonly client: OpenCookie;
   readonly copy?: Partial<VanillaOpenCookieCopy> | undefined;
   /**
    * A cookie name or Web Storage key the `purposeStores` pass never deletes,
    * such as a key the client's own store keeps its decision under.
    */
-  readonly keepStorageName?: (name: string) => boolean;
+  readonly keepStorageName?: ((name: string) => boolean) | undefined;
 };
 
 /** Why `mountOpenCookie` cannot run without a document. @internal */
@@ -1817,7 +1819,7 @@ export function mountOpenCookieHost(
       if (session === undefined) return false;
       // Every pair this session reloaded for, one per line.
       const seen = session.getItem("opencookie.narrowed-start");
-      const pairs = seen === null || seen === "" ? [] : seen.split("\n");
+      const pairs = seen ? seen.split("\n") : [];
       if (pairs.includes(narrowing)) return false;
       session.setItem(
         "opencookie.narrowed-start",

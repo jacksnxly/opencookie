@@ -223,11 +223,7 @@ function captureGoogleMapping<Field extends string>(
     let resourceIds: unknown;
     try {
       resourceIds = candidate[field];
-    } catch {
-      invalidGoogleMapping();
-    }
-    if (resourceIds === undefined) continue;
-    try {
+      if (resourceIds === undefined) continue;
       if (!Array.isArray(resourceIds)) {
         invalidGoogleMapping();
       }
@@ -647,14 +643,8 @@ export function prepareVanillaBrowserRuntime(
     document,
     // The default store keeps the decision under the trimmed key, which no
     // cleanup deletes. A caller's store keeps it under a key not seen here.
-    ...(options.store === undefined
-      ? {
-          keepStorageName: (name: string) =>
-            name ===
-            ((typeof options.storageKey === "string"
-              ? options.storageKey.trim()
-              : undefined) ?? "opencookie.consent"),
-        }
+    ...(callerStore === undefined
+      ? { keepStorageName: (name: string) => name === decisionKey }
       : {}),
     knownPurposeIds,
     get nonce() {
@@ -769,13 +759,13 @@ export function prepareVanillaBrowserRuntime(
             }
           });
         const broadcast =
-          googleConsentMode === undefined && options.broadcast === undefined
+          !googleConsentMode && options.broadcast === undefined
             ? undefined
             : async (
                 effect: ConsentRuntimeTransitionEffect,
                 context?: OpenCookiePortContext,
               ): Promise<void> => {
-                if (googleConsentMode !== undefined) {
+                if (googleConsentMode) {
                   requireGoogleBroadcast(
                     googleConsentMode,
                     googleSignals !== undefined && "purposes" in googleSignals
@@ -802,7 +792,7 @@ export function prepareVanillaBrowserRuntime(
             ? options.privacyRestrictions
             : gpcPrivacyRestrictions(document, configuredGpc.purposeIds, now);
         const client = createOpenCookie({
-          ...(broadcast === undefined ? {} : { broadcast }),
+          ...(broadcast && { broadcast }),
           consentDurationMs,
           idGenerator:
             options.idGenerator ?? defaultBrowserIdGenerator(document, now),

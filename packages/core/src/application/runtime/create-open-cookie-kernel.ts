@@ -79,10 +79,10 @@ interface Attempt {
   B?: CommandIntent | undefined;
   C?: PersistedConsentState | null | undefined;
   D?: Promise<unknown> | undefined;
-  E: boolean;
+  E?: boolean;
   F?: "aftercare" | ExpiryPort | undefined;
   G?: Promise<void> | undefined;
-  H: boolean;
+  H?: boolean;
   // Adopted from another tab's stored decision: nothing here writes the store.
   I?: true;
   S?: true;
@@ -100,12 +100,12 @@ interface Attempt {
   g: readonly string[];
   h: number;
   i?: OpenCookiePortContext | undefined;
-  j: boolean;
+  j?: boolean;
   k: "decision" | "restore";
   l: readonly (PersistedConsentState | null)[];
   m?: "accept-all" | "granular" | "reject-all" | undefined;
   n: number;
-  o: boolean;
+  o?: boolean;
   p: CapturedConsentRuntimeKernelPorts & {
     readonly aftercare: ConsentRuntimeAftercareHook;
   };
@@ -113,7 +113,7 @@ interface Attempt {
   r: number | undefined;
   s: PersistedConsentState;
   t: string;
-  u: boolean;
+  u?: boolean;
   v?: Promise<boolean> | undefined;
   w: boolean;
   x: boolean;
@@ -432,8 +432,6 @@ function descriptor(
   const active = frozenState({ record: candidate });
   const prior = staged.record ? toConsentRecord(staged.record) : null;
   return {
-    E: false,
-    H: false,
     a: active,
     b: effect(
       { events: EMPTY, record, runtime: prepared.b },
@@ -458,16 +456,13 @@ function descriptor(
     ),
     g: EMPTY,
     h: receipt,
-    j: false,
     k: "decision",
     l: [staged],
     n: 0,
-    o: false,
     p: undefined as unknown as CapturedConsentRuntimeKernelPorts,
     r: receipt,
     s: staged,
     t: transitionId,
-    u: false,
     w: false,
     x: false,
     y: 0,
@@ -645,7 +640,7 @@ async function restage(
   expected: readonly (PersistedConsentState | null)[],
   candidate: PersistedConsentState,
   guard?: StageWriteGuard,
-  acceptConfirmedMissing = false,
+  acceptConfirmedMissing?: boolean,
 ): Promise<StageWrite> {
   let found: PersistedConsentState | null | undefined;
   try {
@@ -714,10 +709,7 @@ export function createOpenCookieKernel(
     optOut?: readonly string[],
   ) =>
     projectConsentRuntimeStateWith(
-      {
-        ...(record === undefined ? {} : { consentRecord: record }),
-        ...commandContext(at),
-      },
+      { ...(record && { consentRecord: record }), ...commandContext(at) },
       context.projectPolicy,
       context.resolveAccess,
       optOut,
@@ -835,9 +827,7 @@ export function createOpenCookieKernel(
             grantApplies(runtime)
           ? "active"
           : "not-applicable",
-      ...(persistence === undefined
-        ? {}
-        : { lastPersistenceStatus: persistence }),
+      ...(persistence && { lastPersistenceStatus: persistence }),
       ...(pending
         ? {
             pendingGrant: Object.freeze({
@@ -850,7 +840,7 @@ export function createOpenCookieKernel(
       policySnapshot: context.policySnapshot,
       preferencesOpen,
       readiness,
-      ...(record === undefined ? {} : { record }),
+      ...(record && { record }),
       runtime,
     });
   const serverSnapshot = makeSnapshot(
@@ -1346,7 +1336,7 @@ export function createOpenCookieKernel(
   const settleCurrentState = (
     attempt: Attempt,
     state: PersistedConsentState | null,
-    adopt = false,
+    adopt?: boolean,
   ) =>
     queue(0, () => {
       if (pending === attempt) {
@@ -1427,7 +1417,7 @@ export function createOpenCookieKernel(
     if (attempt.I) return settleAdopted(attempt);
     const lineage = attempt.l;
     const activationStates = frontier([attempt.a, attempt.s]);
-    const restaging = (missing = false) => {
+    const restaging = (missing?: boolean) => {
       if (missing) attempt.l = [null];
       attempt.z ??= EMPTY;
       if (pending === attempt && snapshot.pendingGrant) {
@@ -1490,7 +1480,7 @@ export function createOpenCookieKernel(
     { f: code, p: expected, stored, u: unsafe }: FailedWrite,
     staged: PersistedConsentState,
     previous: PersistedDecisionRecord | null,
-    retain = false,
+    retain?: boolean,
   ) => {
     const failure = { code };
     let conservativePrevious =
@@ -1562,7 +1552,7 @@ export function createOpenCookieKernel(
           new Error("OpenCookie port context is no longer active."),
         );
       }
-      if (attempt.F !== undefined) intent.h ??= attempt.F;
+      if (attempt.F) intent.h ??= attempt.F;
       attempt.u = true;
       let completion: Promise<Result>;
       try {
@@ -1599,7 +1589,7 @@ export function createOpenCookieKernel(
     attempt: Attempt,
     port: "broadcast" | "reconcile",
     transitionEffect: ConsentRuntimeTransitionEffect,
-    closeAfterCallback = false,
+    closeAfterCallback?: boolean,
   ) => {
     const closeOrigin = portOrigin(attempt, port);
     const callback: (
@@ -2173,9 +2163,7 @@ export function createOpenCookieKernel(
           : frontier([attempt.s, attempt.C])
         : frontier([
             currentState,
-            ...(attempt.z === undefined
-              ? [attempt.s, attempt.a, ...attempt.l]
-              : attempt.l),
+            ...(!attempt.z ? [attempt.s, attempt.a, ...attempt.l] : attempt.l),
           ])
       : frontier([
           ...(lastExpired === currentState ? [null] : []),
@@ -2507,8 +2495,7 @@ export function createOpenCookieKernel(
       throw new TypeError("Invalid runtime state.");
     }
     intent.l = true;
-    const directAftercare =
-      activeExpiry !== undefined || attempt?.v !== undefined;
+    const directAftercare = !!(activeExpiry ?? attempt?.v);
     const tracked = unapplied(intent.p, attempt);
     for (const active of tracked) {
       active.x = true;
@@ -3074,7 +3061,7 @@ export function createOpenCookieKernel(
     predecessors: readonly (PersistedConsentState | null)[],
     staged: PersistedConsentState,
     previousEffective: PersistedDecisionRecord | null,
-    publicCompletion: boolean,
+    publicCompletion?: boolean,
   ): Promise<TerminalPlan<ConsentRuntimeDecisionResult>> => {
     const before = currentState;
     const written = await stage(attempt, predecessors, staged);
@@ -3136,9 +3123,9 @@ export function createOpenCookieKernel(
     ) {
       latest = method === "accept-all" ? undefined : granted;
     }
-    const decisionCommand = method !== undefined;
+    const decisionCommand = !!method;
     const terminal =
-      method === undefined ||
+      !method ||
       method === "reject-all" ||
       (method === "granular" && !granted.length);
     // Any choice ends the opt-out default for the page, even one made
@@ -3146,7 +3133,7 @@ export function createOpenCookieKernel(
     intent.i ??= snapshot.runtime === regionRuntime;
     optOut = undefined;
     const superseded = () =>
-      method === undefined
+      !method
         ? currentRecord
           ? unchanged(currentRecord, highWater)
           : noPending()
@@ -3156,7 +3143,7 @@ export function createOpenCookieKernel(
     const repeat = (
       attempt?: Attempt,
     ): Promise<ConsentRuntimeDecisionResult | OpenCookieWithdrawalResult> =>
-      method === undefined
+      !method
         ? terminalCommand(undefined, EMPTY, attempt, intent)
         : terminalCommand(method, granted, attempt, intent);
     const supersession = (): TerminalPlan<
@@ -3389,7 +3376,7 @@ export function createOpenCookieKernel(
             ),
           };
         }
-        if (method !== undefined) {
+        if (method) {
           const at = now();
           let previousEffective = durable
             ? effectivePersistedRecord(durable, runtimeFor(durable, at))
@@ -3509,7 +3496,7 @@ export function createOpenCookieKernel(
             // result; its cleanup must not match this staging or disturb it.
             let replacedTransition = false;
             for (const prior of unapplied()) {
-              if (prior.z === undefined) {
+              if (!prior.z) {
                 prior.x = true;
                 continue;
               }
@@ -3529,13 +3516,7 @@ export function createOpenCookieKernel(
             attempt.p = captured;
             attempt.B = intent;
             reserveAttempt(attempt, false);
-            return stageDecision(
-              attempt,
-              attempt.l,
-              staged,
-              previousEffective,
-              false,
-            );
+            return stageDecision(attempt, attempt.l, staged, previousEffective);
           }
           if (prepared.k === "terminal" && active) {
             return terminalProgram(active, prepared, at, intent);
@@ -3789,7 +3770,7 @@ export function createOpenCookieKernel(
         blockAttempt(attempt);
         return { completion: correction(attempt, { error }) };
       }
-      const persistenceRetry = attempt.z !== undefined;
+      const persistenceRetry = !!attempt.z;
       const lineage = persistenceRetry ? attempt.l : [attempt.s];
       const receipt = attempt.k === "decision" ? at : undefined;
       const staged =
@@ -4043,7 +4024,7 @@ export function createOpenCookieKernel(
       transitionId: currentRecord
         ? `${currentRecord.recordId}:${String(currentRecord.revision)}`
         : nextTransition(),
-      ...(currentRecord === undefined ? {} : { record: currentRecord }),
+      ...(currentRecord && { record: currentRecord }),
     });
     const owner = direct ? undefined : claimSignal(transition);
     if (owner) owner.d = true;
@@ -4192,7 +4173,7 @@ export function createOpenCookieKernel(
       const reconciliation = runtime.policyReconciliation;
       if (
         !takeOverUnreadStart &&
-        (reconciliation === undefined ||
+        (!reconciliation ||
           reconciliation.status === "invalid" ||
           reconciliation.issues.some(
             (issue) => issue.code === "policy-history-missing",
