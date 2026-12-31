@@ -1320,7 +1320,6 @@ test("repository docs expose the complete Phase 5 route and sample contract", as
     "..",
   );
   const requiredRoutes = [
-    "index",
     "getting-started/index",
     "getting-started/plain-html",
     "getting-started/react-vite",
@@ -1369,4 +1368,18 @@ test("the docs verify command rejects a stale generated API page", async () => {
     manifest.scripts.verify,
     /verify-docs-generate-api\.mjs --check/u,
   );
+});
+
+test("the built start route is required even with valid guide pages", async (t) => {
+  const root = await mkdtemp(path.join(verifierRepositoryRoot, ".docs-route-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, "guide"));
+  await writeFile(path.join(root, "guide/index.html"), "<h1>A guide</h1>");
+
+  const check = () => docsVerifier.collectPageStructureIssues(root, ["index"]);
+  assert.deepEqual(await check(), [
+    "Required built documentation route is missing: index",
+  ]);
+  await writeFile(path.join(root, "index.html"), "<h1>Asleep until yes.</h1>");
+  assert.deepEqual(await check(), []);
 });
