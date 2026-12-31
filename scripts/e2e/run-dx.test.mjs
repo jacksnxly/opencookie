@@ -268,11 +268,12 @@ function completeGeneratedStarter(caseId) {
       panelMarkerBackground: "rgba(0, 0, 0, 0)",
       // The library declares its paper as a light-dark() pair that follows
       // the page; a custom property reads back as declared.
-      paperToken: "light-dark(#ffffff,#0b1220)",
+      paperToken: "light-dark(#fff,#191919)",
       rejectAllBackground: "rgb(11, 95, 255)",
       rejectAllColor: "rgb(255, 255, 255)",
-      settingsBackground: "rgba(0, 0, 0, 0)",
-      settingsColor: "rgb(11, 95, 255)",
+      pillHeight: "3.125rem",
+      settingsBackground: "color(srgb 0.943765 0.943765 0.943765)",
+      settingsColor: "rgb(16, 16, 16)",
     },
   };
 }
@@ -666,8 +667,8 @@ describe("packed initializer DX lifecycle", () => {
   it("accepts the quiet settings choice and rejects a filled one", async () => {
     const quiet = completeGeneratedStarter("plain-cdn");
     quiet.theme.panelMarkerBackground = "rgba(0, 0, 0, 0)";
-    quiet.theme.settingsBackground = "rgba(0, 0, 0, 0)";
-    quiet.theme.settingsColor = "rgb(11, 95, 255)";
+    quiet.theme.settingsBackground = "color(srgb 0.943765 0.943765 0.943765)";
+    quiet.theme.settingsColor = "rgb(16, 16, 16)";
     const accepted = await verifyDxLifecycle(
       DX_CASES[0],
       ports({
@@ -681,11 +682,11 @@ describe("packed initializer DX lifecycle", () => {
     );
     assert.equal(
       accepted.generatedStarter.theme.settingsBackground,
-      "rgba(0, 0, 0, 0)",
+      "color(srgb 0.943765 0.943765 0.943765)",
     );
     assert.equal(
       accepted.generatedStarter.theme.settingsColor,
-      "rgb(11, 95, 255)",
+      "rgb(16, 16, 16)",
     );
     assert.equal(
       accepted.generatedStarter.theme.acceptAllBackground,
@@ -711,7 +712,7 @@ describe("packed initializer DX lifecycle", () => {
     );
     assert.equal(
       accepted.generatedStarter.theme.paperToken,
-      "light-dark(#ffffff,#0b1220)",
+      "light-dark(#fff,#191919)",
     );
 
     const filled = completeGeneratedStarter("plain-cdn");
