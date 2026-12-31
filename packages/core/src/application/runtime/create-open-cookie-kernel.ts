@@ -3370,17 +3370,18 @@ export function createOpenCookieKernel(
         if (samePending && pending) {
           // Made again while the first is still under way. When that one ends
           // unsaved, this one tries once more, unless another choice is waiting
-          // by then: a retry keeps its transition, a new choice has its own. A
-          // choice that joins such a try gets no other: a site that repeats it
-          // on every failure would never stop.
-          const { T: tried, q: joined, t: transition } = pending;
+          // by then: a retry keeps its choice, a new one brings its own, even
+          // when a site gives both the same id. A choice that joins such a try
+          // gets no other: a site that repeats it on every failure would never
+          // stop.
+          const { T: tried, c: choice, q: joined } = pending;
           const completion = retry(pending);
           return {
             completion: publicGrantCompletion(
               pending,
               joined && !tried
                 ? completion.then((result) =>
-                    result.outcome === "pending" && pending?.t === transition
+                    result.outcome === "pending" && pending?.c === choice
                       ? retry(pending, true)
                       : result,
                   )
