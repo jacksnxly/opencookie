@@ -1,0 +1,688 @@
+/* global document, getComputedStyle, innerWidth, scrollX, scrollY, requestAnimationFrame, CSS, MutationObserver, CSSRule, location */
+import { AxeBuilder } from "@axe-core/playwright";
+
+export async function inspectBoxes(page) {
+  return page.evaluate(() => {
+    const issues = [];
+    const examples = new Map();
+    let failures = 0;
+    let roundings = 0;
+    const corners = ["top-left", "top-right", "bottom-left", "bottom-right"];
+    const sides = ["Top", "Right", "Bottom", "Left"];
+    const selector = (e) =>
+      e.id
+        ? "#" + CSS.escape(e.id)
+        : e.localName +
+          Array.from(e.classList, (c) => "." + CSS.escape(c)).join("") +
+          (e.classList.length
+            ? ""
+            : ":nth-child(" +
+              (Array.from(e.parentNode.children).indexOf(e) + 1) +
+              ")");
+    function hardShadow(value) {
+      return value.split(/,(?![^(]*\))/u).some((shadow) => {
+        const [x, y, blur, spread] =
+          shadow.match(/-?[\d.]+px/gu)?.map(parseFloat) ?? [];
+        return (
+          blur === 0 &&
+          (x || y || spread > 0) &&
+          !/rgba\([^)]*, 0\)/u.test(shadow)
+        );
+      });
+    }
+    function nearBlack(value) {
+      const channels = value.match(/[\d.]+/gu)?.map(Number);
+      return (
+        value.startsWith("rgb") &&
+        channels.slice(0, 3).every((n) => n <= 48) &&
+        channels[3] !== 0
+      );
+    }
+    function check(e, style, pseudo = "") {
+      const name = () => selector(e) + pseudo;
+      for (const corner of corners) {
+        const radius = style.getPropertyValue("border-" + corner + "-radius");
+        if (!radius.split(" ").every((part) => parseFloat(part) > 0)) continue;
+        roundings++;
+        const shape = style.getPropertyValue("corner-" + corner + "-shape");
+        const k = shape.match(/^superellipse\(([\d.]+|infinity)\)$/u)?.[1];
+        if (k !== "infinity" && !(Number(k) > 1)) {
+          failures++;
+          if (examples.size < 5 && !examples.has(name()))
+            examples.set(name(), corner + " " + (shape || "unknown"));
+        }
+      }
+      if (
+        style.boxShadow !== "none" &&
+        hardShadow(style.boxShadow) &&
+        sides.some(
+          (side) =>
+            parseFloat(style["border" + side + "Width"]) >= 2 &&
+            nearBlack(style["border" + side + "Color"]),
+        )
+      )
+        issues.push("old black border and hard shadow, " + name());
+    }
+    let widest = document.documentElement,
+      right = 0;
+    const overflow = document.documentElement.scrollWidth > innerWidth;
+    for (const e of document.querySelectorAll("*")) {
+      if (
+        !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+      )
+        continue;
+      const style = getComputedStyle(e);
+      if (e.matches("main,body")) {
+        const tiled =
+          style.backgroundRepeat.includes("repeat") &&
+          style.backgroundSize !== "auto" &&
+          style.backgroundImage.includes("linear-gradient");
+        if (tiled || /repeating-.*gradient/u.test(style.backgroundImage))
+          issues.push("old repeating gradient, " + selector(e));
+      }
+      const box = e.getBoundingClientRect();
+      if (box.width && box.height) check(e, style);
+      for (const pseudo of ["::before", "::after", "::backdrop"]) {
+        if (pseudo === "::backdrop" && !e.matches("dialog[open]")) continue;
+        const s = getComputedStyle(e, pseudo);
+        if (
+          s.display === "none" ||
+          s.visibility !== "visible" ||
+          s.opacity === "0" ||
+          s.content === "none" ||
+          ((!s.content || s.content === "normal") && pseudo !== "::backdrop")
+        )
+          continue;
+        check(e, s, pseudo);
+      }
+      if (overflow && box.right > right) {
+        let parent = e.parentElement;
+        while (
+          parent &&
+          parent !== document.body &&
+          getComputedStyle(parent).overflowX === "visible"
+        )
+          parent = parent.parentElement;
+        if (!parent || parent === document.body) {
+          widest = e;
+          right = box.right;
+        }
+      }
+    }
+    if (overflow)
+      issues.push(
+        "width document " +
+          document.documentElement.scrollWidth +
+          "px, " +
+          selector(widest),
+      );
+    if (failures)
+      issues.push(
+        "rounding " +
+          failures +
+          " of " +
+          roundings +
+          " corners fail G2, " +
+          [...examples]
+            .map(([name, detail]) => name + " (" + detail + ")")
+            .join(", "),
+      );
+    return { roundings, issues };
+  });
+}
+
+export async function axe(page) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags([
+      "wcag2a",
+      "wcag2aa",
+      "wcag21a",
+      "wcag21aa",
+      "wcag22a",
+      "wcag22aa",
+    ])
+    .analyze();
+  return violations.flatMap((v) =>
+    v.nodes.map(
+      (n) =>
+        "axe " +
+        v.id +
+        " " +
+        (n.failureSummary ?? v.help) +
+        ", " +
+        n.target.join(" "),
+    ),
+  );
+}
+
+export async function column(page) {
+  return page.evaluate(() => {
+    const issues = [];
+    const panel = document.querySelector("[data-title-panel]");
+    const text = document.querySelector("[data-column]");
+    for (const [selector, el] of [
+      ["[data-title-panel]", panel],
+      ["[data-column]", text],
+    ]) {
+      const width = el?.getBoundingClientRect().width;
+      if (!width || Math.abs(width - 800) > 1)
+        issues.push(
+          "column expected 800px, got " +
+            (width ?? "missing") +
+            ", " +
+            selector,
+        );
+    }
+    if (
+      text &&
+      panel &&
+      Math.abs(
+        panel.getBoundingClientRect().left - text.getBoundingClientRect().left,
+      ) > 1
+    )
+      issues.push("column left edges differ, [data-column]");
+    if (text) {
+      const size = getComputedStyle(text.querySelector("p") ?? text).fontSize;
+      if (size !== "17px")
+        issues.push(
+          "column expected 17px text, got " + size + ", [data-column]",
+        );
+    }
+    return issues;
+  });
+}
+
+export async function type(page) {
+  const issues = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const errors = [];
+    // A data URI or a local() fallback can pass both FontFaceSet checks.
+    if (!document.querySelector("code"))
+      await document.fonts.load('16px "Geist Mono"');
+    const hosted = new Set();
+    const resources = new Set(
+      performance.getEntriesByType("resource").map((entry) => entry.name),
+    );
+    for (const sheet of document.styleSheets) {
+      for (const rule of sheet.cssRules) {
+        if (rule.type !== CSSRule.FONT_FACE_RULE) continue;
+        const family = rule.style.fontFamily.replaceAll(/['"]/gu, "");
+        const src = rule.style.getPropertyValue("src");
+        for (const match of src.matchAll(/url\(["']?([^"')]+)["']?\)/gu)) {
+          const url = new URL(match[1], sheet.href ?? document.baseURI);
+          if (url.origin === location.origin && resources.has(url.href))
+            hosted.add(family);
+        }
+      }
+    }
+    for (const [selector, name] of [
+      ["h1", "Host Grotesk"],
+      ["code", "Geist Mono"],
+    ]) {
+      const elements = document.querySelectorAll(selector);
+      if (!elements.length && selector === "h1")
+        errors.push("type missing heading, h1");
+      for (const el of elements) {
+        const family = getComputedStyle(el).fontFamily;
+        if (family.split(",")[0].replaceAll(/['"]/gu, "").trim() !== name) {
+          errors.push(
+            "type expected " + name + ", got " + family + ", " + selector,
+          );
+          break;
+        }
+      }
+      // check() also returns true for an undeclared face.
+      const spec = '16px "' + name + '"';
+      if (!hosted.has(name))
+        errors.push("type missing served font " + name + ", " + selector);
+      if (
+        !document.fonts.check(spec) ||
+        ![...document.fonts].some(
+          (face) =>
+            face.family.replaceAll(/['"]/gu, "") === name &&
+            face.status === "loaded",
+        )
+      )
+        errors.push("type unloaded " + name + ", " + selector);
+    }
+    return errors;
+  });
+  for (const slug of ["host-grotesk", "geist-mono"]) {
+    const url = "/fonts/OFL-" + slug + ".txt";
+    const response = await page.request.get(new URL(url, page.url()).href, {
+      maxRedirects: 0,
+    });
+    if (
+      response.status() !== 200 ||
+      !(await response.text()).includes("SIL OPEN FONT LICENSE")
+    )
+      issues.push("type missing SIL OPEN FONT LICENSE, " + url);
+  }
+  return issues;
+}
+
+export const choice = (page, accept) =>
+  page.getByRole("button", {
+    name: accept ? "Accept all" : "Reject all",
+    exact: true,
+  });
+
+export async function buttons(page) {
+  const styles = [];
+  for (const accept of [false, true]) {
+    const button = choice(page, accept);
+    if (!(await button.isVisible()))
+      return [
+        "buttons missing choice, " + (accept ? "Accept all" : "Reject all"),
+      ];
+    styles.push(
+      await button.evaluate((e) => {
+        const s = getComputedStyle(e),
+          { width, height } = e.getBoundingClientRect();
+        const props = [
+          "font-size",
+          "font-weight",
+          "color",
+          "background-color",
+          "background-image",
+          "box-shadow",
+          ...Array.from(s).filter((k) =>
+            /^border-(top|bottom|left|right)|^corner-/u.test(k),
+          ),
+        ];
+        return {
+          width,
+          height,
+          ...Object.fromEntries(props.map((k) => [k, s.getPropertyValue(k)])),
+        };
+      }),
+    );
+  }
+  return Object.keys(styles[0])
+    .filter((k) => styles[0][k] !== styles[1][k])
+    .map(
+      (k) =>
+        "buttons " +
+        k +
+        " differs (" +
+        styles[0][k] +
+        " vs " +
+        styles[1][k] +
+        "), Reject all / Accept all",
+    );
+}
+
+export async function motion(page, film) {
+  const issues = await page.evaluate(() => {
+    const errors = [];
+    for (const a of document.getAnimations()) {
+      if (
+        a.playState === "running" &&
+        (!("transitionProperty" in a) ||
+          a.effect.getComputedTiming().duration > 10)
+      )
+        errors.push("motion running animation, " + a.effect.target.localName);
+    }
+    for (const e of document.querySelectorAll("*")) {
+      for (const pseudo of [null, "::before", "::after"]) {
+        const s = getComputedStyle(e, pseudo);
+        if (
+          s.transitionProperty !== "none" &&
+          s.transitionDuration.split(",").some((t) => parseFloat(t) > 0.01)
+        )
+          errors.push(
+            "motion transition " +
+              s.transitionDuration +
+              ", " +
+              e.localName +
+              (pseudo ?? ""),
+          );
+      }
+    }
+    return errors;
+  });
+  if (film) {
+    const read = () =>
+      page
+        .locator("canvas")
+        .evaluateAll((nodes) => nodes.map((c) => c.toDataURL()));
+    const first = await read();
+    await page.waitForTimeout(300);
+    if (!first.length || JSON.stringify(first) !== JSON.stringify(await read()))
+      issues.push("motion missing or moving film, canvas");
+  }
+  return issues;
+}
+
+export async function stage(page) {
+  return page.evaluate(() => {
+    const rect = document
+      .querySelector("[data-stage]")
+      ?.getBoundingClientRect();
+    return (
+      rect && {
+        height: rect.height,
+        left: rect.left + scrollX,
+        top: rect.top + scrollY,
+        scrollY,
+      }
+    );
+  });
+}
+
+export async function jump(page, before) {
+  const after = await stage(page);
+  if (!before?.height || !after?.height)
+    return ["jump missing box, [data-stage]"];
+  return Object.keys(before)
+    .filter(
+      (key) => Math.abs(before[key] - after[key]) > (key === "scrollY" ? 0 : 1),
+    )
+    .map(
+      (key) =>
+        "jump " +
+        key +
+        " " +
+        before[key] +
+        " to " +
+        after[key] +
+        ", [data-stage]",
+    );
+}
+
+export async function watch(page, mode, origin, issues) {
+  const files = [];
+  const hosts = new Set();
+  const context = page.context();
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (["http:", "https:"].includes(url.protocol) && url.origin !== origin) {
+      hosts.add(url.host);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  context.on("request", (request) => {
+    const url = new URL(request.url());
+    if (["http:", "https:"].includes(url.protocol) && url.origin !== origin)
+      hosts.add(url.host);
+    if (url.pathname.startsWith("/demo/"))
+      files.push({ path: url.pathname, request });
+  });
+  await page.addInitScript((theme) => {
+    performance.setResourceTimingBufferSize(2000);
+    localStorage.setItem("starlight-theme", theme);
+    const apply = () => (document.documentElement.dataset.theme = theme);
+    if (document.documentElement) apply();
+    else {
+      const observer = new MutationObserver(() => {
+        if (document.documentElement) {
+          apply();
+          observer.disconnect();
+        }
+      });
+      observer.observe(document, { childList: true });
+    }
+    let start = 0,
+      last = 0,
+      score = 0;
+    globalThis.lookCLS = 0;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        if (entry.hadRecentInput) continue;
+        if (entry.startTime - last >= 1000 || entry.startTime - start >= 5000) {
+          score = 0;
+          start = entry.startTime;
+        }
+        last = entry.startTime;
+        score += entry.value;
+        globalThis.lookCLS = Math.max(globalThis.lookCLS, score);
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  }, mode);
+  return {
+    files,
+    report() {
+      for (const host of hosts) issues.push("hosts external request, " + host);
+    },
+  };
+}
+
+export async function idle(page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  });
+}
+
+export async function demo(page, files, running, label) {
+  const issues = [];
+  const expected = running ? "running" : "asleep";
+  for (const name of ["video", "map", "statistics", "marketing"]) {
+    const selector = '[data-demo="' + name + '"]';
+    const state = await page
+      .locator(selector)
+      .evaluateAll((items) => items.map((e) => e.dataset.state).join());
+    if (state !== expected)
+      issues.push(
+        "demo " +
+          label +
+          " expected " +
+          expected +
+          " got " +
+          (state || "missing") +
+          ", " +
+          selector,
+      );
+  }
+  if (!running && files.length)
+    issues.push(
+      "demo " +
+        label +
+        " expected zero requests, " +
+        files.map((f) => f.path).join(", "),
+    );
+  if (running) {
+    if (new Set(files.map((f) => f.path)).size !== 4)
+      issues.push(
+        "demo " +
+          label +
+          " expected four files, " +
+          (files.map((f) => f.path).join(", ") || "/demo/"),
+      );
+    for (const { path, request } of files) {
+      const status = (await request.response())?.status();
+      if (status !== 200)
+        issues.push(
+          "demo " + label + " HTTP " + (status ?? "failed") + ", " + path,
+        );
+    }
+    if (
+      label.endsWith("reload") &&
+      ((await choice(page, true).isVisible()) ||
+        (await choice(page, false).isVisible()))
+    )
+      issues.push("demo " + label + " asking again, Accept all");
+  }
+  return issues;
+}
+
+async function outline(page) {
+  return page.evaluate(() => {
+    const e = document.activeElement,
+      s = getComputedStyle(e);
+    return (
+      e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+      parseFloat(s.outlineWidth) > 0 &&
+      s.outlineStyle !== "none" &&
+      !s.outlineColor.endsWith(", 0)") &&
+      s.outlineColor !== s.backgroundColor
+    );
+  });
+}
+
+export async function tabOrder(page) {
+  const issues = [];
+  const headers = await page
+    .locator("header a[href]:visible")
+    .evaluateAll((links) => links.filter((e) => e.tabIndex >= 0).length);
+  let reached = 0,
+    rejected = false;
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press("Tab");
+    const target = await page.evaluate(() => {
+      const e = document.activeElement;
+      if (e === document.body) return "body";
+      if (e.matches('a[href^="#"]') && /skip/iu.test(e.textContent))
+        return "skip";
+      if (e.matches("header a")) return "header";
+      if (e.matches("button")) return e.textContent.trim();
+      return e.localName;
+    });
+    if (i === 0 && target !== "skip")
+      issues.push("keyboard first Tab misses skip link, " + target);
+    if (target === "body") break;
+    if (
+      ["skip", "header", "Reject all", "Accept all"].includes(target) &&
+      !(await outline(page))
+    )
+      issues.push("keyboard missing visible outline, " + target);
+    if (target === "header") reached++;
+    if (target === "Reject all") {
+      if (reached < headers || !headers)
+        issues.push(
+          "keyboard header links before Reject " +
+            reached +
+            "/" +
+            headers +
+            ", header",
+        );
+      rejected = true;
+    }
+    if (target === "Accept all") {
+      if (!rejected) issues.push("keyboard wrong order, Accept all");
+      return issues;
+    }
+  }
+  return [...issues, "keyboard Tab misses choices, Reject all / Accept all"];
+}
+
+export async function rejectByKey(page) {
+  const reject = choice(page, false);
+  for (let i = 0; i < 60; i++) {
+    if (await reject.evaluate((e) => e === document.activeElement)) {
+      await page.keyboard.press("Enter");
+      await idle(page);
+      return (await page.evaluate(
+        () => document.activeElement === document.body,
+      ))
+        ? ["keyboard Enter lost focus, Reject all"]
+        : [];
+    }
+    await page.keyboard.press("Shift+Tab");
+  }
+  return ["keyboard focus missed, Reject all"];
+}
+
+export async function search(page, shortcut, inspect) {
+  const button = page.locator("[data-search-button]:visible").first();
+  if (shortcut) await page.keyboard.press("/");
+  else await button.click();
+  const input = page
+    .locator(
+      'input:is([type="search"],[type="text"],[role="searchbox"]):visible',
+    )
+    .first();
+  if (shortcut && !(await input.isVisible()))
+    await page.keyboard.press("Control+k");
+  await input.waitFor();
+  const issues = [];
+  if (!(await input.evaluate((e) => e === document.activeElement)))
+    issues.push("keyboard search lacks focus, input");
+  if (inspect) await inspect("search");
+  await input.fill("Nuxt");
+  const links = page
+    .locator('dialog[open], [role="dialog"]:visible, [role="search"]:visible')
+    .getByRole("link", { name: /nuxt/iu });
+  if (
+    !(await links
+      .first()
+      .waitFor({ timeout: 3000 })
+      .then(
+        () => true,
+        () => false,
+      ))
+  )
+    issues.push("keyboard missing Nuxt result, [data-search-button]");
+  await page.keyboard.press("Escape");
+  await input.waitFor({ state: "hidden" });
+  if (!(await button.evaluate((e) => e === document.activeElement)))
+    issues.push("keyboard search focus return, [data-search-button]");
+  return issues;
+}
+
+export async function menu(page, inspect) {
+  const button = page.locator("[data-menu-button]");
+  const panel = page.locator("[data-menu]");
+  if (!(await button.isVisible()))
+    return ["keyboard missing menu, [data-menu-button]"];
+  await button.click();
+  await panel.waitFor();
+  await inspect("menu");
+  const issues = [];
+  const links = panel.getByRole("link");
+  for (const name of ["Guides", "Recipes", "Reference", "GitHub"]) {
+    if (
+      !(await panel
+        .getByRole("link", { name, exact: true })
+        .first()
+        .isVisible())
+    )
+      issues.push("keyboard missing " + name + ", [data-menu]");
+  }
+  if ((await links.filter({ visible: true }).count()) <= 4)
+    issues.push("keyboard missing page list, [data-menu]");
+  const count = await panel
+    .locator("a,button,input,select,textarea,[tabindex]")
+    .count();
+  for (let i = 0; i <= count; i++) {
+    await page.keyboard.press("Tab");
+    if (!(await panel.evaluate((e) => e.contains(document.activeElement)))) {
+      issues.push("keyboard Tab escaped, [data-menu]");
+      break;
+    }
+  }
+  await page.keyboard.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+  return issues;
+}
+
+export async function settings(page, inspect, withdraw = false) {
+  const open = page
+    .locator(
+      '[data-oc-action="settings"]:visible,[data-oc-action="open"]:visible,[data-oc-open-preferences]:visible',
+    )
+    .or(page.getByRole("button", { name: /settings|preferences/iu }))
+    .first();
+  if (!(await open.isVisible()))
+    return ["keyboard missing settings, [data-oc-action=settings]"];
+  await open.click();
+  const dialog = page.getByRole("dialog").first();
+  await dialog.waitFor();
+  if (inspect) await inspect("settings");
+  if (withdraw)
+    await dialog
+      .locator('[data-oc-action="withdraw"],[data-oc-action="reject-all"]')
+      .or(
+        dialog.getByRole("button", {
+          name: /withdraw|reject all|refuse all/iu,
+        }),
+      )
+      .first()
+      .click();
+  else await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  return [];
+}
