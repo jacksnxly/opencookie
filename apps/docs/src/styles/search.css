@@ -227,6 +227,7 @@ site-search .search-container,
 }
 
 #starlight__search .pagefind-ui__result-nested .pagefind-ui__result-title {
+  display: block;
   color: inherit;
   font: inherit;
 }
