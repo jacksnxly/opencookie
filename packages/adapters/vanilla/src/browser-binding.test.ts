@@ -1103,6 +1103,10 @@ describe("createOpenCookieBrowserBinding", () => {
       }),
     });
     const document = browserWindow.document as unknown as Document;
+    Object.defineProperty(document, "cookie", {
+      get: () => "",
+      set: () => undefined,
+    });
     document.head.append(
       declaration(document, "analytics-script", "analytics"),
     );

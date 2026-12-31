@@ -117,6 +117,7 @@ function configuredPersistence(
   script: HTMLScriptElement,
   storageKey: string | undefined,
   runtime: AutoBootstrapRuntimeOptions,
+  defaultStorage: DefaultBrowserStorage,
 ): AutoOpenCookiePersistenceInput {
   const storageKind = optionalAttribute(script.dataset["ocStorage"]);
   const cookieDomain = optionalAttribute(script.dataset["ocCookieDomain"]);
@@ -147,7 +148,7 @@ function configuredPersistence(
     return {
       ...(storageKey === undefined ? {} : { key: storageKey }),
       kind: "local-storage",
-      storage: runtime.storage ?? defaultBrowserStorage(document),
+      storage: runtime.storage ?? defaultStorage,
     };
   }
   if (runtime.storage !== undefined) {
@@ -522,11 +523,13 @@ function launchAutoBootstrap(
   // The compact auto factory always materializes its single policy section.
   const section = factory.policySections[0] as AutoOpenCookiePolicySection;
   const purposeIds = section.purposeIds;
+  const defaultStorage = defaultBrowserStorage(document);
   const persistence = configuredPersistence(
     document,
     script,
     storageKey,
     runtime,
+    defaultStorage,
   );
   let google = runtime.google;
   if (google === undefined) {
@@ -553,11 +556,14 @@ function launchAutoBootstrap(
           },
         ],
         document,
-        // The decision is stored under the trimmed data-oc-storage-key, as a
-        // Web Storage key or a cookie name, which no cleanup deletes.
-        ...(storageKey === undefined
-          ? {}
-          : { keepStorageName: (name: string) => name === storageKey }),
+        keepStorageName: (name) =>
+          name === storageKey ||
+          (persistence.kind === "local-storage" &&
+            runtime.storage === undefined &&
+            defaultStorage.keepStorageName(
+              name,
+              storageKey ?? "opencookie.consent",
+            )),
         knownPurposeIds: new Set(purposeIds),
         ...(nonce === undefined ? {} : { nonce }),
         // The denied-state kernel starts in this task and the bar mounts in the

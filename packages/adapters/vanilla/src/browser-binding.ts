@@ -544,7 +544,9 @@ export function createOpenCookieBrowserBinding(
           // an adoption has adopted or kept the stored decision, or found the
           // store empty, or a confirmed write has stored one.
           keepStorageName: (name) => {
-            if (decisionKeys.has(name)) return true;
+            for (const key of decisionKeys) {
+              if (storage.keepStorageName(name, key)) return true;
+            }
             if (activeMount === mount) return false;
             try {
               const snapshot = client.getSnapshot();
