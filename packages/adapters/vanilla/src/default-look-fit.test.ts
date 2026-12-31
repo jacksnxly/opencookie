@@ -27,7 +27,7 @@ describe("the choices' size", () => {
   });
 
   it("is never left to the label's length in a template", () => {
-    for (const template of ["soft", "minimal"]) {
+    for (const template of ["soft", "minimal", "panel"]) {
       const css = readFileSync(
         new URL(`../templates/${template}.css`, import.meta.url),
         "utf8",

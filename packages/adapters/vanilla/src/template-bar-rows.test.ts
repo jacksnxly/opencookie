@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-// Below 52.5rem the soft and minimal templates widen the links row and the
+// Below 52.5rem the templates widen the links row and the
 // choices to the full width of the bar. Each then needs its own row, or the
 // links row, which follows the choices in the DOM, is drawn over the buttons.
 
@@ -17,10 +17,13 @@ function narrowBlock(name: string): string {
   return css.slice(start, next < 0 ? undefined : next);
 }
 
-describe.each(["soft", "minimal"])("the %s template below 52.5rem", (name) => {
-  it("puts the links in their own row below the choices", () => {
-    expect(narrowBlock(name)).toMatch(
-      /\.oc-root \.oc-bar-links \{\s*grid-row: 3;\s*\}/,
-    );
-  });
-});
+describe.each(["soft", "minimal", "panel"])(
+  "the %s template below 52.5rem",
+  (name) => {
+    it("puts the links in their own row below the choices", () => {
+      expect(narrowBlock(name)).toMatch(
+        /\.oc-root \.oc-bar-links \{\s*grid-row: 3;\s*\}/,
+      );
+    });
+  },
+);
