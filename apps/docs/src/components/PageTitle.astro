@@ -1,5 +1,13 @@
 ---
 import DefaultPageTitle from "@astrojs/starlight/components/PageTitle.astro";
+import { isGuidePath } from "../site";
+
+const { title, description } = Astro.locals.starlightRoute.entry.data;
 ---
 
-{Astro.url.pathname !== "/" && <DefaultPageTitle />}
+{isGuidePath(Astro.url.pathname) ? (
+  <header data-title-panel>
+    <h1 id="_top">{title}</h1>
+    {description && <p>{description}</p>}
+  </header>
+) : Astro.url.pathname !== "/" && <DefaultPageTitle />}
