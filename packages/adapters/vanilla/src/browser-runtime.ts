@@ -700,17 +700,11 @@ export function createVanillaBrowserRuntime(
   };
 
   const settleRefresh = (failed: boolean, error?: unknown): void => {
-    if (destroyed) {
-      pendingRefreshObservation = undefined;
-      refreshInFlight = false;
-      return;
-    }
-    if (failed) reportError(error);
+    if (!destroyed && failed) reportError(error);
     const retainedObservation = pendingRefreshObservation;
     pendingRefreshObservation = undefined;
     refreshInFlight = false;
     // The error callback can destroy the runtime before retained work resumes.
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     if (destroyed) return;
     if (retainedObservation !== undefined) {
       processRefreshObservation(retainedObservation, false, true);
@@ -818,7 +812,10 @@ export function createVanillaBrowserRuntime(
     deferDue = false,
   ): void => {
     const capture = captureRefreshObservation(explicitRetry);
-    if (typeof capture !== "object") {
+    let observation: RefreshObservation;
+    if (typeof capture === "object") {
+      observation = capture;
+    } else {
       if (!capture) return;
       const fallback = failedCaptureFallback ?? latestRefreshObservation;
       if (
@@ -829,29 +826,16 @@ export function createVanillaBrowserRuntime(
       ) {
         return;
       }
-      const failClosedObservation: RefreshObservation = [
-        fallback[0],
-        true,
-        fallback[2],
-        fallback[3],
-      ];
-      if (refreshInFlight) {
-        retainRefreshObservation(failClosedObservation);
-        return;
-      }
-      clearRefreshTimer();
-      startRefresh(failClosedObservation);
-      return;
+      observation = [fallback[0], true, fallback[2], fallback[3]];
     }
-    const observation = capture;
     if (refreshInFlight) {
       retainRefreshObservation(observation);
-      return;
+    } else if (typeof capture === "object") {
+      processRefreshObservation(observation, deferDue, false);
+    } else {
+      clearRefreshTimer();
+      startRefresh(observation);
     }
-    processRefreshObservation(observation, deferDue, false);
-  };
-  const scheduleRefresh = (): void => {
-    observeRefresh(false, undefined, true);
   };
   const onPageShow = (event: PageTransitionEvent): void => {
     observeRefresh(true);
@@ -983,8 +967,30 @@ export function createVanillaBrowserRuntime(
       void compareStoredDecision();
     }, 500);
   };
-  const startDecisionWatch = (): void => {
-    if (readStoredDecision === undefined || browserWindow === null) return;
+  const startRefreshLifecycle = (): void => {
+    if (browserWindow === null) return;
+    browserWindow.addEventListener("pageshow", onPageShow, lifecycleListener);
+    document.addEventListener(
+      "visibilitychange",
+      onVisibilityChange,
+      lifecycleListener,
+    );
+    const onChange = (): void => {
+      observeRefresh(false, undefined, true);
+      // What a choice turns off stops now, also while it is still being saved.
+      // An expiry is no such choice: the client enforces it, and reports it.
+      const { runtime } = client.getSnapshot();
+      if (
+        runtime.policyReconciliation?.status !== "expired" &&
+        permitted.some((id) => !runtime.permittedPurposeIds.includes(id))
+      ) {
+        scheduleReconciliation();
+      }
+    };
+    unsubscribeRefresh = client.subscribe(onChange);
+    // A choice made while the page was starting counts as well.
+    onChange();
+    if (readStoredDecision === undefined) return;
     knownDecision = readDecision();
     // A denial publishes its record before the write lands, so the baseline
     // is read again once persistence settles, not only when the record moves.
@@ -1004,37 +1010,6 @@ export function createVanillaBrowserRuntime(
       lifecycleListener,
     );
   };
-  const startRefreshLifecycle = (): void => {
-    if (browserWindow === null) return;
-    browserWindow.addEventListener("pageshow", onPageShow, lifecycleListener);
-    document.addEventListener(
-      "visibilitychange",
-      onVisibilityChange,
-      lifecycleListener,
-    );
-    const onChange = (): void => {
-      scheduleRefresh();
-      // What a choice turns off stops now, also while it is still being saved.
-      // An expiry is no such choice: the client enforces it, and reports it.
-      const { runtime } = client.getSnapshot();
-      if (
-        runtime.policyReconciliation?.status !== "expired" &&
-        permitted.some((id) => !runtime.permittedPurposeIds.includes(id))
-      ) {
-        scheduleReconciliation();
-      }
-    };
-    unsubscribeRefresh = client.subscribe(onChange);
-    // A choice made while the page was starting counts as well.
-    onChange();
-    startDecisionWatch();
-  };
-  const stopRefreshLifecycle = (): void => {
-    clearRefreshTimer();
-    unsubscribeRefresh?.();
-    unsubscribeDecision?.();
-    browserWindow?.clearTimeout(decisionTimer);
-  };
   let precedingResourceCleanup: Promise<void> | undefined;
   const waitForPrecedingResourceCleanup = (): Promise<void> => {
     precedingResourceCleanup ??= Promise.resolve().then(() =>
@@ -1047,7 +1022,10 @@ export function createVanillaBrowserRuntime(
     if (destroyTask !== undefined) return destroyTask;
     destroyed = true;
     observer?.disconnect();
-    stopRefreshLifecycle();
+    clearRefreshTimer();
+    unsubscribeRefresh?.();
+    unsubscribeDecision?.();
+    browserWindow?.clearTimeout(decisionTimer);
     resourceLifecycle.abort();
     const immediateCleanup = cleanupResources();
     if (mounted !== undefined) mounted.destroy();
