@@ -733,3 +733,16 @@ export async function settings(page, inspect, withdraw = false) {
   await dialog.waitFor({ state: "hidden" });
   return [];
 }
+
+export async function settingsCopy(page) {
+  const dialog = page.locator(".oc-panel[open]");
+  const eyebrow = (await dialog.locator(".oc-meta").textContent())?.trim();
+  const legend = (
+    await dialog.locator(".oc-purposes legend").textContent()
+  )?.trim();
+  return eyebrow === "Settings" && legend === "Privacy choices"
+    ? []
+    : [
+        "expected Settings above the title and Privacy choices above the toggles, .oc-panel",
+      ];
+}
