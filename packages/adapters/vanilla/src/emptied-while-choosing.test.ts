@@ -409,6 +409,58 @@ describe("an empty store that is no news", () => {
   });
 });
 
+describe("a region's default whose empty store cannot be read any more", () => {
+  /** Reads fail while `broken` is set, in the browser's store or the site's. */
+  async function openDefault(own: boolean) {
+    const shared = sharedStorage();
+    const state = { broken: false };
+    const storage = altered(shared, {
+      getItem: (key) => {
+        if (state.broken) throw new Error("No access.");
+        return shared.getItem(key);
+      },
+    });
+    const store = localStore(shared);
+    const read = () =>
+      state.broken
+        ? Promise.reject(new Error("The network failed."))
+        : store.read();
+    const tab = await openTab(shared, {
+      ...OPT_OUT,
+      ...(own ? { store: { ...store, read } } : { storage }),
+    });
+    expect(permitted(tab.client)).toEqual(["analytics"]);
+    return { ...tab, state };
+  }
+
+  // Another tab may have stored an objection. The reload reads the store
+  // again, and permits nothing optional while that fails.
+  it.each([
+    ["the site's own store", true],
+    ["the browser's storage", false],
+  ] as const)("reloads once with %s", async (_name, own) => {
+    const tab = await openDefault(own);
+    tab.state.broken = true;
+    for (let times = 0; times < 2; times += 1) {
+      tab.hear();
+      await sleep(COMPARED);
+    }
+
+    expect(tab.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays when the store answers again before the tab compares", async () => {
+    const tab = await openDefault(true);
+    tab.state.broken = true;
+    tab.hear();
+    tab.state.broken = false;
+    await sleep(COMPARED);
+
+    expect(tab.reload).not.toHaveBeenCalled();
+    expect(permitted(tab.client)).toEqual(["analytics"]);
+  });
+});
+
 describe("a store of the site's own whose read fails", () => {
   /** The store, whose read number `failing` rejects. */
   const failingOnce = (shared: Storage, failing: number) => {

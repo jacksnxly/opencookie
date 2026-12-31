@@ -970,10 +970,14 @@ export function createVanillaBrowserRuntime(
     // that is new to this tab can reload the page. A store emptied just before
     // this tab read back its own choice is new too, while the page permits
     // something: after an objection, a reload would bring back a region's
-    // default. One that cannot be read is no news to a tab that knew it empty.
+    // default. One that cannot be read is no news to a tab that knew it empty
+    // and permits nothing. A region's default ends there: the reload blocks it
+    // while the store stays unreadable, which may hide another tab's objection.
+    const runs = permittedNow()[0];
     const news =
-      (stored !== known && (known || stored !== undefined)) ||
-      (chosen && stored === null && permittedNow().length > 0);
+      stored === known
+        ? runs && chosen && stored === null
+        : runs || known || stored !== undefined;
     if (!news) {
       // A choice another tab is still saving is looked at again, because a
       // cookie shared with another subdomain sends no event once it is stored.
