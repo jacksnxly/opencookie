@@ -9,14 +9,19 @@ export default defineConfig({
       description:
         "A self-hosted, typed consent runtime with explicit enforcement.",
       favicon: "/favicon.svg",
-      logo: {
-        alt: "OpenCookie",
-        replacesTitle: true,
-        src: "./src/assets/logo.svg",
+      components: {
+        Head: "./src/components/Head.astro",
+        Header: "./src/components/Header.astro",
+        Sidebar: "./src/components/Sidebar.astro",
       },
-      customCss: ["./src/styles/opencookie.css"],
+      customCss: [
+        "./src/styles/tokens.css",
+        "./src/styles/fonts.css",
+        "./src/styles/frame.css",
+        "./src/styles/opencookie.css",
+      ],
       sidebar: [
-        { label: "Start", slug: "index" },
+        { label: "Start", link: "/" },
         {
           label: "Quick starts",
           items: [
@@ -92,12 +97,6 @@ export default defineConfig({
             { label: "Command line", slug: "reference/cli" },
             { label: "Support policy", slug: "reference/support" },
           ],
-        },
-      ],
-      head: [
-        {
-          tag: "meta",
-          attrs: { name: "theme-color", content: "#e8ff5a" },
         },
       ],
       credits: false,

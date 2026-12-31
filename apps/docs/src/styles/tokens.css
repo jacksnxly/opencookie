@@ -1,0 +1,87 @@
+:root {
+  color-scheme: light;
+  --page: #fff;
+  --ink: #101010;
+  --quiet: #62625f;
+  --panel: #f1f1ef;
+  --soft: #e8e8e5;
+  --button: #101010;
+  --button-ink: #fff;
+  --tomato: #ff5a36;
+  --sky: #7cc0ff;
+  --butter: #ffd24d;
+  --mint: #0c6b4a;
+  --lilac: #c9b3ff;
+  --on-colour: #101010;
+  --on-mint: #fff;
+  --demo-glyph: #d6d6d2;
+  --shape-panel: superellipse(1.6);
+  --shape-pill: superellipse(1.3);
+  --radius-panel: 2.4rem;
+  --radius-card: 1.4rem;
+  --radius-small: 0.5rem;
+  --radius-pill: 50%;
+  --pill-height: 2.75rem;
+  --edge: clamp(0.9rem, 1.7vw, 1.5rem);
+  --panel-gap: 0.75rem;
+  --panel-padding: 1.5rem;
+  --site-width: 90rem;
+
+  --sl-font: "Host Grotesk", "Host Grotesk Fallback";
+  --sl-font-mono: "Geist Mono", "Geist Mono Fallback";
+  --sl-line-height: 1.55;
+  --sl-nav-height: 4.5rem;
+  --sl-nav-pad-x: var(--edge);
+  --sl-color-white: var(--ink);
+  --sl-color-black: var(--page);
+  --sl-color-gray-1: var(--ink);
+  --sl-color-gray-2: var(--quiet);
+  --sl-color-gray-3: var(--quiet);
+  --sl-color-gray-4: var(--quiet);
+  --sl-color-gray-5: var(--soft);
+  --sl-color-gray-6: var(--panel);
+  --sl-color-gray-7: var(--page);
+  --sl-color-accent-low: var(--soft);
+  --sl-color-accent: var(--ink);
+  --sl-color-accent-high: var(--ink);
+  --sl-color-text: var(--ink);
+  --sl-color-text-accent: var(--ink);
+  --sl-color-text-invert: var(--button-ink);
+  --sl-color-bg: var(--page);
+  --sl-color-bg-nav: var(--page);
+  --sl-color-bg-sidebar: var(--page);
+  --sl-color-bg-inline-code: var(--panel);
+  --sl-color-bg-accent: var(--button);
+  --sl-color-hairline: var(--soft);
+  --sl-color-hairline-light: var(--soft);
+  --sl-color-hairline-shade: var(--panel);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0f0f0e;
+  --ink: #f4f4f1;
+  --quiet: #a9a9a3;
+  --panel: #1c1c1a;
+  --soft: #2a2a27;
+  --button: #f4f4f1;
+  --button-ink: #101010;
+  --demo-glyph: #444440;
+}
+
+@media (width < 60rem) {
+  :root {
+    --sl-nav-height: 4rem;
+    --sl-nav-gap: 0.5rem;
+  }
+}
+
+/* The outline follows the element's corners, including on Starlight controls. */
+*, *::before, *::after, ::backdrop {
+  corner-shape: var(--corner-shape, var(--shape-panel));
+}
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}

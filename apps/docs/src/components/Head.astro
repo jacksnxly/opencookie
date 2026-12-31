@@ -1,0 +1,19 @@
+---
+import DefaultHead from "@astrojs/starlight/components/Head.astro";
+import latinFont from "@fontsource-variable/host-grotesk/files/host-grotesk-latin-wght-normal.woff2?url&no-inline";
+---
+
+<DefaultHead />
+<link rel="preload" href={latinFont} as="font" type="font/woff2" crossorigin="anonymous" />
+<meta name="theme-color" />
+<script is:inline>
+  (() => {
+    const root = document.documentElement;
+    const themeColor = document.querySelector('meta[name="theme-color"]');
+    const sync = () => {
+      themeColor.content = getComputedStyle(root).getPropertyValue("--page").trim();
+    };
+    new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    document.addEventListener("DOMContentLoaded", sync, { once: true });
+  })();
+</script>
