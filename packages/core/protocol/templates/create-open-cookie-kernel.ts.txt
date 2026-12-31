@@ -3833,7 +3833,7 @@ export function createOpenCookieKernel(
       return itself || attempt.T
         ? joined
         : joined.then((result) =>
-            pending?.c === attempt.c && pending.T !== 0
+            pending?.c === attempt.c && pending.T !== 0 && !pending.E
               ? retry(pending, true)
               : result,
           );
