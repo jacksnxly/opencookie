@@ -11,12 +11,12 @@ import {
 const DOCUMENTED_DECIMAL_BYTES = Object.freeze(
   new Map([
     ["core browser ESM", 29_245],
-    ["core domain ESM", 10_548],
+    ["core domain ESM", 10_529],
     ["core application ESM", 14_075],
-    ["core reconciliation ESM", 7_891],
-    ["core infrastructure ESM", 5_888],
+    ["core reconciliation ESM", 7_867],
+    ["core infrastructure ESM", 5_854],
     ["core auto ESM", 27_873],
-    ["core server ESM", 14_612],
+    ["core server ESM", 14_599],
     ["vanilla auto IIFE", 45_375],
     ["vanilla auto IIFE raw", 150_000],
   ]),
@@ -76,7 +76,7 @@ test("the combined consumer graphs keep their ratcheted ceilings", () => {
     [
       ["core root plus infrastructure", 34_098],
       ["core root plus domain plus infrastructure", 44_352],
-      ["core domain plus application plus infrastructure", 32_494],
+      ["core domain plus application plus infrastructure", 32_340],
     ],
   );
 });
