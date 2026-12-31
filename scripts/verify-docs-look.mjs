@@ -85,21 +85,54 @@ function message(error) {
   return error.message.split("\n")[0];
 }
 
-export async function auditBuiltRoutes(browser, origin, dist) {
+export async function auditBuiltRoutes(
+  browser,
+  origin,
+  dist,
+  inspectRoutes = true,
+) {
   const files = await readdir(dist, { recursive: true });
   const issues = [];
+  const unsampled = [];
   let count = 0;
   for (const file of files.sort()) {
     if (!file.endsWith(".html") || ["index.html", "404.html"].includes(file))
       continue;
     count++;
+    const url = "/" + file.replace(/\/index\.html$/u, "/");
+    if (!Object.values(routes).includes(url)) unsampled.push(url);
     const html = await readFile(path.join(dist, file), "utf8");
     for (const attribute of ["data-title-panel", "data-column"]) {
       if (!new RegExp(`<[^>]*\\s${attribute}(?:[\\s=>])`, "u").test(html))
         issues.push(`/${file}: missing [${attribute}]`);
     }
   }
-  return { issues, count, roundings: 0 };
+  let roundings = 0;
+  if (inspectRoutes && unsampled.length) {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 900 },
+      colorScheme: "light",
+    });
+    try {
+      const page = await context.newPage();
+      const network = await check.watch(page, "light", origin, issues);
+      for (const url of unsampled) {
+        const response = await page.goto(origin + url);
+        if (response.status() !== 200) {
+          issues.push(`${url}: HTTP ${response.status()}`);
+          continue;
+        }
+        await check.idle(page);
+        const result = await check.inspectBoxes(page);
+        roundings += result.roundings;
+        issues.push(...result.issues.map((finding) => `${url}: ${finding}`));
+      }
+      network.report();
+    } finally {
+      await context.close();
+    }
+  }
+  return { issues, count, roundings };
 }
 
 export async function visit(browser, origin, kind, mode, width, shots) {
@@ -108,7 +141,9 @@ export async function visit(browser, origin, kind, mode, width, shots) {
   const url = origin + routes[kind];
   const start = kind === "start";
   const audit = width === 390 || width === 1440;
-  const interactive = start && (audit || width === 768);
+  const returning = width === 320 || width === 390;
+  const interactive =
+    start && (returning || audit || width === 768 || width === 960);
   const viewport = { width, height: start && width === 390 ? 844 : 900 };
   async function session(callback) {
     const context = await browser.newContext({
@@ -191,31 +226,13 @@ export async function visit(browser, origin, kind, mode, width, shots) {
     await run("demo " + label, () => check.demo(page, files, accept, label));
     if (accept && audit) await inspect(page, "accepted");
     const answered = await check.stage(page);
-    let early;
-    if (width === 390) {
-      await page.route(
-        /\/_astro\/index\.astro_astro_type_script[^/]*\.js$/u,
-        async (route) => {
-          try {
-            // Measure the server layout while the runtime module is still held back.
-            await page
-              .locator(".start-section")
-              .first()
-              .waitFor({ state: "attached" });
-            await check.idle(page);
-            early = await check.stage(page);
-          } finally {
-            await route.continue();
-          }
-        },
-        { times: 1 },
-      );
-    }
-    await reload(page, files, accept, label + " reload");
-    if (width === 390)
+    const restore = () => reload(page, files, accept, label + " reload");
+    if (returning) {
+      const early = await check.captureStageBeforeRuntime(page, restore);
       await run("returning visitor", () =>
         check.returningStage(page, answered, early),
       );
+    } else await restore();
     if (accept) {
       await run("demo withdraw", () => check.settings(page, null, true));
       await reload(page, files, false, "withdraw reload");
@@ -319,9 +336,12 @@ export async function visit(browser, origin, kind, mode, width, shots) {
             JSON.stringify({ schemaVersion: 999, record: {} }),
           ),
         );
-        await reload(page, files, false, "invalid answer reload");
-        if (!(await check.choice(page, true).isVisible()))
-          issues.push("invalid stored choice did not reopen the window");
+        const early = await check.captureStageBeforeRuntime(page, () =>
+          reload(page, files, false, "invalid answer reload"),
+        );
+        await run("invalid answer layout", () =>
+          check.invalidStoredChoice(page, before, early),
+        );
       });
   } catch (error) {
     issues.push("page " + message(error) + ", " + routes[kind]);
@@ -348,11 +368,17 @@ export async function runLook({
     if (!Object.hasOwn(routes, kind)) throw new Error("Unknown kind " + kind);
   if (shots) await mkdir(shots, { recursive: true });
   const server = await serve(dist);
-  const browser = sharedBrowser ?? (await chromium.launch());
+  let browser = sharedBrowser;
   try {
+    browser ??= await chromium.launch();
     let roundings = 0;
     if (only === undefined || kinds.includes("playground")) {
-      const audit = await auditBuiltRoutes(browser, server.origin, dist);
+      const audit = await auditBuiltRoutes(
+        browser,
+        server.origin,
+        dist,
+        only === undefined,
+      );
       audit.issues.forEach(reportError);
       roundings += audit.roundings;
       log(`LOOK guide layout: ${audit.count} built content routes`);
@@ -394,7 +420,7 @@ export async function runLook({
     return passed;
   } finally {
     server.close();
-    if (!sharedBrowser) await browser.close();
+    if (!sharedBrowser) await browser?.close();
   }
 }
 

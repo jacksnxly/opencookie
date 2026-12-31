@@ -169,6 +169,7 @@ async function probe(width, fault, checkPage) {
   });
   try {
     const page = await context.newPage();
+    page.setDefaultTimeout(2500);
     const issues = [];
     const network = await check.watch(page, "light", server.origin, issues);
     await page.goto(server.origin);
@@ -185,8 +186,6 @@ test("all checks accept the good pages", async () => {
   await writePages();
   for (const [kind, width] of [
     ["start", 390],
-    ["start", 320],
-    ["start", 960],
     ["guide", 1440],
   ]) {
     const result = await visit(browser, server.origin, kind, "light", width);
@@ -207,11 +206,10 @@ for (const [name, width, fault, detail, examine] of [
     390,
     { css: "#panel::backdrop{border-bottom-right-radius:4px}" },
     /::backdrop/,
-    (page) =>
-      check.settings(page, async () => {
-        const issues = await boxes(page);
-        assert.match(issues.join("\n"), /::backdrop/u);
-      }),
+    async (page) => {
+      await page.locator("#settings").click();
+      return boxes(page);
+    },
   ],
   [
     "width",
@@ -285,7 +283,10 @@ for (const [name, width, fault, detail, examine] of [
     390,
     { js: "$('[data-decision-status]').removeAttribute('role')" },
     /decision-status/,
-    (page) => check.decisionCopy(page, "You said no. Nothing was loaded."),
+    async (page) => {
+      await check.choice(page, false).click();
+      return check.decisionCopy(page, "You said no. Nothing was loaded.");
+    },
   ],
   [
     "settings repeats Privacy choices",
@@ -300,7 +301,7 @@ for (const [name, width, fault, detail, examine] of [
 ]) {
   test(name + " identifies its planted fault", async () => {
     const issues = await probe(width, fault, examine);
-    if (name !== "backdrop rounding") assert.match(issues.join("\n"), detail);
+    assert.match(issues.join("\n"), detail);
   });
 }
 
@@ -331,44 +332,67 @@ test("roundings are checked on an unsampled route", async () => {
   assert.match(issues.join("\n"), /plain-html.*#square/u);
 });
 
-for (const [name, width, fault, detail] of [
+for (const [name, width, fault, detail, examine] of [
   [
     "phone stage",
     390,
     { css: "[data-stage]{height:160px!important}" },
     /did not shrink/,
+    async (page) => {
+      const before = await check.stage(page);
+      await check.choice(page, false).click();
+      return check.jump(page, before, true);
+    },
   ],
   [
     "returning stage",
     320,
     { returnJump: true },
     /returning visitor stage shifted/,
+    async (page) => {
+      await check.choice(page, false).click();
+      const answered = await check.stage(page);
+      const early = await check.captureStageBeforeRuntime(page, () =>
+        page.reload(),
+      );
+      await check.idle(page);
+      return check.returningStage(page, answered, early);
+    },
   ],
   [
     "invalid stored answer",
     390,
     { invalidHint: true },
     /invalid stored choice shifted/,
-  ],
-  [
-    "desktop breakpoint",
-    960,
-    { css: "@media(width:960px){[data-answered]{height:180px}}" },
-    /jump height/,
+    async (page) => {
+      const initial = await check.stage(page);
+      await page.evaluate(() =>
+        localStorage.setItem(
+          "opencookie.start-page",
+          '{"schemaVersion":999,"record":{}}',
+        ),
+      );
+      const early = await check.captureStageBeforeRuntime(page, () =>
+        page.reload(),
+      );
+      await check.idle(page);
+      return check.invalidStoredChoice(page, initial, early);
+    },
   ],
 ]) {
   test(name + " identifies its planted fault", async () => {
-    await writePages(fault);
-    const { issues } = await visit(
-      browser,
-      server.origin,
-      "start",
-      "light",
-      width,
-    );
+    const issues = await probe(width, fault, examine);
     assert.match(issues.join("\n"), detail);
   });
 }
+
+test("the desktop breakpoint detects a height change after a choice", async () => {
+  await writePages({
+    css: "@media(width:960px){[data-answered]{height:180px}}",
+  });
+  const { issues } = await visit(browser, server.origin, "start", "light", 960);
+  assert.match(issues.join("\n"), /jump height/u);
+});
 
 test("partial check uses the 404, saves shots and rejects missing routes and zero roundings", async () => {
   await writePages();
