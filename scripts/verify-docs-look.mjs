@@ -217,7 +217,11 @@ export async function visit(browser, origin, kind, mode, width, shots) {
         );
       }
       if (audit && start) {
-        const opened = (label) => inspect(page, label);
+        const opened = async (label) => {
+          await inspect(page, label);
+          if (label === "settings")
+            await run("settings copy", () => check.settingsCopy(page));
+        };
         const search = page.locator("[data-search-button]:visible").first();
         if (await search.isVisible()) {
           await run("keyboard search button", () =>
