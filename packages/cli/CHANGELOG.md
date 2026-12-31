@@ -1,5 +1,40 @@
 # opencookie
 
+## 0.4.9
+
+0.4.8 was not published to npm. This version carries its changes too.
+
+### Patch Changes
+
+- d1c9d8a: `opencookie findings storage` now reads a snapshot that holds an empty key, which browsers allow. It lists that key as `local:` or `session:`. Before, the command refused the whole snapshot and listed none of its keys.
+- 494acb9: `opencookie evidence ingest` now reports a conflict when a receipt comes back under a stored idempotency key with other decisions. Before, it was counted as a duplicate and skipped, although a difference in any other field was refused.
+- bbcb0db: `opencookie init` no longer reports a plain HTML page as unchanged when the `integrity` of its OpenCookie script is not the published one of that version. Browsers do not run such a script, so the banner never appeared. `init` now stops, changes nothing and names the right value.
+- 916c23c: `opencookie init` no longer adds a second OpenCookie script to a plain HTML page that already has one, for example the snippet copied from the docs. It stops, changes nothing and says why.
+- 64f3a44: Update `oxc-parser`, which `opencookie init` uses to read the files it edits, to 0.164.0.
+- a4384c6: `opencookie findings` no longer mixes up two storage names. A key found in both local and session storage was listed once, for the store seen first, and so were two keys that differ only after a `?` or `#`. A decision about one of them also covered the other. Import your storage snapshot again to list a name that was missed.
+
+  The operator console now says above each form which finding it is for, and records the decision for exactly that name. `findings list` and the console spell out characters in a name that cannot be seen, such as a line break.
+
+- Updated dependencies [90fd99c]
+- Updated dependencies [6d32076]
+- Updated dependencies [daf7107]
+- Updated dependencies [65c0570]
+- Updated dependencies [65e2cce]
+- Updated dependencies [94b6868]
+- Updated dependencies [aa38c41]
+- Updated dependencies [eed2ff3]
+- Updated dependencies [0743e69]
+- Updated dependencies [55f0f06]
+- Updated dependencies [24dffea]
+- Updated dependencies [93ce9f9]
+- Updated dependencies [8bfce3f]
+- Updated dependencies [c154aab]
+- Updated dependencies [768f1b3]
+- Updated dependencies [811a4c1]
+- Updated dependencies [71f0689]
+  - @opencookie-dev/vanilla@0.7.3
+  - @opencookie-dev/core@0.4.3
+
 ## 0.4.8
 
 0.4.7 was not published to npm. This version carries its changes too.

@@ -1,5 +1,47 @@
 # @opencookie-dev/vanilla
 
+## 0.7.3
+
+0.7.2 was not published to npm. This version carries its changes too.
+
+### Patch Changes
+
+- 90fd99c: `bootstrapOpenCookie()` and `bootstrapOpenCookieFromHead()` now send the denied Google Consent Mode default before they check anything else. Before, a start that was refused, for example because of a blank policy version or an invalid mapping, could end with an error and no default, and Google applies no restriction to a signal nobody has set.
+- 6d32076: `createGoogleConsentModeBroadcaster`, and with it the `googleConsentMode` option of the vanilla bootstrap, now refuses a `mode` other than `basic` or `advanced` with a TypeError, after sending the all-denied default. Before, a mistyped mode was kept without a word. The drop-in script already refused one.
+- daf7107: In a region the site lists as opt-out, a visitor who makes several choices in a row no longer loses what they turned off when the later choices cannot be saved. Before, a wider choice that failed could clear the stored one although a newer choice, already waiting, turned the same purpose off again. When that one failed too, the next page permitted the purpose by default.
+- 65c0570: A tab that keeps a purpose after another tab's choice was stored first now notices when the stored decision is removed, also after an earlier decision ran out in that tab. Before, it could keep that purpose running with nothing stored until the page was loaded again.
+- 65e2cce: When the stored decision is removed at the moment a page announces the visitor's own choice, the page now notices and reloads. Before, it took the empty store as what it already knew and could keep optional purposes running with nothing stored until the page was loaded again. This applies to the drop-in script, to `bootstrapOpenCookie` with any store, and to the framework packages when the decision is in the storage they provide.
+- 94b6868: In a region you list as opt-out, a refusal that cannot be saved, for example because the browser's storage is full, no longer brings back a purpose the visitor had already turned off. Before, it could clear the older choice, and the next page then permitted the region's default: a visitor who had saved only "comfort" got analytics again. The older choice now stays. It is cleared when it denies nothing of that default, or when it allows more than the default does under Global Privacy Control and the default brings back nothing it denied. A purpose it allowed then stays allowed on the next page, until a refusal can be saved. The same goes for a choice that was still being saved when the visitor refused: the next page finishes saving it and sends its receipt.
+- aa38c41: In a region you list as opt-out, a choice that cannot be saved, for example because the browser's storage is full, no longer brings back a purpose that both it and the choice before it had turned off. Before, the older choice could be cleared, and the next page then permitted the region's default: a visitor who had saved only "comfort" and then only "marketing" got analytics. The older choice now stays, and what it allowed stays allowed on the next page, until a choice can be saved. A new choice that was stored although the store reported a failure is no longer cleared either when it turned off a purpose of that default: the next page applies it. The one-line drop-in has a single purpose and was not affected.
+- eed2ff3: A refusal that cannot be saved no longer leaves an earlier acceptance behind when that acceptance is still being written. With a store of your own that answers slowly, its write could land after the refusal had cleared the store, and the next page then permitted what the visitor had refused. Such a write is now cleared as soon as it ends, and the refusal does not wait for it. The built-in browser storage writes at once and was not affected by this.
+
+  In a region you list as opt-out, a late choice that denies one of the purposes that are on by default there stays, as before: clearing it would permit that purpose on the next page.
+
+- With a slow consent store, frames could keep running and Google Consent Mode could keep reporting permission until a withdrawal was saved. OpenCookie now removes the affected frames and sends the denial as soon as the visitor withdraws permission. After an acceptance that could not be saved, a refusal can still wait for the store first. New permissions still take effect after the choice is stored and verified.
+- 0743e69: A site's own `broadcast` or `reconcile` callback that refuses while it applies a choice no longer leaves the page without an answer. When the stored choice had changed in the meantime, because another tab saved one or because the page was cleaning up after a failed save, the choice and the refusal waited for each other. Neither was answered, and a later "Accept all" on that page had no effect until a reload. The refusal is now saved over what the store holds.
+- 55f0f06: A stored refusal now stays stored on a page outside the regions a site lists as opt-out when a newer refusal cannot be saved there, for example because the browser's storage is full and the policy has changed since. Before, the failed save cleared it, and a later page in a listed region permitted that region's default again. When there was nothing to clear, the result of such a failed refusal no longer names `denial-clear-failed`.
+- 93ce9f9: Save a choice that a visitor makes again while its first save is failing. The second click joined the first one and shared its result, so neither was saved. In a region where a site lists a purpose as opt-out, the next page then ran it again although the visitor had turned it off twice. The second click now tries once more when the first one ends unsaved.
+- 8bfce3f: A withdrawal that repeats an earlier one now sends its receipt when it is stored as a new decision, because another tab had stored a different choice in between. Before, the decision was saved but the receipt callback did not hear of it.
+- c154aab: A choice that was saved and took effect now sends its receipt also when the visitor replaces it before its last steps have run, for example with a second choice right after the first. Until now the receipt callback never heard of the first one. The newer choice does not wait for that receipt, so a receipt callback that fails there is not reported in the first choice's answer. In every other case the receipts are the same as before.
+- 768f1b3: The notice after a failed save no longer says that previously saved choices remain in effect. Most failed saves also remove the earlier choice, so the notice now says that the site may ask again on the next visit. A site that passes its own `persistenceFailure` text should check it for the same claim.
+- 811a4c1: An acceptance no longer stays stored when the visitor refuses twice in a row while a slow store of your own is still answering. This needed an earlier refusal that could not be saved. The acceptance was then stored after the first new refusal, the second one did not know of it, and the next page permitted what the visitor had refused. The built-in browser storage answers at once and was not affected by this.
+- 71f0689: An acceptance that a store of your own had saved but could not read back no longer stays stored when the visitor refuses twice in a row. As in the case with a slow store, this needed an earlier refusal that could not be saved: the page took the acceptance for not stored, the second refusal did not look for it, and the next page permitted what the visitor had refused. The built-in browser storage answers at once and was not affected by this.
+- Updated dependencies [6d32076]
+- Updated dependencies [daf7107]
+- Updated dependencies [65c0570]
+- Updated dependencies [94b6868]
+- Updated dependencies [aa38c41]
+- Updated dependencies [eed2ff3]
+- Updated dependencies [0743e69]
+- Updated dependencies [55f0f06]
+- Updated dependencies [24dffea]
+- Updated dependencies [93ce9f9]
+- Updated dependencies [8bfce3f]
+- Updated dependencies [c154aab]
+- Updated dependencies [811a4c1]
+- Updated dependencies [71f0689]
+  - @opencookie-dev/core@0.4.3
+
 ## 0.7.2
 
 0.7.1 was not published to npm. This version carries its changes too.
