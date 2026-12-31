@@ -17,6 +17,12 @@ import {
   nextRouterPaths,
 } from "./detect.js";
 import { PathOutsideProjectError } from "./project-paths.js";
+import {
+  parseTemplate,
+  plainStyle,
+  templateImport,
+  type Template,
+} from "./templates.js";
 import { PUBLISHED_LOADERS } from "./published-loaders.js";
 
 /** A command selected for the consumer's package manager. @public */
@@ -33,6 +39,8 @@ export interface CommandPort {
 /** Runtime capabilities used by the initializer. @public */
 export interface CliPorts {
   readonly command: CommandPort;
+  /** Returns undefined when input ends. */
+  readonly chooseTemplate?: () => Promise<Template | undefined>;
   readonly confirm: (message: string) => Promise<boolean>;
   readonly fileSystem: FileSystemPort;
   readonly loadVanillaBrowserAsset?: () => Promise<VanillaBrowserAsset>;
@@ -74,6 +82,7 @@ export interface InitializationPlan {
 export interface InitializeProjectOptions {
   readonly projectRoot: string;
   readonly selfHost?: boolean;
+  readonly template?: Template;
   readonly yes: boolean;
 }
 
@@ -81,6 +90,7 @@ export interface InitializeProjectOptions {
 export interface PlanInitializationOptions {
   readonly loadVanillaBrowserAsset?: () => Promise<VanillaBrowserAsset>;
   readonly selfHost?: boolean;
+  readonly template?: Template;
 }
 
 /** Result of an initialization attempt. @public */
@@ -308,15 +318,23 @@ interface PlainHtmlAssets {
 
 async function plainHtmlAssets(
   options: PlanInitializationOptions,
+  template: Template,
 ): Promise<PlainHtmlAssets> {
   if (options.selfHost !== true) {
+    const bootstrapSource =
+      "https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.3/dist/auto.iife.js";
+    const style = await plainStyle(template, bootstrapSource, false);
     return {
       bootstrapIntegrity:
         "sha384-hnBJvzi3Ay4MUnHpQuNcCh2aJhN8yxY4aO7+5dvlZW/5LMpDQW0ov2cAOatx6tjU",
-      bootstrapSource:
-        "https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.3/dist/auto.iife.js",
-      files: [{ content: demoScriptAsset, path: "opencookie-demo.js" }],
-      markup: `${plainCdnBootstrapScript}\n${plainDemoResource}`,
+      bootstrapSource,
+      files: [
+        ...style.files,
+        { content: demoScriptAsset, path: "opencookie-demo.js" },
+      ],
+      markup: [plainCdnBootstrapScript, style.link, plainDemoResource]
+        .filter(Boolean)
+        .join("\n"),
       selfHosted: false,
     };
   }
@@ -342,15 +360,23 @@ async function plainHtmlAssets(
       "The installed vanilla browser asset integrity does not match its content. Reinstall opencookie or run init without --self-host.",
     );
   }
+  const style = await plainStyle(
+    template,
+    "/vendor/opencookie/auto.iife.js",
+    true,
+  );
   const bootstrap = `<script defer src="/vendor/opencookie/auto.iife.js" integrity="${asset.integrity}" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>`;
   return {
     bootstrapIntegrity: asset.integrity,
     bootstrapSource: "/vendor/opencookie/auto.iife.js",
     files: [
+      ...style.files,
       { content: asset.content, path: "vendor/opencookie/auto.iife.js" },
       { content: demoScriptAsset, path: "opencookie-demo.js" },
     ],
-    markup: `${bootstrap}\n${plainDemoResource}`,
+    markup: [bootstrap, style.link, plainDemoResource]
+      .filter(Boolean)
+      .join("\n"),
     selfHosted: true,
   };
 }
@@ -3604,12 +3630,68 @@ function nextStepsFor(
   ];
 }
 
+/** The init record is last. The integration itself also survives an interrupted run. */
+async function writtenIntegration(
+  fs: FileSystemPort,
+  path: string,
+  recorded: ReadonlySet<string>,
+) {
+  if (!(await fs.exists(path))) {
+    if (recorded.size === 0) return undefined;
+    return {
+      template: "default" as const,
+      local: recorded.has("vendor/opencookie/auto.iife.js"),
+    };
+  }
+  const text = await fs.readFile(path);
+  const match =
+    /\/(?:templates|vendor\/opencookie)\/(panel|soft|minimal)\.css/u.exec(text);
+  return {
+    template: match ? parseTemplate(match[1]) : ("default" as const),
+    local: text.includes('src="/vendor/opencookie/auto.iife.js"'),
+  };
+}
+
+function styledIntegration(
+  files: readonly GeneratedFile[],
+  framework: SupportedFramework,
+  template: Template,
+): readonly GeneratedFile[] {
+  const [entry, ...rest] = files;
+  const line = templateImport(template);
+  if (!entry || !line) return files;
+  // Keep the client directive first and stay inside Svelte's script.
+  const styled = {
+    ...entry,
+    content: entry.content.replace(/^( *)import /mu, `$1${line}\n$1import `),
+  };
+  if (framework !== "astro") return [styled, ...rest];
+  // Astro's injected page script has no owning page for static CSS.
+  // Vite preloads the stylesheet when it imports the starter chunk.
+  return [
+    { ...styled, path: "src/opencookie.start.ts" },
+    { path: entry.path, content: 'void import("./opencookie.start");\n' },
+    ...rest,
+  ];
+}
+
 /** Builds an initialization plan without changing the project. @public */
 export async function planInitialization(
   fileSystem: FileSystemPort,
   projectRoot: string,
   options: PlanInitializationOptions = {},
 ): Promise<InitializationPlan> {
+  const result = await prepareInitialization(fileSystem, projectRoot, options);
+  if (!result) throw new Error("Missing initialization plan.");
+  return result.plan;
+}
+
+async function prepareInitialization(
+  fileSystem: FileSystemPort,
+  projectRoot: string,
+  options: PlanInitializationOptions,
+  chooseTemplate?: CliPorts["chooseTemplate"],
+) {
   const [framework, packageManager] = await Promise.all([
     detectFramework(fileSystem, projectRoot),
     detectPackageManager(fileSystem, projectRoot),
@@ -3619,8 +3701,26 @@ export async function planInitialization(
       "--self-host is supported only for plain HTML projects. Run init again without --self-host.",
     );
   }
-  const resolvedPlainAssets =
-    framework === "plain-html" ? await plainHtmlAssets(options) : undefined;
+  const plain = framework === "plain-html";
+  const bundled = plain ? [] : await integrationFiles(framework, fileSystem);
+  const entry = bundled[0]?.path ?? ".opencookie/snippet.html";
+  const starter =
+    framework === "astro" &&
+    (await fileSystem.exists("src/opencookie.start.ts"))
+      ? "src/opencookie.start.ts"
+      : entry;
+  const recorded = await earlierGeneratedFiles(fileSystem);
+  const previous = await writtenIntegration(fileSystem, starter, recorded);
+  const local = previous?.local ?? options.selfHost ?? false;
+  const selected =
+    previous?.template ??
+    options.template ??
+    (chooseTemplate ? await chooseTemplate() : "panel");
+  if (selected === undefined) return undefined;
+  const template = parseTemplate(selected);
+  const resolvedPlainAssets = plain
+    ? await plainHtmlAssets({ ...options, selfHost: local }, template)
+    : undefined;
   const packages = frameworkPackages[framework];
   const common: GeneratedFile[] =
     framework === "plain-html"
@@ -3639,11 +3739,9 @@ export async function planInitialization(
             path: demoScriptAssetPath(framework),
           },
         ];
-  const integration = await integrationFiles(
-    framework,
-    fileSystem,
-    resolvedPlainAssets,
-  );
+  const integration = plain
+    ? await integrationFiles(framework, fileSystem, resolvedPlainAssets)
+    : styledIntegration(bundled, framework, template);
   const wiring = await wiringChanges(
     framework,
     fileSystem,
@@ -3659,7 +3757,8 @@ export async function planInitialization(
         `Replace the symbolic link in ${path} with an ordinary file or directory, adjust the relative imports, then run init again.`,
       );
   }
-  const generated = [...common, ...integration, ...wiring.files];
+  // Write the choice before shared files so a retry can recover it.
+  const generated = [...integration, ...common, ...wiring.files];
   const generatedPaths = [
     ...new Set([
       ...generated.map((file) => file.path),
@@ -3690,7 +3789,7 @@ export async function planInitialization(
       pages && (await mixedRouterAdvice(fileSystem, pages, pagesAppWrapped));
     if (advice) nextSteps.push(advice);
   }
-  return {
+  const plan: InitializationPlan = {
     edits: wiring.edits,
     files,
     framework,
@@ -3702,6 +3801,13 @@ export async function planInitialization(
     packages,
     packageManager,
     projectRoot,
+  };
+  return {
+    plan,
+    template,
+    entry: integration[0]?.path ?? entry,
+    recorded,
+    assets: resolvedPlainAssets,
   };
 }
 
@@ -3746,17 +3852,24 @@ async function initializeProjectWhileLocked(
   ports: CliPorts,
   options: InitializeProjectOptions,
 ): Promise<InitializeProjectResult> {
-  const plan = await planInitialization(ports.fileSystem, options.projectRoot, {
-    ...(ports.loadVanillaBrowserAsset === undefined
-      ? {}
-      : { loadVanillaBrowserAsset: ports.loadVanillaBrowserAsset }),
-    ...(options.selfHost === undefined ? {} : { selfHost: options.selfHost }),
-  });
+  const prepared = await prepareInitialization(
+    ports.fileSystem,
+    options.projectRoot,
+    {
+      ...options,
+      ...(ports.loadVanillaBrowserAsset === undefined
+        ? {}
+        : { loadVanillaBrowserAsset: ports.loadVanillaBrowserAsset }),
+    },
+    options.yes ? undefined : ports.chooseTemplate,
+  );
+  if (!prepared) return { status: "cancelled" };
+  const { plan, template, entry, assets } = prepared;
   const missing: GeneratedFile[] = [];
   const conflicts: string[] = [];
   // Files an earlier init created belong to the operator from then on: the
   // next steps ask them to edit the policy, and policy install rewrites it.
-  const generatedEarlier = await earlierGeneratedFiles(ports.fileSystem);
+  const generatedEarlier = prepared.recorded;
 
   for (const file of plan.files) {
     let fileExists: boolean;
@@ -3814,6 +3927,24 @@ async function initializeProjectWhileLocked(
     ports.writeLine("OpenCookie is already initialized. No files changed.");
     for (const step of plan.nextSteps)
       if (step.startsWith("Pages in ")) ports.writeLine(`Next: ${step}`);
+    if (options.template !== undefined) {
+      const requested = parseTemplate(options.template);
+      const line = assets
+        ? (
+            await plainStyle(
+              requested,
+              assets.bootstrapSource,
+              assets.selfHosted,
+            )
+          ).link
+        : templateImport(requested);
+      const target = assets ? "index.html" : entry;
+      ports.writeLine(
+        line
+          ? `To use ${requested}, add ${line} in ${target}.`
+          : `For default, remove the template import or link in ${target}.`,
+      );
+    }
     return { framework: plan.framework, status: "unchanged" };
   }
 
@@ -3892,5 +4023,10 @@ async function initializeProjectWhileLocked(
   );
   for (const nextStep of plan.nextSteps)
     ports.writeLine(nextStep === notice ? nextStep : `Next: ${nextStep}`);
+  const target = assets ? "index.html and .opencookie/snippet.html" : entry;
+  const change = assets ? "stylesheet link" : "CSS import";
+  ports.writeLine(
+    `Template: ${template}. To switch, ${template === "default" ? "add" : "replace"} the ${change} in ${target}.`,
+  );
   return { framework: plan.framework, status: "initialized" };
 }

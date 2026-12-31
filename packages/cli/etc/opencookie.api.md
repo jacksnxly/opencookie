@@ -126,6 +126,7 @@ export class CliDetectionError extends Error {
 
 // @public
 export interface CliPorts {
+    readonly chooseTemplate?: () => Promise<Template | undefined>;
     // (undocumented)
     readonly command: CommandPort;
     // (undocumented)
@@ -648,6 +649,8 @@ export interface InitializeProjectOptions {
     // (undocumented)
     readonly selfHost?: boolean;
     // (undocumented)
+    readonly template?: Template;
+    // (undocumented)
     readonly yes: boolean;
 }
 
@@ -847,6 +850,8 @@ export interface PlanInitializationOptions {
     readonly loadVanillaBrowserAsset?: () => Promise<VanillaBrowserAsset>;
     // (undocumented)
     readonly selfHost?: boolean;
+    // (undocumented)
+    readonly template?: Template;
 }
 
 // @public
@@ -1249,6 +1254,9 @@ export interface SuccessfulPolicyStoreWrite {
 
 // @public
 export type SupportedFramework = "astro" | "next-app" | "next-pages" | "nuxt" | "plain-html" | "react-vite" | "sveltekit" | "vue-vite";
+
+// @public
+export type Template = "panel" | "default" | "soft" | "minimal";
 
 // @public (undocumented)
 export interface UnchangedCurrentPolicyIssue {

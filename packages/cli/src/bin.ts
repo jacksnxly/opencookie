@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 
 import { PathOutsideProjectError } from "./project-paths.js";
+import { parseTemplate, type Template } from "./templates.js";
 import { initializeProject } from "./init.js";
 import { createNodeCliPorts, createNodeFileSystem } from "./node.js";
 import { runFindingsCommand } from "./findings-command.js";
@@ -15,7 +16,6 @@ import { startOperatorConsole } from "./serve-node.js";
 import { projectDirectory } from "./flags.js";
 import { runSitesCommand, selectSite } from "./sites-command.js";
 import { terminalSafe } from "./terminal-text.js";
-import type { FileSystemPort } from "./contracts.js";
 
 function resolveVanillaPackageEntrypoint(): string {
   return import.meta.resolve("@opencookie-dev/vanilla");
@@ -25,12 +25,13 @@ interface ParsedArguments {
   readonly help: boolean;
   readonly projectRoot: string;
   readonly selfHost: boolean;
+  readonly template?: Template;
   readonly yes: boolean;
 }
 
 function usage(): string {
   return [
-    "Usage: opencookie init [--yes] [--self-host] [--cwd <directory>]",
+    "Usage: opencookie init [--template <name>] [--yes] [--self-host] [--cwd <directory>]",
     "       opencookie policy status [--cwd <directory>]",
     "       opencookie policy starter [--out <file>] [--cwd <directory>]",
     "       opencookie policy preview --policy <file> [--id <publication>] [--cwd <directory>]",
@@ -58,6 +59,9 @@ function usage(): string {
     "",
     "Options:",
     "  -y, --yes        Apply the detected plan without prompting",
+    "  --template <name>  Choose panel (preselected), default, soft or minimal",
+    "                     --yes and non-terminal runs use panel unless specified.",
+    "                     Reruns keep the look. Edit the CSS import or link to switch.",
     "  --self-host      Copy the installed browser bundle for plain HTML",
     "  --cwd <path>     Initialize a project other than the current directory",
     "  --site <name>    Run policy, findings, evidence or doctor on one registered site",
@@ -118,6 +122,7 @@ export function parseCliArguments(
 
   let projectRoot = currentDirectory;
   let selfHost = false;
+  let template: Template | undefined;
   let yes = false;
   for (let index = 1; index < args.length; index += 1) {
     const argument = args[index];
@@ -125,6 +130,15 @@ export function parseCliArguments(
       yes = true;
     } else if (argument === "--self-host") {
       selfHost = true;
+    } else if (
+      argument === "--template" ||
+      argument?.startsWith("--template=")
+    ) {
+      template = parseTemplate(
+        argument === "--template"
+          ? args[++index]
+          : argument.slice("--template=".length),
+      );
     } else if (argument === "--cwd") {
       const value = args[index + 1];
       if (value === undefined || value.startsWith("-")) {
@@ -138,7 +152,13 @@ export function parseCliArguments(
       throw new Error(`Unknown argument: ${String(argument)}\n\n${usage()}`);
     }
   }
-  return { help: false, projectRoot, selfHost, yes };
+  return {
+    help: false,
+    projectRoot,
+    selfHost,
+    ...(template ? { template } : {}),
+    yes,
+  };
 }
 
 /**
@@ -255,13 +275,12 @@ export async function runCli(
     return;
   }
   const ports = createNodeCliPorts(parsed.projectRoot, {
-    ...(parsed.selfHost
-      ? { vanillaPackageEntrypoint: resolveVanillaPackageEntrypoint() }
-      : {}),
+    vanillaPackageEntrypoint: resolveVanillaPackageEntrypoint(),
   });
   await initializeProject(ports, {
     projectRoot: parsed.projectRoot,
     selfHost: parsed.selfHost,
+    ...(parsed.template ? { template: parsed.template } : {}),
     yes: parsed.yes,
   });
 }

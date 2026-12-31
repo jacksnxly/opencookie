@@ -1,5 +1,6 @@
 /** @packageDocumentation */
 
+export type { Template } from "./templates.js";
 export type {
   FileSystemPort,
   PackageManager,

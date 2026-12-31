@@ -19,6 +19,7 @@ import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 import type { EntryFileSystem, FileSystemPort } from "./contracts.js";
+import type { Template } from "./templates.js";
 import { PathOutsideProjectError } from "./project-paths.js";
 import type { CliPorts, CommandPort, VanillaBrowserAsset } from "./init.js";
 
@@ -344,6 +345,35 @@ export const nodeCommandPort: CommandPort = {
   },
 };
 
+async function chooseTemplate(): Promise<Template | undefined> {
+  const prompt = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  const choices = ["panel", "default", "soft", "minimal"] as const;
+  try {
+    process.stdout.write(
+      [
+        "Choose a look for the cookie window:",
+        "  1. panel   Floating panel with stacked choices",
+        "  2. default Quiet card in the page’s type",
+        "  3. soft    Rounded card with a soft shadow",
+        "  4. minimal Flat sheet along the bottom edge",
+        "Template [1] ",
+      ].join("\n"),
+    );
+    for await (const line of prompt) {
+      const answer = line.trim();
+      if (answer === "") return "panel";
+      if (/^[1-4]$/u.test(answer)) return choices[Number(answer) - 1];
+      process.stdout.write("Choose 1, 2, 3 or 4 [1] ");
+    }
+    return undefined;
+  } finally {
+    prompt.close();
+  }
+}
+
 /** Creates the real CLI ports for one project root. @public */
 export function createNodeCliPorts(
   projectRoot: string,
@@ -352,6 +382,7 @@ export function createNodeCliPorts(
   const { vanillaPackageEntrypoint } = options;
   return {
     command: nodeCommandPort,
+    ...(process.stdin.isTTY && process.stdout.isTTY ? { chooseTemplate } : {}),
     async confirm(message): Promise<boolean> {
       const prompt = createInterface({
         input: process.stdin,
