@@ -1,0 +1,37 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import "../styles/missing.css";
+---
+
+<StarlightPage
+  hasSidebar={false}
+  frontmatter={{
+    title: "404 · Page not found",
+    hero: {
+      title: "This page is asleep.",
+      tagline: "The address may have changed, or it never existed.",
+    },
+    pagefind: false,
+    tableOfContents: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex" } }],
+  }}
+>
+  <div class="missing-actions not-content">
+    <a class="docs-button" href="/">Go to the start page</a>
+    <button class="docs-button" type="button" data-missing-search>Search</button>
+    <svg viewBox="0 0 160 180" aria-hidden="true">
+      <path fill="currentColor" d="M0 26Q0 0 26 0H93V45Q93 67 115 67H160V154Q160 180 134 180H26Q0 180 0 154Z M104 5V43Q104 56 117 56H155Z" />
+      <path fill="none" stroke="var(--panel)" stroke-width="9" stroke-linecap="round" d="M33 106q16 16 32 0m30 0q16 16 32 0" />
+    </svg>
+  </div>
+</StarlightPage>
+
+<script>
+  const search = document.querySelector<HTMLButtonElement>("[data-search-button]");
+  document.querySelector("[data-missing-search]")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    search?.click();
+  });
+</script>
