@@ -206,12 +206,12 @@ describe("planInitialization", () => {
       "astro",
       { astro: "latest" },
       "@opencookie-dev/astro",
-      "src/opencookie.client.ts",
+      "src/opencookie.start.ts",
     ],
   ] as const)(
     "plans %s with its adapter and integration file",
     async (_framework, dependencies, adapter, integrationPath) => {
-      const { ports } = memoryPorts({
+      const { ports, files } = memoryPorts({
         "package.json": packageJson(dependencies),
         ...(!("react" in dependencies) || !("vite" in dependencies)
           ? {}
@@ -251,6 +251,30 @@ describe("planInitialization", () => {
           integrationPath,
         ]),
       );
+      if (_framework === "astro")
+        expect(
+          plan.files.find((file) => file.path === "src/opencookie.client.ts")
+            ?.content,
+        ).toContain('import("./opencookie.start")');
+      await initializeProject(ports, {
+        projectRoot: "/app",
+        yes: true,
+        template: "default",
+      });
+      const original = new Map(files);
+      const chooseTemplate = vi.fn(() => Promise.resolve("soft" as const));
+      await expect(
+        initializeProject(
+          { ...ports, chooseTemplate },
+          { projectRoot: "/app", yes: false, template: "minimal" },
+        ),
+      ).resolves.toMatchObject({ status: "unchanged" });
+      await initializeProject(
+        { ...ports, chooseTemplate },
+        { projectRoot: "/app", yes: false },
+      );
+      expect(chooseTemplate).not.toHaveBeenCalled();
+      expect(files).toEqual(original);
       expect(plan.nextSteps.join("\n")).toContain(integrationPath);
     },
   );
@@ -267,6 +291,11 @@ describe("planInitialization", () => {
       "pages/index.tsx": "",
     });
     const appPlan = await planInitialization(app.ports.fileSystem, "/app");
+    expect(appPlan.framework).toBe("next-app");
+    expect(appPlan.files.map((file) => file.path)).toContain(
+      "src/app/opencookie-provider.tsx",
+    );
+    const pagesPlan = await planInitialization(pages.ports.fileSystem, "/app");
     for (const plan of [appPlan, pagesPlan]) {
       const providers = plan.files.filter((file) =>
         file.content.includes("/templates/panel.css"),
@@ -276,11 +305,21 @@ describe("planInitialization", () => {
         /^"use client";\n\nimport "@opencookie-dev\/vanilla\/templates\/panel.css";/u,
       );
     }
-    expect(appPlan.framework).toBe("next-app");
-    expect(appPlan.files.map((file) => file.path)).toContain(
-      "src/app/opencookie-provider.tsx",
-    );
-    const pagesPlan = await planInitialization(pages.ports.fileSystem, "/app");
+    for (const fixture of [app, pages]) {
+      await initializeProject(fixture.ports, {
+        projectRoot: "/app",
+        yes: true,
+        template: "default",
+      });
+      const before = new Map(fixture.files);
+      const chooseTemplate = vi.fn(() => Promise.resolve("panel" as const));
+      await initializeProject(
+        { ...fixture.ports, chooseTemplate },
+        { projectRoot: "/app", yes: false },
+      );
+      expect(chooseTemplate).not.toHaveBeenCalled();
+      expect(fixture.files).toEqual(before);
+    }
     expect(pagesPlan.framework).toBe("next-pages");
     expect(pagesPlan.files.map((file) => file.path)).toContain(
       "opencookie-provider.tsx",
@@ -713,7 +752,7 @@ describe("initializeProject", () => {
           content: string,
           options?: { readonly mode?: number },
         ) =>
-          path.startsWith("src/")
+          path === "opencookie.config.ts"
             ? Promise.reject(
                 new Error(`EACCES: permission denied, open '${path}'`),
               )
@@ -723,7 +762,7 @@ describe("initializeProject", () => {
 
     const failed = initializeProject(ports, { projectRoot: "/app", yes: true });
 
-    await expect(failed).rejects.toThrow(/opencookie\.config\.ts/u);
+    await expect(failed).rejects.toThrow(/src\/opencookie\.tsx/u);
     await expect(failed).rejects.toThrow(/EACCES/u);
     expect(fixture.files.has(".opencookie-init.json")).toBe(false);
   });
@@ -1330,7 +1369,8 @@ describe("the init template", () => {
         const snippet =
           plan.files.find((file) => file.path === ".opencookie/snippet.html")
             ?.content ?? "";
-        const base = /src="([^"]+)\/dist\/auto.iife.js"/u.exec(snippet)?.[1];
+        const base =
+          /src="([^"]+)\/dist\/auto.iife.js"/u.exec(snippet)?.[1] ?? "";
         const local = "vendor/opencookie/" + template + ".css";
         const href = selfHost
           ? "/" + local
@@ -1372,6 +1412,62 @@ describe("the init template", () => {
       expect(files).toEqual(before);
     },
   );
+
+  it("resumes a bundled run from the first file it wrote", async () => {
+    const fixture = memoryPorts({
+      "package.json": packageJson({ react: "latest", vite: "latest" }),
+      "src/main.tsx": reactEntrypoint,
+    });
+    const options = {
+      projectRoot: "/app",
+      yes: true,
+      template: "minimal" as const,
+    };
+    const plan = await planInitialization(
+      fixture.ports.fileSystem,
+      "/app",
+      options,
+    );
+    const first = plan.files.find(
+      (file) => file.path !== ".opencookie-init.json",
+    );
+    if (!first) throw new Error("Missing first integration file.");
+    fixture.files.set(first.path, first.content);
+    const chooseTemplate = vi.fn(() => Promise.resolve("soft" as const));
+    await initializeProject(
+      { ...fixture.ports, chooseTemplate },
+      { projectRoot: "/app", yes: false },
+    );
+    expect(chooseTemplate).not.toHaveBeenCalled();
+    expect(fixture.files.get(first.path)).toContain("/templates/minimal.css");
+  });
+
+  it("preserves the built-in look when rerunning an older self-hosted site without flags", async () => {
+    const { ports, files } = memoryPorts(site);
+    const chooseTemplate = vi.fn(() => Promise.resolve("panel" as const));
+    const local = {
+      ...ports,
+      chooseTemplate,
+      loadVanillaBrowserAsset: () => Promise.resolve(asset),
+    };
+    await initializeProject(local, {
+      projectRoot: "/site",
+      yes: true,
+      template: "default",
+      selfHost: true,
+    });
+    const original = new Map(files);
+    await initializeProject(local, {
+      projectRoot: "/site",
+      yes: false,
+      template: "panel",
+    });
+    expect(ports.writeLine).toHaveBeenCalledWith(
+      expect.stringContaining("/vendor/opencookie/panel.css"),
+    );
+    expect(chooseTemplate).not.toHaveBeenCalled();
+    expect(files).toEqual(original);
+  });
 
   it("cancels at end of input before confirming", async () => {
     const { ports, files } = memoryPorts(site);
