@@ -9,6 +9,8 @@ self-hosted alternative to Cookiebot and Usercentrics: you install it from npm
 or serve one script from your own origin, and no third-party service sits
 between your visitors and their choice.
 
+**Documentation: [docs.opencookie.dev](https://docs.opencookie.dev)**
+
 - **Nothing optional runs before consent.** Scripts, iframes and storage
   declared as optional stay inert until the visitor allows them. Withdrawing
   consent blocks them again and deletes the storage they declared. The one
@@ -53,9 +55,9 @@ HTML site, add `--self-host` to copy the drop-in next to your pages.
 Use Node.js `>=22.12.0` for the initializer. The release proof ran under
 Node.js `24.19.0` and pnpm `11.22.0`.
 
-The [installation guide](apps/docs/src/content/docs/getting-started/index.mdx)
+The [installation guide](https://docs.opencookie.dev/getting-started/)
 has the exact commands for every supported stack, and the
-[blocking recipe](apps/docs/src/content/docs/recipes/pre-consent-blocking.mdx)
+[blocking recipe](https://docs.opencookie.dev/recipes/pre-consent-blocking/)
 shows how to mark a resource as optional.
 
 ## Packages
