@@ -31,6 +31,26 @@ const releaseDocsDependencyLink = await ensureDocsDependencyLink({
 const { Window } = await import("happy-dom");
 after(releaseDocsDependencyLink);
 
+test("the documented deploy installs and builds the workspace dependencies", async () => {
+  const [manifest, tooling] = await Promise.all([
+    readFile(
+      path.join(verifierRepositoryRoot, "apps/docs/package.json"),
+      "utf8",
+    ),
+    readFile(
+      path.join(verifierRepositoryRoot, "docs/tooling/DOCS-SITE.md"),
+      "utf8",
+    ),
+  ]);
+  const check = (text) =>
+    docsVerifier.collectDocsBuildCommandIssues(JSON.parse(manifest), text);
+  assert.deepEqual(check(tooling), []);
+  assert.match(
+    check(tooling.replace("--filter @opencookie-dev/vanilla ", "")).join("\n"),
+    /must build @opencookie-dev\/vanilla/u,
+  );
+});
+
 function rgb(color) {
   const shortHex = color.match(/^#([\da-f])([\da-f])([\da-f])$/iu);
   if (shortHex) {

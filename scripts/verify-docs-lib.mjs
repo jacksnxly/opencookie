@@ -15,6 +15,35 @@ const ALLOWED_MDX_COMPONENTS = new Set([
 const SAMPLE_COMPONENT_PATTERN =
   /<RunnableSample\s+[^>]*\bid=["']([^"']+)["'][^>]*\/?>(?:<\/RunnableSample>)?/g;
 
+export function collectDocsBuildCommandIssues(manifest, tooling) {
+  const command = tooling.match(/^\| Build command \| `([^`]+)` \|$/mu)?.[1];
+  if (!command) return ["Missing docs deployment build command."];
+  const [install, ...builds] = command.split(" && ");
+  const issues = [];
+  if (install !== `pnpm install --frozen-lockfile --filter ${manifest.name}...`)
+    issues.push("The docs deployment must install the docs workspace closure.");
+  const siteBuild = `pnpm --filter ${manifest.name} build`;
+  if (builds.at(-1) !== siteBuild)
+    issues.push("The docs deployment must build the site last.");
+  const built = new Set(
+    builds
+      .slice(0, -1)
+      .flatMap((step) =>
+        /^pnpm (?:--filter [^ ]+ )+build$/u.test(step)
+          ? Array.from(step.matchAll(/--filter ([^ ]+)/gu), ([, name]) => name)
+          : [],
+      ),
+  );
+  for (const [name, specifier] of Object.entries({
+    ...manifest.dependencies,
+    ...manifest.devDependencies,
+  })) {
+    if (specifier.startsWith("workspace:") && !built.has(name))
+      issues.push(`The docs deployment must build ${name} before the site.`);
+  }
+  return issues;
+}
+
 function containsIndentedCode(source) {
   const lines = source.split("\n");
   let inFrontmatter = lines.at(0)?.trim() === "---";
