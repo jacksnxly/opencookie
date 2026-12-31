@@ -11,6 +11,9 @@ export default {
       name: "Keyboard access to scrolling code",
       hooks: {
         postprocessRenderedBlock: ({ renderData }) => {
+          // Search the surrounding explanation and the API index instead of
+          // showing a partial source listing as the result excerpt.
+          renderData.blockAst.properties["data-pagefind-ignore"] = "all";
           const pre =
             renderData.blockAst.tagName === "pre"
               ? renderData.blockAst

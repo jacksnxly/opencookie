@@ -2,10 +2,11 @@
 import DefaultMarkdownContent from "@astrojs/starlight/components/MarkdownContent.astro";
 import { isGuidePath } from "../site";
 
+const api = Astro.url.pathname.replace(/\/$/u, "") === "/reference/api";
 ---
 
 {isGuidePath(Astro.url.pathname) ? (
-  <div data-column>
+  <div data-column data-pagefind-weight={api ? "0.55" : undefined}>
     <DefaultMarkdownContent><slot /></DefaultMarkdownContent>
   </div>
 ) : (
