@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
@@ -78,6 +78,20 @@ describe("the template kit", () => {
     expect(
       plainCorners(css + ".oc-root .oc-btn::after { border-radius: 2px; }"),
     ).toEqual([".oc-root .oc-btn::after"]);
+  });
+
+  it("preserves every template import and only the drop-in script as side effects", () => {
+    const manifest = JSON.parse(
+      readFileSync(new URL("package.json", packageRoot), "utf8"),
+    ) as { sideEffects: string[] };
+    expect(manifest.sideEffects).toEqual([
+      "./dist/auto.iife.js",
+      "./templates/*.css",
+    ]);
+    const shipped = readdirSync(new URL("templates/", packageRoot));
+    expect(shipped.sort()).toEqual(
+      TEMPLATES.map((name) => name + ".css").sort(),
+    );
   });
 
   it("publishes each template as a CSS file the package exports", () => {

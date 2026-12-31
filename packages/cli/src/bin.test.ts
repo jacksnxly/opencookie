@@ -119,14 +119,32 @@ describe("the packed initializer", () => {
         "<!doctype html><html><body></body></html>\n",
       );
 
+      await expect(
+        execFileAsync(process.execPath, [bin, "init", "--template=other"], {
+          cwd: site,
+        }),
+      ).rejects.toThrow(/panel.*default.*soft.*minimal/u);
       await execFileAsync(
         process.execPath,
-        [bin, "init", "--yes", "--self-host"],
+        [bin, "init", "--yes", "--template=soft"],
         { cwd: site },
+      );
+      expect(await readFile(join(site, "index.html"), "utf8")).toContain(
+        "/templates/soft.css",
+      );
+      await mkdir(join(site, "local"));
+      await writeFile(
+        join(site, "local/index.html"),
+        "<html><body></body></html>",
+      );
+      await execFileAsync(
+        process.execPath,
+        [bin, "init", "--yes", "--self-host", "--template", "panel"],
+        { cwd: join(site, "local") },
       );
 
       const generatedBundle = await readFile(
-        join(site, "vendor/opencookie/auto.iife.js"),
+        join(site, "local/vendor/opencookie/auto.iife.js"),
       );
       const expectedBundle = await readFile(
         join(repositoryRoot, "packages/adapters/vanilla/dist/auto.iife.js"),
@@ -135,7 +153,7 @@ describe("the packed initializer", () => {
       const integrity = `sha384-${createHash("sha384")
         .update(generatedBundle)
         .digest("base64")}`;
-      const html = await readFile(join(site, "index.html"), "utf8");
+      const html = await readFile(join(site, "local/index.html"), "utf8");
       expect(html).toContain('src="/vendor/opencookie/auto.iife.js"');
       expect(html).toContain(`integrity="${integrity}"`);
       expect(html).toContain('data-src="/opencookie-demo.js"');
