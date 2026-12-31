@@ -1,6 +1,6 @@
 import { createBlockedIframeController } from "./iframe-blocking.js";
 import {
-  mountOpenCookieHost,
+  mountOpenCookieRuntimeHost,
   type VanillaCategoryDependencyResolver,
   type MountedOpenCookie,
   type VanillaCategorySelectionResolver,
@@ -524,7 +524,7 @@ export function createVanillaBrowserRuntime(
     client.getSnapshot().runtime.permittedPurposeIds;
   let mounted: MountedOpenCookie | undefined;
   const mount = (): MountedOpenCookie => {
-    mounted = mountOpenCookieHost(
+    mounted = mountOpenCookieRuntimeHost(
       {
         client,
         copy: options.copy,
