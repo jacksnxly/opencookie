@@ -1,10 +1,37 @@
 ---
 import DefaultMarkdownContent from "@astrojs/starlight/components/MarkdownContent.astro";
 import { isGuidePath } from "../site";
+
 ---
 
 {isGuidePath(Astro.url.pathname) ? (
-  <div data-column><DefaultMarkdownContent><slot /></DefaultMarkdownContent></div>
+  <div data-column>
+    <DefaultMarkdownContent><slot /></DefaultMarkdownContent>
+  </div>
 ) : (
   <DefaultMarkdownContent><slot /></DefaultMarkdownContent>
 )}
+
+<script>
+  const scrollers = document.querySelectorAll<HTMLElement>(
+    "[data-column] :is(.expressive-code pre, .guide-table)",
+  );
+  const resize = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      if (target instanceof HTMLElement) update(target);
+    }
+  });
+
+  function update(scroller: HTMLElement) {
+    const position = Math.abs(scroller.scrollLeft);
+    const remaining = scroller.scrollWidth - scroller.clientWidth - position;
+    scroller.toggleAttribute("data-scroll-end", remaining > 1);
+  }
+
+  for (const scroller of scrollers) {
+    update(scroller);
+    resize.observe(scroller);
+    scroller.addEventListener("scroll", () => update(scroller), { passive: true });
+  }
+  void document.fonts.ready.then(() => scrollers.forEach(update));
+</script>

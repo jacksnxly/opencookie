@@ -190,6 +190,12 @@
   white-space: nowrap;
 }
 
+@media screen and (width < 60rem) and (forced-colors: none) {
+  [data-column] [data-scroll-end] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 1.15rem), transparent);
+  }
+}
+
 [data-column] .sl-steps > li::before {
   --corner-shape: var(--shape-pill);
   color: var(--button-ink);
