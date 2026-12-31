@@ -5,13 +5,5 @@
  * `String.prototype.trim` must never stand in for this. @internal
  */
 export function trimCookieSpace(text: string): string {
-  let start = 0;
-  let end = text.length;
-  while (start < end && (text[start] === " " || text[start] === "\t")) {
-    start += 1;
-  }
-  while (end > start && (text[end - 1] === " " || text[end - 1] === "\t")) {
-    end -= 1;
-  }
-  return text.slice(start, end);
+  return text.replace(/^[ \t]+|[ \t]+$/gu, "");
 }
