@@ -27,13 +27,13 @@ Observed output: on 2026-09-23 the packed fresh-app run built the Nuxt 4 app, th
 
 ## Browser-verified result
 
-The fresh-app run above is the browser evidence for this workflow: the banner rendered, and a decision persisted across a navigation. The images below are captures from the repository's Nuxt production fixture, not from that fresh app.
+These three Chromium captures were taken on 31 December 2026 from the repository's production fixture using the default window from `@opencookie-dev/vanilla@0.7.3`. The fresh-app run above is separate.
 
-![Nuxt consent banner before consent](/images/getting-started/nuxt/banner-preconsent.png)
+![Nuxt first-visit banner with Reject all, Accept all, and Settings](/images/getting-started/nuxt/banner-preconsent.png)
 
-![Nuxt settings panel showing the optional category checkbox and Analytics purpose checkbox](/images/getting-started/nuxt/preferences-open.png)
+![Nuxt settings panel with the optional category and Analytics switches turned off](/images/getting-started/nuxt/preferences-open.png)
 
-![Nuxt after withdrawal and a fresh navigation](/images/getting-started/nuxt/withdrawal-reload-blocked.png)
+![Nuxt Privacy choices button after withdrawal and reload](/images/getting-started/nuxt/withdrawal-reload-blocked.png)
 
 <Steps>
 1. Run the pinned unattended initializer in the Nuxt project.

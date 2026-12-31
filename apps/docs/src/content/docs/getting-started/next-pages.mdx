@@ -24,13 +24,13 @@ Observed output: Next compiled successfully, prerendered the root route, the pro
 
 This exact production workflow was exercised from a clean storage state in a real browser. Before consent, `opencookie-demo.js` had zero requests and zero executions. Accept all persisted across a new navigation. Analytics was then denied with Save choices, consent was withdrawn, and a final navigation again produced zero demo requests and executions.
 
-The first two images below are current-surface captures from the corresponding rebuilt repository production fixture. They are separate from the fresh-app run described above.
+These three Chromium captures were taken on 31 December 2026 from the repository's production fixture using the default window from `@opencookie-dev/vanilla@0.7.3`. The fresh-app run above is separate.
 
-![Next Pages Router consent banner before consent](/images/getting-started/next-pages/banner-preconsent.png)
+![Next Pages Router first-visit banner with Reject all, Accept all, and Settings](/images/getting-started/next-pages/banner-preconsent.png)
 
-![Next Pages Router settings panel showing the optional category checkbox and Analytics purpose checkbox](/images/getting-started/next-pages/preferences-open.png)
+![Next Pages Router settings panel with the optional category and Analytics switches turned off](/images/getting-started/next-pages/preferences-open.png)
 
-![Next Pages Router after withdrawal and a fresh navigation](/images/getting-started/next-pages/withdrawal-reload-blocked.png)
+![Next Pages Router Privacy choices button after withdrawal and reload](/images/getting-started/next-pages/withdrawal-reload-blocked.png)
 
 <Steps>
 1. Run the pinned unattended initializer from the Next project root.
