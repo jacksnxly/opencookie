@@ -192,10 +192,30 @@ export async function visit(browser, origin, kind, mode, width, shots) {
     await run("demo " + label, () => check.demo(page, files, accept, label));
     if (accept && audit) await inspect(page, "accepted");
     const answered = await check.stage(page);
+    let early;
+    if (width === 390) {
+      await page.route(
+        /\/_astro\/index\.astro_astro_type_script[^/]*\.js$/u,
+        async (route) => {
+          try {
+            // Measure the server layout while the runtime module is still held back.
+            await page
+              .locator(".start-section")
+              .first()
+              .waitFor({ state: "attached" });
+            await check.idle(page);
+            early = await check.stage(page);
+          } finally {
+            await route.continue();
+          }
+        },
+        { times: 1 },
+      );
+    }
     await reload(page, files, accept, label + " reload");
     if (width === 390)
       await run("returning visitor", () =>
-        check.returningStage(page, answered),
+        check.returningStage(page, answered, early),
       );
     if (accept) {
       await run("demo withdraw", () => check.settings(page, null, true));
@@ -278,6 +298,31 @@ export async function visit(browser, origin, kind, mode, width, shots) {
         }
         await run("keyboard Tab", () => check.tabOrder(page));
         await choose(page, files, false);
+      });
+    if (start && width === 390)
+      await session(async (page, files) => {
+        const before = await check.stage(page);
+        await page.locator('[data-oc-action="dismiss"]').press("Enter");
+        await check.idle(page);
+        await run("dismissed stage", () => check.jump(page, before, true));
+        await run("dismissed copy", () =>
+          check.decisionCopy(page, "No answer yet. Everything stays asleep."),
+        );
+        if (
+          !(await page
+            .getByRole("button", { name: "Choose", exact: true })
+            .isVisible())
+        )
+          issues.push("dismissed choice cannot be reopened with Choose");
+        await page.evaluate(() =>
+          localStorage.setItem(
+            "opencookie.start-page",
+            JSON.stringify({ schemaVersion: 999, record: {} }),
+          ),
+        );
+        await reload(page, files, false, "invalid answer reload");
+        if (!(await check.choice(page, true).isVisible()))
+          issues.push("invalid stored choice did not reopen the window");
       });
   } catch (error) {
     issues.push("page " + message(error) + ", " + routes[kind]);
