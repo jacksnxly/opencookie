@@ -360,7 +360,9 @@ async function loadPage(options: PageOptions = {}) {
           const { runtime } = effect as {
             runtime: Parameters<typeof projectAccessEnforcementDecisions>[0];
           };
-          context.reconciled(effect as { transitionId: string });
+          context.reconciled(
+            effect as Parameters<typeof context.reconciled>[0],
+          );
           return context.runWhileActive(async () => {
             await reconciler.reconcile(
               projectAccessEnforcementDecisions(
