@@ -64,7 +64,8 @@ async function site() {
     beforeSignal?: () => Promise<void>;
     down: boolean;
     loseStagedChoice: boolean;
-  } = { down: true, loseStagedChoice: false };
+    now: number;
+  } = { down: true, loseStagedChoice: false, now: 1_000 };
   const equal = (expected: PersistedConsentState | null) =>
     durable === null || expected === null
       ? durable === expected
@@ -117,7 +118,7 @@ async function site() {
     },
     consentDurationMs: 86_400_000,
     idGenerator: (kind) => `${kind}-${String(++generated)}`,
-    now: () => 1_000,
+    now: () => ports.now,
     policySnapshot: createPolicySnapshot({
       catalogueRevision: "catalogue-1",
       policy: catalogue.policy,
@@ -236,3 +237,25 @@ it.each([
     expect(permitted()).toEqual(PURPOSES);
   },
 );
+
+it("does not write a choice again that expired before it could take effect", async () => {
+  const { calls, page, permitted, ports } = await site();
+  ports.down = false;
+  const signal = pause();
+  ports.beforeSignal = signal.hold;
+  const first = page.acceptAll();
+  await signal.entered;
+  const second = page.acceptAll();
+  await turn();
+  ports.now += 2 * 86_400_000;
+  signal.release();
+
+  for (const result of await Promise.all([first, second])) {
+    expect(result).toMatchObject({
+      diagnostics: [{ code: "grant-expired-before-activation" }],
+      outcome: "invalidated",
+    });
+  }
+  expect(calls.stages).toBe(1);
+  expect(permitted()).toEqual([]);
+});
