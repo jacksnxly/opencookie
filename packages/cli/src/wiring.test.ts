@@ -1464,7 +1464,11 @@ describe("autonomous framework wiring", () => {
     const fixture = fixturePorts({
       "index.html": "<!doctype html>\n<body>\n<h1>Shop</h1>\n</body>\n",
     });
-    await initializeProject(fixture.ports, { projectRoot: "/app", yes: true });
+    await initializeProject(fixture.ports, {
+      projectRoot: "/app",
+      yes: true,
+      template: "default",
+    });
     for (const path of ["index.html", ".opencookie/snippet.html"]) {
       const earlier = (fixture.files.get(path) ?? "")
         .replace(/vanilla@[\d.]+/u, `vanilla@${version}`)
@@ -4158,7 +4162,7 @@ describe("browser binding integration", () => {
     "opencookie-provider.tsx",
     "opencookie-store.ts",
     "src/lib/OpenCookieProvider.svelte",
-    "src/opencookie.client.ts",
+    "src/opencookie.start.ts",
   ])("owns the vanilla browser lifecycle from %s", async (integrationPath) => {
     const matchingCase = wiringCases.find(({ entryPath }) => {
       const mapping: Readonly<Record<string, string>> = {
@@ -4168,7 +4172,7 @@ describe("browser binding integration", () => {
         "pages/_app.tsx": "opencookie-provider.tsx",
         "nuxt.config.ts": "opencookie-store.ts",
         "src/routes/+layout.svelte": "src/lib/OpenCookieProvider.svelte",
-        "astro.config.mjs": "src/opencookie.client.ts",
+        "astro.config.mjs": "src/opencookie.start.ts",
       };
       return mapping[entryPath] === integrationPath;
     });

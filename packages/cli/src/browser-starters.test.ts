@@ -212,6 +212,7 @@ export default function App({ Component, pageProps }: AppProps) {
       "opencookie.policy.ts",
       "public/opencookie-demo.js",
       "src/opencookie.client.ts",
+      "src/opencookie.start.ts",
     ],
     files: {
       "astro.config.mjs": `import { defineConfig } from "astro/config";
@@ -220,7 +221,7 @@ export default defineConfig({});
 `,
       "package.json": packageJson({ astro: "latest" }),
     },
-    integrationPath: "src/opencookie.client.ts",
+    integrationPath: "src/opencookie.start.ts",
     lifecycle: [
       "createOpenCookieBrowserBinding",
       'document.addEventListener("astro:before-swap"',
