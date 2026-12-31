@@ -7,7 +7,12 @@ const start = Astro.url.pathname === "/";
 
 {!start && <DefaultFooter />}
 <footer class="docs-footer">
+  {start && (
+    <section id="privacy" tabindex="-1" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">Privacy notice</h2>
+      <p>This page keeps your answer and your colour mode in this browser. The four demos are files of this site; nothing is loaded from anywhere else.</p>
+    </section>
+  )}
   <p>OpenCookie is a technical tool, not legal advice. Your organization remains responsible for its policy, lawful basis, catalogue accuracy, retention, wording, and jurisdiction analysis.</p>
   <a href={repositoryUrl}>GitHub</a>
-  {start && <p id="privacy">This page keeps your answer and your colour mode in this browser. The four demos are files of this site; nothing is loaded from anywhere else.</p>}
 </footer>

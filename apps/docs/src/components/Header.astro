@@ -18,7 +18,10 @@ import Menu from "./Menu.astro";
   </a>
   <SectionLinks />
   <Search />
-  <ThemeSelect />
+  <div class="docs-theme">
+    <ThemeSelect />
+    <span class="docs-theme-tooltip" aria-hidden="true">Colour mode</span>
+  </div>
   <a class="docs-button" href="/getting-started/">Install</a>
   <button
     class="docs-menu-button"
