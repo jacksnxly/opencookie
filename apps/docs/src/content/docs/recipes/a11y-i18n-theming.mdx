@@ -159,6 +159,7 @@ focus ring.
 | Template  | Look                                                        |
 | --------- | ----------------------------------------------------------- |
 | (default) | Quiet card, the page's own type, a soft shadow              |
+| `panel`   | Floating panel, stacked choices and centred settings        |
 | `soft`    | Rounded card, soft shadow, the page's own type              |
 | `minimal` | Flat sheet along the bottom edge, the page's own type       |
 
@@ -170,6 +171,9 @@ On a page that uses the one-line drop-in, pin the template to the same version
 as the drop-in:
 
 <RunnableSample id="template-cdn" display="template" lang="html" title="index.html" />
+
+In `panel`, set `--oc-radius` for the corners and `--oc-accent` for the
+choice buttons and switches, with `--oc-paper` for text on the accent.
 
 `soft` also reads `--oc-radius`, `--oc-border` and `--oc-shadow`, and `minimal`
 reads `--oc-radius` and `--oc-rule`. Copy a template into your own stylesheet
