@@ -44,7 +44,6 @@ import {
 } from "./consent-runtime-transition-projection-kernel.js";
 import {
   projectConsentPolicy,
-  projectConsentRuntimeStateWith,
   type ConsentRuntimeProjection,
 } from "./project-consent-runtime-kernel.js";
 import type { ConsentRuntimeProjectionContext } from "./consent-runtime-projection-context.js";
@@ -687,29 +686,11 @@ export function createOpenCookieKernel(
       highWater,
       checked(Reflect.apply(nowPort, options, []), "Current time"),
     ));
-  const commandContext = (at: number) => ({
-    now: at,
-    policyHistory: context.policyHistory,
-    policySnapshot: context.policySnapshot,
-    ...(context.privacyRestrictions === undefined
-      ? {}
-      : { privacyRestrictions: context.privacyRestrictions }),
-    resourcePolicy: context.resourcePolicy,
-    ...(context.servicePreferences === undefined
-      ? {}
-      : { servicePreferences: context.servicePreferences }),
-  });
   const runtimeFor = (
     record: ConsentRecord | undefined,
     at: number,
     optOut?: readonly string[],
-  ) =>
-    projectConsentRuntimeStateWith(
-      { ...(record && { consentRecord: record }), ...commandContext(at) },
-      context.projectPolicy,
-      context.resolveAccess,
-      optOut,
-    );
+  ) => projectRuntimeFor(context, record, at, optOut);
   // Whether a runtime permits a purpose the other does not.
   const permitsMore = (
     runtime: ConsentRuntimeProjection,

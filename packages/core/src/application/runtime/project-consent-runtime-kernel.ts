@@ -15,6 +15,7 @@ import type { ProcessingRestrictionSet } from "../../domain/privacy-preference-r
 import {
   resolvePermittedPurposes,
   type AccessConsentSnapshot,
+  type AccessPurposeDecision,
   type AccessPolicySnapshot,
   type EffectiveAccessPlan,
   type ResolveEffectiveAccessInput,
@@ -163,6 +164,20 @@ export function projectAccessPolicy(
   });
 }
 
+function projectAccessDecisions(
+  policy: ConsentPolicyInput,
+  decisions: ReadonlyMap<string, AccessPurposeDecision["decision"]>,
+): AccessConsentSnapshot["decisions"] {
+  return Object.freeze(
+    policy.optionalPurposeIds.map((purposeId) =>
+      Object.freeze({
+        decision: decisions.get(purposeId) ?? "unresolved",
+        purposeId,
+      }),
+    ),
+  );
+}
+
 /** @public */
 export function projectAccessConsent(
   record: ConsentRecord | undefined,
@@ -173,21 +188,13 @@ export function projectAccessConsent(
     evaluation.status === "invalid" ? "requires-reconsent" : evaluation.status;
   const mayUseRecordedDecisions =
     record !== undefined && evaluation.status !== "invalid";
-  const decisionsByPurpose = new Map(
+  const decisions = new Map(
     mayUseRecordedDecisions
       ? record.decisions.map((decision) => [decision.purposeId, decision.value])
       : [],
   );
-
   return Object.freeze({
-    decisions: Object.freeze(
-      policy.optionalPurposeIds.map((purposeId) =>
-        Object.freeze({
-          decision: decisionsByPurpose.get(purposeId) ?? "unresolved",
-          purposeId,
-        }),
-      ),
-    ),
+    decisions: projectAccessDecisions(policy, decisions),
     status,
   });
 }
@@ -200,14 +207,7 @@ function projectReconciledAccessConsent(
     reconciliation.decisions.map(({ purposeId, value }) => [purposeId, value]),
   );
   return Object.freeze({
-    decisions: Object.freeze(
-      policy.optionalPurposeIds.map((purposeId) =>
-        Object.freeze({
-          decision: decisions.get(purposeId) ?? "unresolved",
-          purposeId,
-        }),
-      ),
-    ),
+    decisions: projectAccessDecisions(policy, decisions),
     status:
       reconciliation.status === "current"
         ? "active"

@@ -29,6 +29,7 @@ export function projectRuntimeFor(
   context: ConsentRuntimeProjectionContext,
   record: ConsentRecord | undefined,
   now: number,
+  optOut?: readonly string[],
 ): ConsentRuntimeProjection {
   return projectConsentRuntimeStateWith(
     {
@@ -46,6 +47,7 @@ export function projectRuntimeFor(
     },
     context.projectPolicy,
     context.resolveAccess,
+    optOut,
   );
 }
 
