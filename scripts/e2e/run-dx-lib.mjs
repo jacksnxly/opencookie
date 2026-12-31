@@ -405,6 +405,7 @@ function hasGeneratedStarter(value, caseId) {
       "panelAccentToken",
       "panelMarkerBackground",
       "paperToken",
+      "pillHeight",
       "rejectAllBackground",
       "rejectAllColor",
       "settingsBackground",
@@ -416,11 +417,13 @@ function hasGeneratedStarter(value, caseId) {
     value.theme.consumerRulePrecedesLibrary === true &&
     value.theme.panelAccentToken === "#0b5fff" &&
     value.theme.panelMarkerBackground === "rgba(0, 0, 0, 0)" &&
-    value.theme.paperToken === "light-dark(#ffffff,#0b1220)" &&
+    value.theme.pillHeight === "3.125rem" &&
+    value.theme.paperToken === "light-dark(#fff,#191919)" &&
     value.theme.rejectAllBackground === "rgb(11, 95, 255)" &&
     value.theme.rejectAllColor === "rgb(255, 255, 255)" &&
-    value.theme.settingsBackground === "rgba(0, 0, 0, 0)" &&
-    value.theme.settingsColor === "rgb(11, 95, 255)"
+    value.theme.settingsBackground ===
+      "color(srgb 0.943765 0.943765 0.943765)" &&
+    value.theme.settingsColor === "rgb(16, 16, 16)"
   );
 }
 
@@ -461,7 +464,9 @@ export async function verifyDxLifecycle(definition, ports) {
     !Array.isArray(browser.crossOriginRequests) ||
     browser.crossOriginRequests.length !== 0
   ) {
-    throw new Error(`${definition.id} browser proof is incomplete.`);
+    throw new Error(
+      `${definition.id} browser proof is incomplete. Generated theme: ${JSON.stringify(browser.generatedStarter?.theme)}`,
+    );
   }
   const before = await ports.snapshot(definition);
   const second = await ports.initialize({ blockInstaller: true, definition });

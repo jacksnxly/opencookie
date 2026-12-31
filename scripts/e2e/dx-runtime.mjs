@@ -1105,6 +1105,10 @@ export async function startPackedPlainServer({
   const demoBytes = referencesDemoResource
     ? await readFile(path.join(projectRoot, DEMO_RESOURCE_PATH.slice(1)))
     : undefined;
+  const panelPath = "/vendor/opencookie/panel.css";
+  const panelBytes = source.includes(panelPath)
+    ? await readFile(path.join(projectRoot, panelPath.slice(1)))
+    : undefined;
   const richEvidenceAssets = await readPlainRichEvidenceAssets(projectRoot);
   const servedHtml = usesPublicCdn
     ? source.replaceAll(
@@ -1131,6 +1135,11 @@ export async function startPackedPlainServer({
         "content-type": "text/javascript; charset=utf-8",
       });
       response.end(exactVanillaBytes);
+      return;
+    }
+    if (requestUrl.pathname === panelPath && panelBytes !== undefined) {
+      response.writeHead(200, { "content-type": "text/css; charset=utf-8" });
+      response.end(panelBytes);
       return;
     }
     if (requestUrl.pathname === DEMO_RESOURCE_PATH && demoBytes !== undefined) {
@@ -1490,6 +1499,21 @@ async function proveGeneratedStarterSurface(
   deadline,
 ) {
   const documentPath = new URL(page.url()).pathname;
+  // Check the production CSS after navigation, including styles loaded by a client entry.
+  await page.waitForFunction(
+    () => {
+      const root = globalThis.document.querySelector(".oc-root");
+      return (
+        root &&
+        globalThis
+          .getComputedStyle(root)
+          .getPropertyValue("--oc-pill-height")
+          .trim() !== ""
+      );
+    },
+    undefined,
+    browserTimeout(deadline),
+  );
   const theme = await page.evaluate(() => {
     const libraryStyle = globalThis.document.querySelector(
       "style[data-opencookie]",
@@ -1532,10 +1556,18 @@ async function proveGeneratedStarterSurface(
       acceptAllColor: globalThis.getComputedStyle(acceptAll).color,
       consumerRulePrecedesLibrary:
         styles.indexOf(consumerStyle) < styles.indexOf(libraryStyle),
+      pillHeight:
+        String(
+          Number.parseFloat(globalThis.getComputedStyle(acceptAll).minHeight) /
+            Number.parseFloat(
+              globalThis.getComputedStyle(globalThis.document.documentElement)
+                .fontSize,
+            ),
+        ) + "rem",
       paperToken: globalThis
         .getComputedStyle(root)
         .getPropertyValue("--oc-paper")
-        .trim(),
+        .replace(/\s/gu, ""),
       rejectAllBackground:
         globalThis.getComputedStyle(rejectAll).backgroundColor,
       rejectAllColor: globalThis.getComputedStyle(rejectAll).color,
