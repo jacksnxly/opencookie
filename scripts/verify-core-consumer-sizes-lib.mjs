@@ -36,14 +36,14 @@ export const SIZE_BUDGET_AXES = Object.freeze([
 ]);
 
 /**
- * Published vanilla 0.7.0 and core 0.4.0, the baseline each budget line reports
+ * Published vanilla 0.7.3 and core 0.4.3, the baseline each budget line reports
  * against. `verify-released-sizes.mjs` checks it against the npm tarballs.
  */
 export const RELEASED_SIZES = Object.freeze({
-  "vanilla auto IIFE": 45_332,
-  "vanilla auto IIFE raw": 148_085,
-  "vanilla programmatic route": 50_338,
-  "vanilla programmatic route raw": 170_244,
+  "vanilla auto IIFE": 45_365,
+  "vanilla auto IIFE raw": 142_873,
+  "vanilla programmatic route": 50_359,
+  "vanilla programmatic route raw": 164_697,
 });
 
 /**
