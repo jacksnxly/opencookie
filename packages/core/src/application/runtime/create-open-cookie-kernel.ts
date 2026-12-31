@@ -86,6 +86,8 @@ interface Attempt {
   // Adopted from another tab's stored decision: nothing here writes the store.
   I?: true;
   S?: true;
+  // Tried again by itself after a failed save.
+  T?: boolean | undefined;
   // Kept purposes of a stored decision after another tab's write beat this
   // attempt's; a retry spreads it, and a new choice starts without it.
   K?: boolean;
@@ -2353,7 +2355,11 @@ export function createOpenCookieKernel(
   const publicGrantCompletion = (
     attempt: Attempt,
     completion: Promise<ConsentRuntimeDecisionResult>,
-  ) => (activeExpiry ? Promise.resolve(pendingResult(attempt)) : completion);
+  ) => {
+    // An expiry answers at once, and then nobody else hears an error.
+    void completion.catch(() => undefined);
+    return activeExpiry ? Promise.resolve(pendingResult(attempt)) : completion;
+  };
   const persistedBase = async (
     force: boolean,
     intent: CommandIntent,
@@ -3362,8 +3368,24 @@ export function createOpenCookieKernel(
           return { completion: barrier.then(() => repeat(reentrant)) };
         }
         if (samePending && pending) {
+          // Made again while the first is still under way. When that one ends
+          // unsaved, this one tries once more, unless another choice is waiting
+          // by then: a retry keeps its transition, a new choice has its own. A
+          // choice that joins such a try gets no other: a site that repeats it
+          // on every failure would never stop.
+          const { T: tried, q: joined, t: transition } = pending;
+          const completion = retry(pending);
           return {
-            completion: publicGrantCompletion(pending, retry(pending)),
+            completion: publicGrantCompletion(
+              pending,
+              joined && !tried
+                ? completion.then((result) =>
+                    result.outcome === "pending" && pending?.t === transition
+                      ? retry(pending, true)
+                      : result,
+                  )
+                : completion,
+            ),
           };
         }
         if (method !== undefined) {
@@ -3835,13 +3857,17 @@ export function createOpenCookieKernel(
     });
     return plan.completion;
   };
-  const retry = (attempt: Attempt): Promise<ConsentRuntimeDecisionResult> => {
+  const retry = (
+    attempt: Attempt,
+    itself?: boolean,
+  ): Promise<ConsentRuntimeDecisionResult> => {
     if (attempt.j) {
       return Promise.resolve(
         attempt.x ? invalidated(attempt) : pendingResult(attempt),
       );
     }
     if (attempt.q) return attempt.q;
+    attempt.T = itself;
     const generation = (attempt.n += 1);
     return track(attempt, retryWork(attempt, generation));
   };
