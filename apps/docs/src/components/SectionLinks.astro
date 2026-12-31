@@ -1,0 +1,14 @@
+---
+import { repositoryUrl } from "../site";
+
+const links = [
+  ["Guides", "/getting-started/"],
+  ["Recipes", "/recipes/pre-consent-blocking/"],
+  ["Reference", "/reference/api/"],
+  ["GitHub", repositoryUrl],
+];
+---
+
+<ul class="docs-section-links" role="list">
+  {links.map(([label, href]) => <li><a href={href}>{label}</a></li>)}
+</ul>

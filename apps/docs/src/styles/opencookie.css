@@ -1,151 +1,3 @@
-:root {
-  --oc-ink: #171912;
-  --oc-paper: #f3f0e5;
-  --oc-paper-deep: #e7e1d0;
-  --oc-acid: #e8ff5a;
-  --oc-blue: #1647d8;
-  --oc-red: #e1533d;
-  --oc-rule: 2px solid var(--oc-ink);
-  --sl-font: "Avenir Next", "Segoe UI", sans-serif;
-  --sl-font-mono: "SFMono-Regular", Consolas, monospace;
-  --sl-color-accent-low: #d9e1ff;
-  --sl-color-accent: var(--oc-blue);
-  --sl-color-accent-high: #08216d;
-  --sl-color-white: var(--oc-ink);
-  --sl-color-gray-1: #24271f;
-  --sl-color-gray-2: #3c4035;
-  --sl-color-gray-3: #62675a;
-  --sl-color-gray-4: #9a9c91;
-  --sl-color-gray-5: #d0ccbf;
-  --sl-color-gray-6: #e7e1d0;
-  --sl-color-gray-7: var(--oc-paper);
-  --sl-color-black: var(--oc-paper);
-}
-
-:root[data-theme="dark"] {
-  --oc-ink: #f3f0e5;
-  --oc-paper: #171912;
-  --oc-paper-deep: #24271f;
-  --oc-acid: #cde93e;
-  --oc-blue: #7395ff;
-  --oc-red: #ff816b;
-  --sl-color-accent-low: #17234b;
-  --sl-color-accent: #9ab0ff;
-  --sl-color-accent-high: #dce4ff;
-  --sl-color-white: #f3f0e5;
-  --sl-color-gray-1: #e7e1d0;
-  --sl-color-gray-2: #c3c0b5;
-  --sl-color-gray-3: #9a9c91;
-  --sl-color-gray-4: #62675a;
-  --sl-color-gray-5: #3c4035;
-  --sl-color-gray-6: #24271f;
-  --sl-color-gray-7: #1b1e17;
-  --sl-color-black: #11130f;
-}
-
-body {
-  background-color: var(--oc-paper);
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--oc-ink) 7%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--oc-ink) 7%, transparent) 1px, transparent 1px);
-  background-size: 28px 28px;
-}
-
-header.header {
-  border-bottom: var(--oc-rule);
-  background: color-mix(in srgb, var(--oc-paper) 94%, transparent);
-  backdrop-filter: blur(12px);
-}
-
-.site-title img {
-  width: min(16rem, 54vw);
-  height: 2.7rem;
-}
-
-.sidebar-pane {
-  border-inline-end: var(--oc-rule);
-  background: color-mix(in srgb, var(--oc-paper) 96%, transparent);
-}
-
-.sidebar-content a[aria-current="page"] {
-  background: var(--oc-acid);
-  color: #171912;
-  box-shadow: 4px 4px 0 var(--oc-ink);
-}
-
-.content-panel + .content-panel {
-  border-top: var(--oc-rule);
-}
-
-.sl-markdown-content h1,
-.sl-markdown-content h2,
-.hero h1 {
-  font-family: Georgia, "Times New Roman", serif;
-  font-weight: 500;
-  letter-spacing: -0.045em;
-}
-
-.sl-markdown-content h1 {
-  max-width: 18ch;
-  font-size: clamp(2.7rem, 7vw, 5.9rem);
-  line-height: 0.95;
-}
-
-.sl-markdown-content h2 {
-  font-size: clamp(1.8rem, 4vw, 3.15rem);
-  line-height: 1;
-}
-
-.hero {
-  position: relative;
-  padding-block: clamp(4rem, 10vw, 8rem);
-}
-
-.hero::before {
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 8rem;
-  height: 0.75rem;
-  border: var(--oc-rule);
-  background: var(--oc-acid);
-  content: "";
-}
-
-.hero .tagline {
-  max-width: 48ch;
-  color: var(--sl-color-gray-2);
-  font-size: clamp(1.05rem, 2vw, 1.35rem);
-}
-
-.hero .actions a {
-  min-height: 3rem;
-  border: var(--oc-rule);
-  border-radius: 0;
-  font-weight: 800;
-  box-shadow: 5px 5px 0 var(--oc-ink);
-  padding-inline: 1.25rem;
-}
-
-.hero .actions a:hover {
-  translate: 2px 2px;
-  box-shadow: 3px 3px 0 var(--oc-ink);
-}
-
-.card {
-  border: var(--oc-rule);
-  border-radius: 0;
-  background: var(--oc-paper);
-  box-shadow: 6px 6px 0 var(--oc-ink);
-}
-
-.card:nth-child(2n) {
-  transform: rotate(0.5deg);
-}
-
-.card:nth-child(3n) {
-  transform: rotate(-0.5deg);
-}
-
 .oc-kicker,
 .oc-index {
   margin: 0;
@@ -391,10 +243,16 @@ header.header {
 }
 
 @media (forced-colors: active) {
-  .card,
   .oc-playground,
-  .oc-runnable-sample,
-  .sidebar-content a[aria-current="page"] {
+  .oc-runnable-sample {
     box-shadow: none;
   }
+}
+
+/* The existing guide samples and playground keep their styles for this round. */
+:root {
+  --oc-ink: var(--ink);
+  --oc-paper-deep: var(--panel);
+  --oc-rule: 1px solid var(--soft);
+  --oc-acid: var(--butter);
 }

@@ -1,0 +1,228 @@
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+header.header {
+  border: 0;
+  box-shadow: none;
+}
+
+.docs-header {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  height: 100%;
+  font-size: 0.9375rem;
+}
+
+.docs-header a,
+.docs-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.docs-header a:hover,
+.docs-footer a:hover,
+.docs-section-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.docs-brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+
+.docs-brand svg {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+.docs-header .docs-section-links {
+  display: flex;
+  gap: 2.1rem;
+  margin-inline: auto;
+}
+
+.docs-section-links {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.sidebar-content > .docs-section-links {
+  display: none;
+}
+
+.docs-button,
+.docs-header button[data-open-modal],
+.docs-header starlight-theme-select select {
+  --corner-shape: var(--shape-pill);
+  min-height: var(--pill-height);
+  border: 0;
+  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
+}
+
+.docs-button,
+.docs-header .docs-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 1.5rem;
+  background: var(--button);
+  color: var(--button-ink);
+  font: inherit;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.docs-button:hover,
+.docs-header .docs-button:hover {
+  text-decoration: none;
+  background: color-mix(in srgb, var(--button) 88%, var(--button-ink));
+}
+
+.docs-header button[data-open-modal] {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0 1.1rem;
+  background: var(--soft);
+  color: var(--quiet);
+  font-size: inherit;
+}
+
+.docs-header button[data-open-modal] kbd {
+  display: none;
+}
+
+@media (width >= 60rem) {
+  .docs-header starlight-theme-select {
+    margin-inline: -0.75rem;
+  }
+}
+
+.docs-header starlight-theme-select label {
+  display: grid;
+  place-items: center;
+}
+
+.docs-header starlight-theme-select select {
+  width: var(--pill-height);
+  margin: 0;
+  padding: 0;
+  color: transparent;
+}
+
+.docs-header starlight-theme-select .label-icon {
+  inset-inline-start: auto;
+  font-size: 1.05rem;
+}
+
+.docs-header starlight-theme-select .caret {
+  display: none;
+}
+
+.docs-footer {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.75rem 2rem;
+  margin-top: clamp(4rem, 10vw, 9rem);
+  padding-block: 2.5rem;
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+.docs-footer p {
+  max-width: 46rem;
+  margin: 0;
+}
+
+.docs-footer #privacy {
+  grid-column: 1;
+}
+
+.sidebar-content a[aria-current="page"] {
+  background: var(--sky);
+  color: var(--on-colour);
+}
+
+.sl-menu-button {
+  --corner-shape: var(--shape-pill);
+  box-shadow: none !important;
+}
+
+@media (width < 60rem) {
+  .docs-header {
+    gap: 0.6rem;
+  }
+
+  .docs-brand {
+    margin-inline-end: auto;
+  }
+
+  .docs-header .docs-section-links,
+  .docs-header button[data-open-modal] span {
+    display: none;
+  }
+
+  .sidebar-content > .docs-section-links {
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  .docs-footer {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (width < 25rem) {
+  [data-has-sidebar] .docs-brand {
+    font-size: 1rem;
+    gap: 0.3rem;
+  }
+
+  [data-has-sidebar] .docs-header {
+    gap: 0.35rem;
+  }
+
+  [data-has-sidebar] .docs-header .docs-button,
+  [data-has-sidebar] .docs-header button[data-open-modal] {
+    padding-inline: 0.65rem;
+  }
+}
+
+@media (width < 23rem) {
+  .docs-header {
+    gap: 0.3rem;
+  }
+
+  .docs-header .docs-brand {
+    gap: 0.3rem;
+    font-size: 1rem;
+  }
+
+  .docs-brand svg {
+    width: 1.35rem;
+  }
+
+  .docs-header .docs-button,
+  .docs-header button[data-open-modal] {
+    padding-inline: 0.65rem;
+  }
+
+  .docs-header starlight-theme-select select {
+    width: 2rem;
+  }
+}
