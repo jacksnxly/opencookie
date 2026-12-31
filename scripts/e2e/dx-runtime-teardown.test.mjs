@@ -291,7 +291,9 @@ function terminateExactGroup(pid) {
   }
 }
 
-async function waitForPidExit(pid, milliseconds = 1_000) {
+// A killed process stays visible until it is reaped, which takes a busy machine
+// longer than a second.
+async function waitForPidExit(pid, milliseconds = 10_000) {
   const deadline = Date.now() + milliseconds;
   while (Date.now() < deadline) {
     try {
