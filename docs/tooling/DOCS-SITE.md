@@ -45,16 +45,17 @@ project is connected to GitHub in the Cloudflare dashboard.
 | Production branch | `main` |
 | Framework preset | None |
 | Root directory | empty (the repository root) |
-| Build command | `pnpm install --frozen-lockfile --filter @opencookie-dev/docs && pnpm --filter @opencookie-dev/docs build` |
+| Build command | `pnpm install --frozen-lockfile --filter @opencookie-dev/docs... && pnpm --filter @opencookie-dev/core --filter @opencookie-dev/vanilla build && pnpm --filter @opencookie-dev/docs build` |
 | Build output directory | `apps/docs/dist` |
 | Environment variable `NODE_VERSION` | `24.19.0` |
 | Environment variable `PNPM_VERSION` | `11.29.0` |
 | Environment variable `SKIP_DEPENDENCY_INSTALL` | `1` |
 | Preview branches | None |
 
-The build command installs only the docs app, then generates the API page
-from the committed API reports, type-checks the site and builds it. It runs
-in about 30 seconds in a clean `node:24.19.0` container.
+The build command installs the docs app and its workspace dependencies. It
+builds core and vanilla before generating the API page from the committed API
+reports, type-checking the site and producing the static files. Allow about a
+minute for a fresh checkout, depending on download and cache speeds.
 `SKIP_DEPENDENCY_INSTALL` stops Pages from installing the whole workspace
 first. Add the custom domain under the project's **Custom domains** tab;
 because the zone is on Cloudflare, Pages creates the CNAME record itself.
