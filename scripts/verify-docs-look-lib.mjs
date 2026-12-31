@@ -440,11 +440,13 @@ export async function jump(page, before, compact = false) {
   return issues;
 }
 
-export async function returningStage(page, answered) {
+export async function returningStage(page, answered, early) {
   const restored = await stage(page);
   const cls = await page.evaluate(() => globalThis.lookCLS);
   return restored &&
     answered &&
+    early &&
+    Math.abs(early.height - restored.height) <= 1 &&
     Math.abs(restored.height - answered.height) <= 1 &&
     cls < 0.02
     ? []
