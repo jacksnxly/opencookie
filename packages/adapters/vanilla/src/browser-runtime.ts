@@ -261,33 +261,23 @@ function combineControllers(
   assertStartAllowed?: (resourceId: string) => void,
   onScriptStarted?: (resourceId: string) => void,
 ): VanillaResourceController {
+  const combine = (action: "block" | "cleanup") => async () =>
+    combinedResult(
+      await Promise.all(controllers.map((controller) => controller[action]())),
+    );
   return Object.freeze({
-    async block() {
-      return combinedResult(
-        await Promise.all(controllers.map((controller) => controller.block())),
-      );
-    },
-    async cleanup() {
-      return combinedResult(
-        await Promise.all(
-          controllers.map((controller) => controller.cleanup()),
-        ),
-      );
-    },
+    block: combine("block"),
+    cleanup: combine("cleanup"),
     async discover() {
-      const states = (
+      const states = new Set(
         await Promise.all(
           controllers.map((controller) => controller.discover()),
-        )
-      ).filter((state) => state !== "dormant");
-      if (states.length === 0) return "dormant" as const;
-      if (states.every((state) => state === "active")) {
-        return "active" as const;
-      }
-      if (states.every((state) => state === "blocked")) {
-        return "blocked" as const;
-      }
-      return "partial" as const;
+        ),
+      );
+      states.delete("dormant");
+      return states.size > 1
+        ? "partial"
+        : (states.values().next().value ?? "dormant");
     },
     async start() {
       const result = combinedResult(
@@ -338,31 +328,27 @@ export function createVanillaBrowserRuntime(
 ): VanillaBrowserRuntime {
   const { document, nonce, onError, validateDeclarativeResources } = options;
   validateDeclarativeResources?.();
+  const reportError = (
+    error: unknown,
+    message = "OpenCookie resource reconciliation failed.",
+  ): void => {
+    try {
+      if (onError) onError(error);
+      else console.error(message, error);
+    } catch {
+      // A caller-provided error sink cannot safely report its own failure.
+    }
+  };
   const declarativeResources =
     options.declarativeResources ??
-    discoverDeclarativeResources(
-      document,
-      options.knownPurposeIds,
-      (error: unknown) => {
-        try {
-          (
-            onError ??
-            ((refusal: unknown) => {
-              console.error(
-                "OpenCookie refused a resource declaration.",
-                refusal,
-              );
-            })
-          )(error);
-        } catch {
-          // A caller-provided error sink cannot safely report its own failure.
-        }
-      },
-    );
+    discoverDeclarativeResources(document, options.knownPurposeIds, (error) => {
+      reportError(error, "OpenCookie refused a resource declaration.");
+    });
   const finishProduct = options.prepareProduct(declarativeResources);
   const AbortControllerConstructor =
     document.defaultView?.AbortController ?? AbortController;
   const resourceLifecycle = new AbortControllerConstructor();
+  const lifecycleListener = { signal: resourceLifecycle.signal };
   // Whether the visitor has pressed, typed, touched or turned the wheel since
   // this runtime started, so a script that waits for an interaction starts at
   // once after a grant that followed one, such as a press on Accept all.
@@ -627,18 +613,6 @@ export function createVanillaBrowserRuntime(
   );
   let observer: MutationObserver | undefined;
   let reconciliationQueued = false;
-  const errorReporter =
-    onError ??
-    ((error: unknown) => {
-      console.error("OpenCookie resource reconciliation failed.", error);
-    });
-  const reportError = (error: unknown): void => {
-    try {
-      errorReporter(error);
-    } catch {
-      // A caller-provided error sink cannot safely report its own failure.
-    }
-  };
   const browserWindow = document.defaultView;
   let refreshTimer: number | undefined;
   let refreshTimerGeneration: number | undefined;
@@ -650,9 +624,8 @@ export function createVanillaBrowserRuntime(
   let unsubscribeRefresh: (() => void) | undefined;
   const clearRefreshTimer = (): void => {
     if (refreshTimer === undefined) return;
-    if (browserWindow !== null) browserWindow.clearTimeout(refreshTimer);
-    refreshTimer = undefined;
-    refreshTimerGeneration = undefined;
+    browserWindow?.clearTimeout(refreshTimer);
+    refreshTimer = refreshTimerGeneration = undefined;
   };
   const observationTime = (value: number, label: string): number => {
     if (!Number.isSafeInteger(value) || value < 0) {
@@ -1025,12 +998,20 @@ export function createVanillaBrowserRuntime(
       chosen = true;
       knownDecision = readDecision();
     });
-    browserWindow.addEventListener("storage", checkStoredDecision);
+    browserWindow.addEventListener(
+      "storage",
+      checkStoredDecision,
+      lifecycleListener,
+    );
   };
   const startRefreshLifecycle = (): void => {
     if (browserWindow === null) return;
-    browserWindow.addEventListener("pageshow", onPageShow);
-    document.addEventListener("visibilitychange", onVisibilityChange);
+    browserWindow.addEventListener("pageshow", onPageShow, lifecycleListener);
+    document.addEventListener(
+      "visibilitychange",
+      onVisibilityChange,
+      lifecycleListener,
+    );
     const onChange = (): void => {
       scheduleRefresh();
       // What a choice turns off stops now, also while it is still being saved.
@@ -1052,11 +1033,7 @@ export function createVanillaBrowserRuntime(
     clearRefreshTimer();
     unsubscribeRefresh?.();
     unsubscribeDecision?.();
-    if (browserWindow === null) return;
-    browserWindow.clearTimeout(decisionTimer);
-    browserWindow.removeEventListener("pageshow", onPageShow);
-    browserWindow.removeEventListener("storage", checkStoredDecision);
-    document.removeEventListener("visibilitychange", onVisibilityChange);
+    browserWindow?.clearTimeout(decisionTimer);
   };
   let precedingResourceCleanup: Promise<void> | undefined;
   const waitForPrecedingResourceCleanup = (): Promise<void> => {
@@ -1097,11 +1074,9 @@ export function createVanillaBrowserRuntime(
           decisionStale = true;
         }
       }
-      const [finalCleanup] = await Promise.allSettled([cleanupResources()]);
-      if (finalCleanup.status === "rejected") throw finalCleanup.reason;
-      if (initialCleanup.status === "rejected") throw initialCleanup.reason;
-      if (precedingCleanup.status === "rejected") {
-        throw precedingCleanup.reason;
+      await cleanupResources();
+      for (const result of [initialCleanup, precedingCleanup]) {
+        if (result.status === "rejected") throw result.reason;
       }
     })();
     return destroyTask;
@@ -1202,11 +1177,7 @@ export function createVanillaBrowserRuntime(
       await waitForPrecedingResourceCleanup();
       // The public destroy callback can change this state while initialization awaits.
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      if (destroyed) {
-        await cleanupResources();
-        return;
-      }
-      await reconcileWhenSettled();
+      if (!destroyed) await reconcileWhenSettled();
       // The public destroy callback can change this state while reconciliation awaits.
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
       if (destroyed) {
