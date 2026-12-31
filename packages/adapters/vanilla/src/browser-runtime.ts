@@ -241,11 +241,7 @@ function discoverDeclarativeResources(
     }
   }
   return [...resources.values()].sort((left, right) =>
-    left.resourceId < right.resourceId
-      ? -1
-      : left.resourceId > right.resourceId
-        ? 1
-        : 0,
+    left.resourceId < right.resourceId ? -1 : 1,
   );
 }
 
@@ -324,10 +320,12 @@ function containsObservedResource(
       : []),
     ...element.querySelectorAll(VANILLA_DECLARATIVE_RESOURCE_SELECTOR),
   ];
-  if (observeEveryDeclaration && candidates.length > 0) return true;
   return candidates.some((candidate) => {
     const resourceId = (candidate as HTMLElement).dataset["ocResource"];
-    return resourceId !== undefined && knownResourceIds.has(resourceId);
+    return (
+      observeEveryDeclaration ||
+      (resourceId !== undefined && knownResourceIds.has(resourceId))
+    );
   });
 }
 
@@ -543,17 +541,13 @@ export function createVanillaBrowserRuntime(
     mounted = mountOpenCookieHost(
       {
         client,
-        ...(options.copy === undefined ? {} : { copy: options.copy }),
+        copy: options.copy,
         document,
-        ...(options.links === undefined ? {} : { links: options.links }),
-        ...(nonce === undefined ? {} : { nonce }),
-        ...(onError === undefined ? {} : { onError }),
-        ...(options.purposeStores === undefined
-          ? {}
-          : { purposeStores: options.purposeStores }),
-        ...(options.keepStorageName === undefined
-          ? {}
-          : { keepStorageName: options.keepStorageName }),
+        links: options.links,
+        nonce,
+        onError,
+        purposeStores: options.purposeStores,
+        keepStorageName: options.keepStorageName,
       },
       options.purposeResolver,
       options.categoryDependencyResolver,
@@ -776,10 +770,7 @@ export function createVanillaBrowserRuntime(
     refreshInFlight = true;
     pendingRefreshObservation = undefined;
     void Promise.resolve()
-      .then(() => {
-        if (destroyed) return undefined;
-        return refreshLifecycle.refresh();
-      })
+      .then(() => (destroyed ? undefined : refreshLifecycle.refresh()))
       .then(
         () => {
           settleRefresh(false);
@@ -807,10 +798,9 @@ export function createVanillaBrowserRuntime(
       Math.max(deadline - now, 0),
       MAX_BROWSER_TIMER_DELAY_MS,
     );
-    const scheduledGeneration = generation;
-    refreshTimerGeneration = scheduledGeneration;
+    refreshTimerGeneration = generation;
     refreshTimer = browserWindow.setTimeout(() => {
-      if (destroyed || refreshTimerGeneration !== scheduledGeneration) {
+      if (destroyed || refreshTimerGeneration !== generation) {
         return;
       }
       refreshTimer = undefined;
@@ -837,15 +827,13 @@ export function createVanillaBrowserRuntime(
       return;
     }
     const now = refreshClock ? currentRefreshTime() : observedAt;
-    if (now === undefined) {
-      if (refreshClock && ownsRefreshObservation(observation)) {
-        clearRefreshTimer();
-        startRefresh(observation);
-      }
-      return;
-    }
     if (!ownsRefreshObservation(observation)) return;
     clearRefreshTimer();
+    // The clock failed, which currentRefreshTime reported.
+    if (now === undefined) {
+      startRefresh(observation);
+      return;
+    }
     if (now < deadline) {
       if (key === lastAttemptedRefreshKey) {
         lastAttemptedRefreshKey = undefined;
@@ -878,7 +866,6 @@ export function createVanillaBrowserRuntime(
     failedCaptureFallback?: RefreshObservation,
   ): void => {
     const capture = captureRefreshObservation(explicitRetry);
-    if (capture === undefined) return;
     if (typeof capture !== "object") {
       if (!capture) return;
       const fallback = failedCaptureFallback ?? latestRefreshObservation;
@@ -1161,13 +1148,9 @@ export function createVanillaBrowserRuntime(
         if (destroyed) finish();
         else if (!awaitingBroadcast()) finish(reconcileCurrent());
       });
-      resourceLifecycle.signal.addEventListener(
-        "abort",
-        () => {
-          finish();
-        },
-        { once: true },
-      );
+      resourceLifecycle.signal.addEventListener("abort", () => {
+        finish();
+      });
     }
     return wait && deferred ? deferred : Promise.resolve();
   };
