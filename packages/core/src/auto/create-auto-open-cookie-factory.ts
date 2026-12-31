@@ -561,10 +561,19 @@ export function createAutoOpenCookieFactory(
         projectionContext,
       );
       if (onEnforcementReady !== undefined) {
-        const enforceCurrentAccess =
-          enforcement === undefined
-            ? () => Promise.resolve()
-            : () => enforcement(client.getSnapshot().runtime.effectiveAccess);
+        const enforceCurrentAccess = (): Promise<void> => {
+          const { pendingGrant, runtime } = client.getSnapshot();
+          const plan = runtime.effectiveAccess;
+          // A refusal that is still being saved already blocks here. When this
+          // command fails, the update that follows the save reports it. A grant
+          // being announced is not in the snapshot yet, but Google has it.
+          if (google !== undefined && pendingGrant?.phase !== "broadcast") {
+            broadcaster?.restrict?.(
+              projectGoogleConsentModeState(plan, google[1]),
+            );
+          }
+          return enforcement?.(plan) ?? Promise.resolve();
+        };
         Object.freeze(enforceCurrentAccess);
         onEnforcementReady(enforceCurrentAccess);
       }

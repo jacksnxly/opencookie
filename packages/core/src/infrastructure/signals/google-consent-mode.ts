@@ -92,6 +92,10 @@ export type GoogleConsentModeBroadcastResult =
 export interface GoogleConsentModeBroadcaster {
   readonly establishDeniedDefaults: () => GoogleConsentModeBroadcastResult;
   readonly mode: GoogleConsentModeImplementation;
+  /** Sends only the signals that are no longer granted. @internal */
+  readonly restrict?: (
+    state: GoogleConsentModeState,
+  ) => GoogleConsentModeBroadcastResult;
   readonly update: (
     state: GoogleConsentModeState,
   ) => GoogleConsentModeBroadcastResult;
@@ -99,13 +103,13 @@ export interface GoogleConsentModeBroadcaster {
 
 function payloadFromState(
   state: GoogleConsentModeState,
-): GoogleConsentModePayload {
-  return Object.freeze({
+): Record<Signal, GoogleConsentStatus> {
+  return {
     ad_storage: state.adStorage,
     ad_user_data: state.adUserData,
     ad_personalization: state.adPersonalization,
     analytics_storage: state.analyticsStorage,
-  });
+  };
 }
 
 /**
@@ -182,6 +186,8 @@ const DENIED: GoogleConsentModePayload = Object.freeze({
   analytics_storage: "denied",
 });
 
+type Signal = Exclude<keyof GoogleConsentModePayload, "wait_for_update">;
+
 /**
  * Creates a broadcaster that sends Google Consent Mode calls through
  * `command`: the all-denied default, then updates. It refuses a `mode` other
@@ -251,11 +257,43 @@ export function uncheckedGoogleConsentModeBroadcaster(
   options: Omit<GoogleConsentModeBroadcasterOptions, "mode">,
   mode: GoogleConsentModeImplementation,
 ): GoogleConsentModeBroadcaster {
-  let defaultsEstablished = false;
+  // What was sent last: nothing until the denied default is established.
+  let last: GoogleConsentModePayload | undefined;
+  let restricted = false;
+  // A restriction goes out while the choice is still being saved, so it only
+  // denies: what was not granted before stays denied. The update that follows
+  // the save is not sent when it equals that restriction. Every other update
+  // is, a repeated one included.
+  const send = (
+    state: GoogleConsentModeState,
+    early: boolean,
+  ): GoogleConsentModeBroadcastResult => {
+    if (!last) {
+      return { status: "defaults-not-established" };
+    }
+    const payload = payloadFromState(state);
+    let changed = false;
+    for (const field of Object.keys(DENIED) as Signal[]) {
+      if (early && last[field] === "denied") payload[field] = last[field];
+      changed ||= payload[field] !== last[field];
+    }
+    if (!changed && (early || restricted)) {
+      restricted &&= early;
+      return { status: "sent" };
+    }
+    try {
+      options.command("consent", "update", Object.freeze(payload));
+    } catch {
+      return { status: "command-failed" };
+    }
+    last = payload;
+    restricted = early;
+    return { status: "sent" };
+  };
 
   return Object.freeze({
     establishDeniedDefaults(): GoogleConsentModeBroadcastResult {
-      if (defaultsEstablished) return { status: "already-sent" };
+      if (last) return { status: "already-sent" };
 
       const payload: GoogleConsentModePayload =
         options.waitForUpdateMs === undefined
@@ -280,20 +318,11 @@ export function uncheckedGoogleConsentModeBroadcaster(
       } catch {
         return { status: "command-failed" };
       }
-      defaultsEstablished = true;
+      last = DENIED;
       return { status: "sent" };
     },
     mode,
-    update(state: GoogleConsentModeState): GoogleConsentModeBroadcastResult {
-      if (!defaultsEstablished) {
-        return { status: "defaults-not-established" };
-      }
-      try {
-        options.command("consent", "update", payloadFromState(state));
-      } catch {
-        return { status: "command-failed" };
-      }
-      return { status: "sent" };
-    },
+    restrict: (state: GoogleConsentModeState) => send(state, true),
+    update: (state: GoogleConsentModeState) => send(state, false),
   });
 }
