@@ -58,6 +58,26 @@ const change = {
 // Every file's new text first, so a README the line cannot go into leaves
 // nothing half rebound.
 const updates = [];
+const templatePath = "packages/cli/src/templates.ts";
+const table = await read(templatePath);
+let refreshed = table;
+for (const name of ["panel", "soft", "minimal"]) {
+  const checksum = sha384Integrity(
+    await readFile(
+      path.join(
+        repositoryRoot,
+        "packages/adapters/vanilla/templates",
+        name + ".css",
+      ),
+    ),
+  );
+  const row = new RegExp(`(${name}:\\s*")sha384-[A-Za-z0-9+/]{64}"`, "u");
+  if (!row.test(refreshed))
+    throw new Error(`Missing template pin for ${name}.`);
+  refreshed = refreshed.replace(row, `$1${checksum}"`);
+}
+if (refreshed !== table) updates.push([templatePath, refreshed]);
+
 let aheadLine = "unchanged";
 for (const relative of PINNED_FILES) {
   const source = await read(relative);
