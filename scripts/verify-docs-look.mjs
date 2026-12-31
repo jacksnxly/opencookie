@@ -216,13 +216,19 @@ export async function visit(browser, origin, kind, mode, width, shots) {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.reload();
       await check.idle(page);
-      if (interactive && (await check.choice(page, true).isVisible())) {
+      await run("motion", () => check.motion(page, false));
+    });
+    if (interactive)
+      await session(async (page) => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.reload();
+        await page.waitForLoadState("networkidle");
+        if (!(await check.choice(page, true).isVisible())) return;
         await check.choice(page, true).click();
         await check.idle(page);
         await page.waitForLoadState("networkidle");
-      }
-      await run("motion", () => check.motion(page, start));
-    });
+        await run("motion film", () => check.motion(page, true));
+      });
     if (interactive)
       await session(async (page, files) => {
         await page.waitForLoadState("networkidle");
