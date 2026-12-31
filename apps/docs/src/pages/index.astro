@@ -1,7 +1,7 @@
 ---
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import DemoPanel from "../components/DemoPanel.astro";
-import { demonstrations } from "../start/options";
+import { demonstrations, options } from "../start/options";
 import { renderWindowPreview } from "../start/window-preview";
 import "../styles/window.css";
 import "../styles/start.css";
@@ -30,7 +30,10 @@ const files = [
   [".opencookie/snippet.html", "The same block, to copy into other pages"],
   [".opencookie-init.json", "A record of the installation"],
 ];
-const preview = await renderWindowPreview();
+const [preview, reserve] = await Promise.all([
+  renderWindowPreview(),
+  renderWindowPreview(options.copy),
+]);
 ---
 
 <StarlightPage hasSidebar={false} frontmatter={{ title, description, tableOfContents: false, prev: false, next: false }}>
@@ -46,9 +49,12 @@ const preview = await renderWindowPreview();
             <span>Your site</span>
             <span class="demo-status">always on</span>
           </div>
+          <noscript><p class="demo-no-script">Needs JavaScript. Nothing was loaded.</p></noscript>
           <div class="demo-choice">
             <p class="demo-score" role="status"><span data-count>0</span><small>of 4 awake</small></p>
-            <div data-window></div>
+            <div data-window>
+              <div class="oc-root demo-window-reserve" inert aria-hidden="true" set:html={reserve} />
+            </div>
             <div class="demo-done">
               <p>Change your mind at any time.</p>
               <div class="demo-controls">
@@ -108,7 +114,7 @@ const preview = await renderWindowPreview();
         <p>On a plain page, <code>init --self-host</code> writes these files into your folder. No account, MIT licence.</p>
       </div>
       <ul class="installed-files" role="list">
-        {files.map(([file, note]) => <li><code>{file}</code><span>{note}</span></li>)}
+        {files.map(([file, note]) => <li><span class="installed-file">{file}</span><span>{note}</span></li>)}
       </ul>
     </section>
   </div>

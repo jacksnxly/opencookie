@@ -148,6 +148,7 @@ main:has(.start-page) .docs-footer {
 }
 
 [data-window] .oc-root {
+  line-height: 1.45;
   --oc-radius: calc(var(--radius-panel) - var(--panel-gap));
   z-index: 2;
 }
@@ -187,6 +188,30 @@ main:has(.start-page) .docs-footer {
   font-size: 1.0625rem;
 }
 
+/* The inert server-rendered bar occupies the same space as the live one.
+   It has no runtime stylesheet yet, so supply the remaining layout here. */
+.demo-window-reserve {
+  visibility: hidden;
+}
+
+[data-window] .oc-root .oc-bar-links {
+  display: flex;
+}
+
+[data-window] .oc-root .oc-btn--dismiss {
+  position: absolute;
+}
+
+.demo-no-script {
+  padding: 1rem 0.5rem 0;
+  font-size: 0.875rem;
+}
+
+.demo-consent:has(noscript p) .demo-window-reserve,
+[data-window]:has([data-oc-root] .oc-bar) .demo-window-reserve {
+  display: none;
+}
+
 /* The runtime normally reserves room for its fixed bar. Here the bar occupies
    its own space in the stage, so the fixed-bar reserve would add extra space. */
 html:has(.start-page) {
@@ -205,11 +230,11 @@ body:has(.start-page) > [data-oc-reserve] {
   background: var(--page);
 }
 
-.demo-consent:has([data-window] .oc-root):not(:has(.oc-bar)) .demo-done {
+.demo-consent:has([data-window] [data-oc-root]):not(:has(.oc-bar)) .demo-done {
   display: block;
 }
 
-.demo-consent:has([data-window] .oc-root):not(:has(.oc-bar)) .demo-score {
+.demo-consent:has([data-window] [data-oc-root]):not(:has(.oc-bar)) .demo-score {
   font-size: clamp(6.6rem, 12vw, 10rem);
 }
 
@@ -551,16 +576,15 @@ body:has(.start-page) > [data-oc-reserve] {
   border-top: 1px solid rgb(16 16 16 / 14%);
 }
 
-.installed-files code {
-  color: inherit;
-  font: inherit;
-  letter-spacing: inherit;
-  overflow-wrap: anywhere;
-}
-
 .installed-files span {
   font-size: 1rem;
   letter-spacing: -0.01em;
+}
+
+.installed-files .installed-file {
+  font: inherit;
+  letter-spacing: inherit;
+  overflow-wrap: anywhere;
 }
 
 @media (60rem <= width <= 80rem) {
@@ -594,28 +618,20 @@ body:has(.start-page) > [data-oc-reserve] {
   }
 
   .demo-consent {
-    justify-content: end;
-    min-height: 33.6rem;
-  }
-
-  .demo-choice {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-  }
-
-  .demo-choice [data-window]:has(.oc-bar) {
-    margin-top: auto;
+    min-height: 34.5rem;
   }
 
   .demo-essential {
-    display: none;
+    padding-block: 0.55rem;
   }
 
-  .demo-score,
-  .demo-consent:has([data-window] .oc-root):not(:has(.oc-bar)) .demo-score {
-    padding: 1.4rem 0.8rem;
+  .demo-score {
+    padding: 0 0.8rem 1rem;
     font-size: 5.6rem;
+  }
+
+  .demo-consent:has([data-window] [data-oc-root]):not(:has(.oc-bar)) .demo-score {
+    font-size: clamp(6.6rem, 14vw, 8rem);
   }
 
   [data-window] .oc-root .oc-bar-title {
@@ -682,13 +698,13 @@ body:has(.start-page) > [data-oc-reserve] {
 
 @media (23rem <= width < 24rem) {
   .demo-consent {
-    min-height: 35rem;
+    min-height: 36rem;
   }
 }
 
 @media (width < 23rem) {
   .demo-consent {
-    min-height: 37rem;
+    min-height: 38rem;
   }
 
   [data-window] .oc-root .oc-bar,

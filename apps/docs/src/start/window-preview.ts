@@ -2,18 +2,20 @@ import { bootstrapOpenCookie } from "@opencookie-dev/vanilla";
 import { Window } from "happy-dom";
 import { options } from "./options";
 
-export async function renderWindowPreview() {
+const sampleCopy = {
+  ...options.copy,
+  title: "Your choice",
+  description:
+    "We only load these extras if you say yes. You can change your mind at any time.",
+};
+
+export async function renderWindowPreview(copy = sampleCopy) {
   const window = new Window({ url: "https://docs.opencookie.dev/" });
   try {
     const mounted = bootstrapOpenCookie({
       ...options,
       document: window.document as unknown as Document,
-      copy: {
-        ...options.copy,
-        title: "Your choice",
-        description:
-          "We only load these extras if you say yes. You can change your mind at any time.",
-      },
+      copy,
     });
     try {
       await mounted.ready;
