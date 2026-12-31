@@ -1,0 +1,13 @@
+<script is:inline>
+  (() => {
+    let saved;
+    try {
+      saved = localStorage.getItem("starlight-theme");
+    } catch {
+      // The system preference also applies when storage is unavailable.
+    }
+    document.documentElement.dataset.theme = saved === "light" || saved === "dark"
+      ? saved
+      : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  })();
+</script>

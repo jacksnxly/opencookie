@@ -9,12 +9,15 @@
   --oc-accent: var(--button, #101010);
   --oc-accent-ink: var(--button-ink, #fff);
   --oc-soft: var(--panel, #f1f1ef);
+  --oc-dialog: var(--dialog-surface, var(--oc-paper));
+  --oc-row: var(--dialog-row, var(--oc-soft));
+  --oc-line: var(--control-edge, var(--oc-muted));
   --oc-radius: var(--radius-panel, 2.4rem);
   --oc-border: color-mix(in srgb, var(--oc-ink) 18%, transparent);
   --oc-shadow: none;
   --oc-card-radius: var(--radius-card, 1.4rem);
   --oc-small-radius: var(--radius-small, 0.5rem);
-  --oc-off: color-mix(in srgb, var(--oc-muted) 82%, var(--oc-paper));
+  --oc-off: var(--switch-off, color-mix(in srgb, var(--oc-muted) 82%, var(--oc-paper)));
   --oc-shape: var(--shape-panel, superellipse(1.6));
   --oc-pill-shape: var(--shape-pill, superellipse(1.3));
   --oc-pill-radius: var(--radius-pill, 50%);
@@ -130,6 +133,7 @@
 .oc-root .oc-panel {
   width: min(100% - 2rem, 29rem);
   padding: 1.75rem;
+  background: var(--oc-dialog);
 }
 
 .oc-root .oc-panel::backdrop {
@@ -163,7 +167,7 @@
   padding: 0.85rem 1.1rem;
   border: 0;
   border-radius: var(--oc-card-radius);
-  background: var(--oc-soft);
+  background: var(--oc-row);
   font-weight: 500;
 }
 
@@ -201,7 +205,7 @@
     width: 20px;
     height: 20px;
     border-radius: var(--oc-small-radius);
-    background: var(--oc-paper);
+    background: var(--oc-accent-ink);
   }
 
   .oc-root .oc-purpose input:checked {
@@ -215,6 +219,18 @@
 
   .oc-root .oc-purpose input:indeterminate::before {
     left: 13px;
+  }
+
+  .oc-root .oc-purpose input:disabled {
+    outline: 1px dashed var(--oc-line);
+    outline-offset: -1px;
+    background: var(--oc-row);
+    opacity: 1;
+    cursor: not-allowed;
+  }
+
+  .oc-root .oc-purpose input:disabled::before {
+    background: var(--oc-muted);
   }
 }
 
