@@ -74,14 +74,14 @@ type RecordedEffect = ConsentRuntimeTransitionEffect & {
 };
 
 interface Attempt {
-  _: Promise<void> | undefined;
-  A: SignalOwner | undefined;
-  B: CommandIntent | undefined;
-  C: PersistedConsentState | null | undefined;
-  D: Promise<unknown> | undefined;
+  _?: Promise<void> | undefined;
+  A?: SignalOwner | undefined;
+  B?: CommandIntent | undefined;
+  C?: PersistedConsentState | null | undefined;
+  D?: Promise<unknown> | undefined;
   E: boolean;
-  F: "aftercare" | ExpiryPort | undefined;
-  G: Promise<void> | undefined;
+  F?: "aftercare" | ExpiryPort | undefined;
+  G?: Promise<void> | undefined;
   H: boolean;
   // Adopted from another tab's stored decision: nothing here writes the store.
   I?: true;
@@ -97,26 +97,26 @@ interface Attempt {
   f: RecordedEffect;
   g: readonly string[];
   h: number;
-  i: OpenCookiePortContext | undefined;
+  i?: OpenCookiePortContext | undefined;
   j: boolean;
   k: "decision" | "restore";
   l: readonly (PersistedConsentState | null)[];
-  m: "accept-all" | "granular" | "reject-all" | undefined;
+  m?: "accept-all" | "granular" | "reject-all" | undefined;
   n: number;
   o: boolean;
   p: CapturedConsentRuntimeKernelPorts & {
     readonly aftercare: ConsentRuntimeAftercareHook;
   };
-  q: Promise<ConsentRuntimeDecisionResult> | undefined;
+  q?: Promise<ConsentRuntimeDecisionResult> | undefined;
   r: number | undefined;
   s: PersistedConsentState;
   t: string;
   u: boolean;
-  v: Promise<boolean> | undefined;
+  v?: Promise<boolean> | undefined;
   w: boolean;
   x: boolean;
   y: 0 | 1;
-  z: readonly ConsentRuntimeDecisionDiagnostic[] | undefined;
+  z?: readonly ConsentRuntimeDecisionDiagnostic[] | undefined;
 }
 
 type CorrectionCompletion = () => Promise<ConsentRuntimeDecisionResult>;
@@ -430,14 +430,7 @@ function descriptor(
   const active = frozenState({ record: candidate });
   const prior = staged.record ? toConsentRecord(staged.record) : null;
   return {
-    _: undefined,
-    A: undefined,
-    B: undefined,
-    C: undefined,
-    D: undefined,
     E: false,
-    F: undefined,
-    G: undefined,
     H: false,
     a: active,
     b: effect(
@@ -463,24 +456,19 @@ function descriptor(
     ),
     g: EMPTY,
     h: receipt,
-    i: undefined,
     j: false,
     k: "decision",
     l: [staged],
-    m: undefined,
     n: 0,
     o: false,
     p: undefined as unknown as CapturedConsentRuntimeKernelPorts,
-    q: undefined,
     r: receipt,
     s: staged,
     t: transitionId,
     u: false,
-    v: undefined,
     w: false,
     x: false,
     y: 0,
-    z: undefined,
   };
 }
 
