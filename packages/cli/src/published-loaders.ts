@@ -30,4 +30,6 @@ export const PUBLISHED_LOADERS: Readonly<Record<string, string>> = {
     "sha384-K/WJJNcZwAhB++rWEiS9xlcGUv37z5KZO8NZqvWlmaq1kNZiDrR/opZIsuJlGaMJ",
   "0.7.0":
     "sha384-6o3TqXWORFzseI/MRLyd3L5nlAy9xTtcK8xORFd5W0Pk0rlFcrOHcNqlQJcTQ5LQ",
+  "0.7.3":
+    "sha384-niRraVN9KSqGRb7d/Rzm97zCjIxBtPCSbRCy/Sefy1dxnHb3fkJQ2Imd3qFGTqZ8",
 };
