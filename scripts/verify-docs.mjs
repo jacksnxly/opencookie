@@ -18,8 +18,8 @@ const samplesRoot = path.join(repoRoot, "apps/docs/samples");
 const distRoot = path.join(repoRoot, "apps/docs/dist");
 const apiFile = path.join(docsRoot, "reference/api.mdx");
 
+const requiredBuiltRoutes = ["index"];
 const requiredRoutes = [
-  "index",
   "getting-started/index",
   "getting-started/plain-html",
   "getting-started/react-vite",
@@ -59,13 +59,15 @@ if (currentApi !== expectedApi) {
   issues.push("Generated API reference does not match package snapshots.");
 }
 issues.push(...(await collectInternalLinkIssues(distRoot)));
-issues.push(...(await collectPageStructureIssues(distRoot)));
+issues.push(
+  ...(await collectPageStructureIssues(distRoot, requiredBuiltRoutes)),
+);
 
 if (issues.length > 0) {
   for (const issue of issues) console.error(`DOCS ERROR: ${issue}`);
   process.exitCode = 1;
 } else {
   console.log(
-    `Verified ${requiredRoutes.length} routes, every runnable sample, the generated API index, built page structure, and all internal links.`,
+    `Verified ${requiredRoutes.length + requiredBuiltRoutes.length} routes, every runnable sample, the generated API index, built page structure, and all internal links.`,
   );
 }

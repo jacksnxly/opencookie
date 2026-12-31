@@ -246,11 +246,21 @@ export async function collectInternalLinkIssues(distRoot) {
   return issues.sort();
 }
 
-export async function collectPageStructureIssues(distRoot) {
+export async function collectPageStructureIssues(
+  distRoot,
+  requiredRoutes = [],
+) {
   const htmlFiles = (await walkFiles(distRoot)).filter((file) =>
     file.endsWith(".html"),
   );
   const issues = [];
+  const builtFiles = new Set(htmlFiles);
+
+  for (const route of requiredRoutes) {
+    if (!builtFiles.has(path.join(distRoot, `${route}.html`))) {
+      issues.push(`Required built documentation route is missing: ${route}`);
+    }
+  }
 
   for (const file of htmlFiles) {
     const html = await readFile(file, "utf8");
