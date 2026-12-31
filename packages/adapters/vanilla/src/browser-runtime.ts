@@ -37,7 +37,6 @@ type RefreshObservation = readonly [
   deadline: number | undefined,
   explicitRetry: boolean,
   generation: number,
-  key: string | undefined,
   observedAt: number | undefined,
 ];
 
@@ -490,15 +489,9 @@ export function createVanillaBrowserRuntime(
       await cleanupResources();
       return;
     }
-    let operationFailed = false;
-    let operationError: unknown;
-    let cleanupFailed = false;
-    let cleanupError: unknown;
+    let cleanupFailure: { readonly error: unknown } | undefined;
     try {
       await operation();
-    } catch (error) {
-      operationFailed = true;
-      operationError = error;
     } finally {
       // The public destroy callback can change this state while an operation awaits.
       // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -506,13 +499,11 @@ export function createVanillaBrowserRuntime(
         try {
           await cleanupResources();
         } catch (error) {
-          cleanupFailed = true;
-          cleanupError = error;
+          cleanupFailure = { error };
         }
       }
     }
-    if (operationFailed) throw operationError;
-    if (cleanupFailed) throw cleanupError;
+    if (cleanupFailure) throw cleanupFailure.error;
   };
   const runWhileActive = (operation: () => Promise<void>): Promise<void> => {
     const activeOperation = executeWhileActive(operation);
@@ -654,7 +645,7 @@ export function createVanillaBrowserRuntime(
   let refreshInFlight = false;
   let refreshObservationGeneration = 0;
   let latestRefreshObservation: RefreshObservation | undefined;
-  let lastAttemptedRefreshKey: string | undefined;
+  let lastAttemptedRefreshDeadline: number | undefined;
   let pendingRefreshObservation: RefreshObservation | undefined;
   let unsubscribeRefresh: (() => void) | undefined;
   const clearRefreshTimer = (): void => {
@@ -681,25 +672,18 @@ export function createVanillaBrowserRuntime(
     const generation = ++refreshObservationGeneration;
     try {
       const refreshAt = refreshLifecycle.refreshAt();
-      let observation: RefreshObservation;
-      if (refreshAt === undefined) {
-        observation = [
-          undefined,
-          explicitRetry,
-          generation,
-          undefined,
-          undefined,
-        ];
-      } else {
-        const deadline = observationTime(refreshAt, "Refresh deadline");
-        observation = [
-          deadline,
-          explicitRetry,
-          generation,
-          `deadline:${String(deadline)}`,
-          observationTime(refreshLifecycle.now(), "Refresh time"),
-        ];
-      }
+      const deadline =
+        refreshAt === undefined
+          ? undefined
+          : observationTime(refreshAt, "Refresh deadline");
+      const observation: RefreshObservation = [
+        deadline,
+        explicitRetry,
+        generation,
+        deadline === undefined
+          ? undefined
+          : observationTime(refreshLifecycle.now(), "Refresh time"),
+      ];
       if (ownsRefreshObservation(observation)) {
         latestRefreshObservation = observation;
       }
@@ -716,9 +700,9 @@ export function createVanillaBrowserRuntime(
 
   const retainRefreshObservation = (observation: RefreshObservation): void => {
     if (!ownsRefreshObservation(observation)) return;
-    const [deadline, explicitRetry, generation, key, observedAt] = observation;
+    const [deadline, explicitRetry, generation, observedAt] = observation;
     const sameMaterialObservation =
-      key !== undefined && key === pendingRefreshObservation?.[3];
+      deadline !== undefined && deadline === pendingRefreshObservation?.[0];
     const retainedExplicitRetry =
       explicitRetry ||
       (sameMaterialObservation && pendingRefreshObservation?.[1] === true);
@@ -726,7 +710,6 @@ export function createVanillaBrowserRuntime(
       deadline,
       retainedExplicitRetry,
       generation,
-      key,
       observedAt,
     ];
   };
@@ -767,15 +750,15 @@ export function createVanillaBrowserRuntime(
   };
 
   const startRefresh = (observation: RefreshObservation): void => {
-    const key = observation[3];
+    const [deadline] = observation;
     if (
       destroyed ||
-      key === undefined ||
+      deadline === undefined ||
       !ownsRefreshObservation(observation)
     ) {
       return;
     }
-    lastAttemptedRefreshKey = key;
+    lastAttemptedRefreshDeadline = deadline;
     refreshInFlight = true;
     pendingRefreshObservation = undefined;
     void Promise.resolve()
@@ -823,15 +806,11 @@ export function createVanillaBrowserRuntime(
     deferDue: boolean,
     refreshClock: boolean,
   ): void {
-    const [deadline, explicitRetry, , key, observedAt] = observation;
+    const [deadline, explicitRetry, , observedAt] = observation;
     if (destroyed || !ownsRefreshObservation(observation)) {
       return;
     }
-    if (
-      deadline === undefined ||
-      key === undefined ||
-      observedAt === undefined
-    ) {
+    if (deadline === undefined || observedAt === undefined) {
       clearRefreshTimer();
       return;
     }
@@ -844,13 +823,13 @@ export function createVanillaBrowserRuntime(
       return;
     }
     if (now < deadline) {
-      if (key === lastAttemptedRefreshKey) {
-        lastAttemptedRefreshKey = undefined;
+      if (deadline === lastAttemptedRefreshDeadline) {
+        lastAttemptedRefreshDeadline = undefined;
       }
       armRefreshTimer(observation, now);
       return;
     }
-    if (!explicitRetry && key === lastAttemptedRefreshKey) {
+    if (!explicitRetry && deadline === lastAttemptedRefreshDeadline) {
       return;
     }
     if (deferDue) {
@@ -860,19 +839,10 @@ export function createVanillaBrowserRuntime(
     startRefresh(observation);
   }
 
-  const scheduleRefresh = (): void => {
-    const capture = captureRefreshObservation(false);
-    if (typeof capture !== "object") return;
-    const observation = capture;
-    if (refreshInFlight) {
-      retainRefreshObservation(observation);
-      return;
-    }
-    processRefreshObservation(observation, true, false);
-  };
   const observeRefresh = (
     explicitRetry: boolean,
     failedCaptureFallback?: RefreshObservation,
+    deferDue = false,
   ): void => {
     const capture = captureRefreshObservation(explicitRetry);
     if (typeof capture !== "object") {
@@ -891,7 +861,6 @@ export function createVanillaBrowserRuntime(
         true,
         fallback[2],
         fallback[3],
-        fallback[4],
       ];
       if (refreshInFlight) {
         retainRefreshObservation(failClosedObservation);
@@ -906,7 +875,10 @@ export function createVanillaBrowserRuntime(
       retainRefreshObservation(observation);
       return;
     }
-    processRefreshObservation(observation, false, false);
+    processRefreshObservation(observation, deferDue, false);
+  };
+  const scheduleRefresh = (): void => {
+    observeRefresh(false, undefined, true);
   };
   const onPageShow = (event: PageTransitionEvent): void => {
     observeRefresh(true);
