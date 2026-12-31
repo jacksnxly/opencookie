@@ -29,8 +29,13 @@ if (stage && slot) {
   const mounted = bootstrapOpenCookie({ ...options, launcher: false });
   const root = document.querySelector("[data-oc-root]");
   if (root) slot.append(root);
+  const releaseReserve = () =>
+    slot.querySelector(".demo-window-reserve")?.remove();
   // On a failed read the runtime keeps the demos blocked and owns recovery.
-  void mounted.ready.catch(() => render());
+  void mounted.ready.then(releaseReserve, () => {
+    releaseReserve();
+    render();
+  });
 
   stage.querySelector("[data-start-over]")?.addEventListener("click", () => {
     try {
