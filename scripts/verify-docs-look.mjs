@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -83,6 +83,24 @@ export async function serve(dist) {
 
 function message(error) {
   return error.message.split("\n")[0];
+}
+
+async function guideRoutes(dist) {
+  const files = await readdir(dist, { recursive: true });
+  let count = 0;
+  for (const file of files.sort()) {
+    if (!file.endsWith(".html") || ["index.html", "404.html"].includes(file))
+      continue;
+    count++;
+    const html = await readFile(path.join(dist, file), "utf8");
+    for (const attribute of ["data-title-panel", "data-column"]) {
+      if (!new RegExp(`<[^>]*\\s${attribute}(?:[\\s=>])`, "u").test(html)) {
+        console.error(`LOOK ERROR: /${file}: missing [${attribute}]`);
+        process.exitCode = 1;
+      }
+    }
+  }
+  console.log(`LOOK guide layout: ${count} built content routes`);
 }
 
 export async function visit(browser, origin, kind, mode, width, shots) {
@@ -184,8 +202,12 @@ export async function visit(browser, origin, kind, mode, width, shots) {
           path: path.join(shots, `${kind}-${mode}-${width}.png`),
         });
       await inspect(page, "initial");
-      if (width === 1440 && kind === "guide")
+      if (width === 1440 && (kind === "guide" || kind === "playground"))
         await run("column", () => check.column(page));
+      if (audit && kind === "playground")
+        await run("playground guide styling", () =>
+          check.playgroundGuide(page),
+        );
       if (width === 1440) await run("type", () => check.type(page));
       if (start && (interactive || width === 320))
         await run("buttons", () => check.buttons(page));
@@ -262,6 +284,8 @@ async function main() {
     only === undefined ? Object.keys(routes) : [...new Set(only.split(","))];
   for (const kind of kinds)
     if (!Object.hasOwn(routes, kind)) throw new Error("Unknown kind " + kind);
+  if (only === undefined || kinds.includes("playground"))
+    await guideRoutes(dist);
   if (shots) await mkdir(shots, { recursive: true });
   const server = await serve(dist);
   let browser;

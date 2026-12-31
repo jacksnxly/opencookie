@@ -192,6 +192,44 @@ export async function column(page) {
   });
 }
 
+export async function playgroundGuide(page) {
+  return page.evaluate(() => {
+    const issues = [];
+    const sidebar = document.querySelector(".sidebar-pane .guide-sidebar");
+    const current = sidebar?.querySelector('a[aria-current="page"]');
+    const note = document.querySelector(".starlight-aside--note");
+    const palette = document.createElement("span");
+    document.body.append(palette);
+    const expectedColor = (token) => {
+      palette.style.color = `var(${token})`;
+      return getComputedStyle(palette).color;
+    };
+    if (!current) {
+      issues.push("missing active guide list link, .guide-sidebar");
+    } else {
+      const style = getComputedStyle(current);
+      if (
+        style.backgroundColor !== expectedColor("--sky") ||
+        style.cornerShape !== "superellipse(1.3)"
+      )
+        issues.push("active guide link needs the sky pill, .guide-sidebar");
+    }
+    if (!note) {
+      issues.push("missing guide note, .starlight-aside--note");
+    } else {
+      const style = getComputedStyle(note);
+      if (
+        style.backgroundColor !== expectedColor("--panel") ||
+        style.cornerShape !== "superellipse(1.6)" ||
+        style.borderInlineStartWidth !== "0px"
+      )
+        issues.push("guide note needs the plain panel, .starlight-aside--note");
+    }
+    palette.remove();
+    return issues;
+  });
+}
+
 export async function type(page) {
   const issues = await page.evaluate(async () => {
     await document.fonts.ready;
