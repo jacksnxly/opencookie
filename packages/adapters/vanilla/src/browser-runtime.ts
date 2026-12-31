@@ -64,7 +64,10 @@ export interface VanillaBrowserProductContext {
    * creates the client passes every effect, before it enforces the effect
    * where it orders the two.
    */
-  readonly reconciled: (effect: { readonly transitionId: string }) => void;
+  readonly reconciled: (effect: {
+    readonly runtime: { readonly permittedPurposeIds: readonly string[] };
+    readonly transitionId: string;
+  }) => void;
   readonly runWhileActive: (operation: () => Promise<void>) => Promise<void>;
 }
 
@@ -320,13 +323,14 @@ function containsObservedResource(
       : []),
     ...element.querySelectorAll(VANILLA_DECLARATIVE_RESOURCE_SELECTOR),
   ];
-  return candidates.some((candidate) => {
-    const resourceId = (candidate as HTMLElement).dataset["ocResource"];
-    return (
+  // An element of a foreign namespace has no dataset, and still counts.
+  return candidates.some(
+    (candidate) =>
       observeEveryDeclaration ||
-      (resourceId !== undefined && knownResourceIds.has(resourceId))
-    );
-  });
+      knownResourceIds.has(
+        (candidate as HTMLElement).dataset["ocResource"] as string,
+      ),
+  );
 }
 
 /** Owns the browser lifecycle shared by generic and auto bootstrap. @internal */
@@ -524,9 +528,12 @@ export function createVanillaBrowserRuntime(
   // reported and never stops the enforcement that follows.
   let hearReconcile:
     ((effect: { readonly transitionId: string }) => void) | undefined;
+  // What the page was last told to run, by a choice or by its current access.
+  let permitted: readonly string[] = [];
   const [client, reconcileCurrent, refreshLifecycle] = finishProduct({
     controllers,
     reconciled: (effect) => {
+      permitted = effect.runtime.permittedPurposeIds;
       try {
         hearReconcile?.(effect);
       } catch (error) {
@@ -536,6 +543,8 @@ export function createVanillaBrowserRuntime(
     runWhileActive,
   });
   const { presentationTurn } = options;
+  const permittedNow = (): readonly string[] =>
+    client.getSnapshot().runtime.permittedPurposeIds;
   let mounted: MountedOpenCookie | undefined;
   const mount = (): MountedOpenCookie => {
     mounted = mountOpenCookieHost(
@@ -964,9 +973,7 @@ export function createVanillaBrowserRuntime(
     // default. One that cannot be read is no news to a tab that knew it empty.
     const news =
       (stored !== known && (known || stored !== undefined)) ||
-      (chosen &&
-        stored === null &&
-        client.getSnapshot().runtime.permittedPurposeIds.length > 0);
+      (chosen && stored === null && permittedNow().length > 0);
     if (!news) {
       // A choice another tab is still saving is looked at again, because a
       // cookie shared with another subdomain sends no event once it is stored.
@@ -1048,8 +1055,21 @@ export function createVanillaBrowserRuntime(
     if (browserWindow === null) return;
     browserWindow.addEventListener("pageshow", onPageShow);
     document.addEventListener("visibilitychange", onVisibilityChange);
-    unsubscribeRefresh = client.subscribe(scheduleRefresh);
-    scheduleRefresh();
+    const onChange = (): void => {
+      scheduleRefresh();
+      // What a choice turns off stops now, also while it is still being saved.
+      // An expiry is no such choice: the client enforces it, and reports it.
+      const { runtime } = client.getSnapshot();
+      if (
+        runtime.policyReconciliation?.status !== "expired" &&
+        permitted.some((id) => !runtime.permittedPurposeIds.includes(id))
+      ) {
+        scheduleReconciliation();
+      }
+    };
+    unsubscribeRefresh = client.subscribe(onChange);
+    // A choice made while the page was starting counts as well.
+    onChange();
     startDecisionWatch();
   };
   const stopRefreshLifecycle = (): void => {
@@ -1130,7 +1150,10 @@ export function createVanillaBrowserRuntime(
   let deferred: Promise<void> | undefined;
   let sharedFailure: { readonly error: unknown } | undefined;
   const reconcileWhenSettled = (wait = false): Promise<void> => {
-    if (!awaitingBroadcast()) return reconcileCurrent();
+    if (!awaitingBroadcast()) {
+      permitted = permittedNow();
+      return reconcileCurrent();
+    }
     if (unsubscribeDeferred === undefined) {
       let finish: (pass?: Promise<void>) => void = () => undefined;
       deferred = new Promise<void>((resolve) => {
@@ -1146,7 +1169,7 @@ export function createVanillaBrowserRuntime(
       });
       unsubscribeDeferred = client.subscribe(() => {
         if (destroyed) finish();
-        else if (!awaitingBroadcast()) finish(reconcileCurrent());
+        else if (!awaitingBroadcast()) finish(reconcileWhenSettled());
       });
       resourceLifecycle.signal.addEventListener("abort", () => {
         finish();

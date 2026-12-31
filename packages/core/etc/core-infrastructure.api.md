@@ -236,6 +236,8 @@ export interface GoogleConsentModeBroadcaster {
     readonly establishDeniedDefaults: () => GoogleConsentModeBroadcastResult;
     // (undocumented)
     readonly mode: GoogleConsentModeImplementation;
+    // @internal
+    readonly restrict?: (state: GoogleConsentModeState) => GoogleConsentModeBroadcastResult;
     // (undocumented)
     readonly update: (state: GoogleConsentModeState) => GoogleConsentModeBroadcastResult;
 }

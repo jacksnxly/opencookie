@@ -744,6 +744,18 @@ export function prepareVanillaBrowserRuntime(
           resources: controllers,
         });
         const googleConsentMode = establishedGoogleConsentMode?.broadcaster;
+        const googleState = (
+          runtime: ConsentRuntimeTransitionEffect["runtime"],
+        ) =>
+          googleSignals !== undefined && "purposes" in googleSignals
+            ? projectGoogleConsentModePurposeState(
+                runtime.permittedPurposeIds,
+                googleSignals.purposes,
+              )
+            : projectGoogleConsentModeState(
+                runtime.effectiveAccess,
+                googleSignals?.resources ?? {},
+              );
         const enforce = (plan: EffectiveAccessPlan): Promise<void> =>
           runWhileActive(async () => {
             const result = await accessReconciler.reconcile(
@@ -768,15 +780,7 @@ export function prepareVanillaBrowserRuntime(
                 if (googleConsentMode) {
                   requireGoogleBroadcast(
                     googleConsentMode,
-                    googleSignals !== undefined && "purposes" in googleSignals
-                      ? projectGoogleConsentModePurposeState(
-                          effect.runtime.permittedPurposeIds,
-                          googleSignals.purposes,
-                        )
-                      : projectGoogleConsentModeState(
-                          effect.runtime.effectiveAccess,
-                          googleSignals?.resources ?? {},
-                        ),
+                    googleState(effect.runtime),
                   );
                 }
                 await options.broadcast?.(effect, context);
@@ -822,8 +826,13 @@ export function prepareVanillaBrowserRuntime(
 
         return composeVanillaProduct({
           client,
-          enforceCurrentAccess: () =>
-            enforce(client.getSnapshot().runtime.effectiveAccess),
+          enforceCurrentAccess: () => {
+            const { runtime } = client.getSnapshot();
+            // A refusal that is still being saved already blocks here. When
+            // this command fails, the update that follows the save reports it.
+            googleConsentMode?.restrict?.(googleState(runtime));
+            return enforce(runtime.effectiveAccess);
+          },
           now,
         });
       };
