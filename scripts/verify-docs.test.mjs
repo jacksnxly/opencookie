@@ -1458,6 +1458,38 @@ test("demos stay asleep until both permission and artwork exist, and sleep again
   }
 });
 
+test("the decision summary waits for artwork and names failed demos", async () => {
+  const { describeDecision } =
+    await import("../apps/docs/src/start/demonstrations.ts");
+  const demos = ["Video", "Map", "Statistics", "Ads"].map((name) => ({
+    name,
+    drawn: name !== "Map",
+    settled: name !== "Map",
+  }));
+  assert.equal(describeDecision(true, demos, true), "");
+  const map = demos[1];
+  map.settled = true;
+  assert.equal(
+    describeDecision(true, demos, true),
+    "You said yes. Map could not load.",
+  );
+  demos[2].drawn = false;
+  assert.equal(
+    describeDecision(true, demos, true),
+    "You said yes. Map and Statistics could not load.",
+  );
+  assert.equal(
+    describeDecision(true, [demos[0], map], false),
+    "Awake: Video. Map could not load.",
+  );
+  map.drawn = true;
+  demos[2].drawn = true;
+  assert.equal(
+    describeDecision(true, demos, true),
+    "You said yes. All four are awake.",
+  );
+});
+
 test("guide markup retains content while making tables scrollable and command lists readable", async () => {
   const { guideMarkup } = await import("../apps/docs/guide-markup.mjs");
   const element = (tagName, children = []) => ({

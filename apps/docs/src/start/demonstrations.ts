@@ -18,3 +18,27 @@ export function renderDemonstrations(
   if (score && score.textContent !== String(awake))
     score.textContent = String(awake);
 }
+
+export function describeDecision(
+  answered: boolean,
+  permitted: readonly { name: string; drawn: boolean; settled: boolean }[],
+  all: boolean,
+) {
+  if (!answered) return "No answer yet. Everything stays asleep.";
+  if (permitted.length === 0) return "You said no. Nothing was loaded.";
+  if (permitted.some(({ drawn, settled }) => !drawn && !settled)) return "";
+
+  const awake = permitted.filter(({ drawn }) => drawn).map(({ name }) => name);
+  const failed = permitted
+    .filter(({ drawn }) => !drawn)
+    .map(({ name }) => name);
+  if (all && failed.length === 0) return "You said yes. All four are awake.";
+  const summary = awake.length ? `Awake: ${awake.join(", ")}.` : "";
+  if (failed.length === 0) return summary;
+  const list = new Intl.ListFormat("en", { type: "conjunction" }).format(
+    failed,
+  );
+  const failure = `${list} could not load.`;
+  if (all) return `You said yes. ${failure}`;
+  return summary ? `${summary} ${failure}` : failure;
+}
