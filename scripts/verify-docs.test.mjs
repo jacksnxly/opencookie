@@ -1383,3 +1383,37 @@ test("the built start route is required even with valid guide pages", async (t) 
   await writeFile(path.join(root, "index.html"), "<h1>Asleep until yes.</h1>");
   assert.deepEqual(await check(), []);
 });
+
+test("demos stay asleep until both permission and artwork exist, and sleep again when revoked", async () => {
+  const { renderDemonstrations } =
+    await import("../apps/docs/src/start/demonstrations.ts");
+  const window = new Window();
+  try {
+    const stage = window.document.createElement("div");
+    stage.innerHTML = `
+      <div data-demo="video"><div data-draw="video"></div><span data-state-text></span></div>
+      <div data-demo="map"><div data-draw="map"><svg></svg></div><span data-state-text></span></div>
+      <span data-count></span>
+    `;
+    const state = () =>
+      [...stage.querySelectorAll("[data-demo]")].map(
+        (panel) => panel.dataset.state,
+      );
+    renderDemonstrations(stage, new Set(["video"]));
+    assert.deepEqual(state(), ["asleep", "asleep"]);
+    assert.equal(stage.querySelector("[data-count]").textContent, "0");
+
+    stage
+      .querySelector('[data-draw="video"]')
+      .append(window.document.createElement("canvas"));
+    renderDemonstrations(stage, new Set(["video"]));
+    assert.deepEqual(state(), ["running", "asleep"]);
+    assert.equal(stage.querySelector("[data-count]").textContent, "1");
+
+    renderDemonstrations(stage, new Set());
+    assert.deepEqual(state(), ["asleep", "asleep"]);
+    assert.equal(stage.querySelector("[data-count]").textContent, "0");
+  } finally {
+    await window.happyDOM.close();
+  }
+});

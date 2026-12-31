@@ -1,0 +1,226 @@
+/*
+ * OpenCookie window. Load after the runtime's styles. A site's rules can
+ * override the zero-specificity tokens to match its own palette and type.
+ */
+:where(.oc-root) {
+  --oc-ink: var(--ink, #101010);
+  --oc-paper: var(--page, #fff);
+  --oc-muted: var(--quiet, #62625f);
+  --oc-accent: var(--button, #101010);
+  --oc-accent-ink: var(--button-ink, #fff);
+  --oc-soft: var(--panel, #f1f1ef);
+  --oc-radius: var(--radius-panel, 2.4rem);
+  --oc-border: color-mix(in srgb, var(--oc-ink) 18%, transparent);
+  --oc-shadow: none;
+  --oc-card-radius: var(--radius-card, 1.4rem);
+  --oc-small-radius: var(--radius-small, 0.5rem);
+  --oc-off: color-mix(in srgb, var(--oc-muted) 82%, var(--oc-paper));
+  --oc-shape: var(--shape-panel, superellipse(1.6));
+  --oc-pill-shape: var(--shape-pill, superellipse(1.3));
+  --oc-pill-radius: var(--radius-pill, 50%);
+  --pill-height: 3.125rem;
+}
+
+.oc-root *,
+.oc-root *::before,
+.oc-root *::after,
+.oc-root ::backdrop {
+  --corner-shape: var(--oc-corner-shape, var(--oc-shape));
+  corner-shape: var(--corner-shape);
+}
+
+.oc-root .oc-bar {
+  display: block;
+  max-width: 29rem;
+  padding: 2rem;
+  container-type: normal;
+}
+
+.oc-root .oc-bar-title,
+.oc-root .oc-title {
+  color: var(--oc-ink);
+  font-size: 2rem;
+  font-weight: 500;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+
+.oc-root .oc-bar-title {
+  padding-inline-end: 3rem;
+}
+
+.oc-root .oc-bar-description,
+.oc-root .oc-description {
+  margin-top: 0.7rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.oc-root .oc-description {
+  margin-bottom: 1.25rem;
+}
+
+.oc-root .oc-bar-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  width: 100%;
+  max-width: none;
+  margin-top: 1.5rem;
+}
+
+.oc-root .oc-btn {
+  --oc-corner-shape: var(--oc-pill-shape);
+  min-height: var(--pill-height);
+  border: 0;
+  border-radius: calc(var(--pill-height) * 0.75) / var(--oc-pill-radius);
+  background: var(--oc-soft);
+  color: var(--oc-ink);
+  font-size: 0.96875rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  padding: 0.5rem 1rem;
+}
+
+.oc-root .oc-btn--choice,
+.oc-root .oc-btn--save {
+  background: var(--oc-accent);
+  color: var(--oc-accent-ink);
+}
+
+.oc-root .oc-btn:hover {
+  filter: contrast(0.85);
+}
+
+.oc-root .oc-btn--quiet {
+  grid-column: 1 / -1;
+  background: var(--oc-soft);
+  color: var(--oc-ink);
+}
+
+.oc-root .oc-btn.oc-btn--dismiss {
+  top: 1.15rem;
+  right: 1.25rem;
+  min-height: 2rem;
+  padding: 0.2rem 0.6rem;
+  background: transparent;
+  color: var(--oc-muted);
+  font-size: 0.875rem;
+}
+
+.oc-root .oc-bar-links {
+  justify-content: center;
+  margin-top: 1rem;
+}
+
+.oc-root .oc-link {
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  text-underline-offset: 3px;
+}
+
+.oc-root .oc-btn:focus-visible,
+.oc-root .oc-link:focus-visible,
+.oc-root .oc-purpose input:focus-visible,
+.oc-root .oc-title:focus-visible {
+  outline: 3px solid var(--oc-ink);
+  outline-offset: 3px;
+}
+
+.oc-root .oc-panel {
+  width: min(100% - 2rem, 29rem);
+  padding: 1.75rem;
+}
+
+.oc-root .oc-panel::backdrop {
+  background: rgb(5 5 5 / 48%);
+}
+
+.oc-root .oc-title {
+  width: fit-content;
+  border-radius: var(--oc-small-radius);
+}
+
+.oc-root .oc-meta {
+  margin-bottom: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.oc-root .oc-purposes {
+  gap: 0.4rem;
+  margin-bottom: 1.25rem;
+}
+
+.oc-root .oc-purposes legend {
+  margin-bottom: 0.6rem;
+  color: var(--oc-muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.oc-root .oc-purpose {
+  padding: 0.85rem 1.1rem;
+  border: 0;
+  border-radius: var(--oc-card-radius);
+  background: var(--oc-soft);
+  font-weight: 500;
+}
+
+.oc-root .oc-purpose small {
+  margin-top: 0.05rem;
+  font-size: 0.84375rem;
+}
+
+.oc-root .oc-purpose.oc-category {
+  background: transparent;
+}
+
+.oc-root .oc-panel .oc-actions {
+  gap: 0.6rem;
+}
+
+.oc-root .oc-launcher {
+  --oc-corner-shape: var(--oc-pill-shape);
+  border: 1px solid var(--oc-border);
+  border-radius: calc(var(--pill-height) * 0.75) / var(--oc-pill-radius);
+}
+
+@media (forced-colors: none) {
+  .oc-root .oc-purpose input {
+    width: 46px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--oc-card-radius);
+    background: var(--oc-off);
+  }
+
+  .oc-root .oc-purpose input::before {
+    top: 4px;
+    left: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--oc-small-radius);
+    background: var(--oc-paper);
+  }
+
+  .oc-root .oc-purpose input:checked {
+    background: var(--oc-accent);
+  }
+
+  .oc-root .oc-purpose input:checked::before {
+    left: 22px;
+    background: var(--oc-accent-ink);
+  }
+
+  .oc-root .oc-purpose input:indeterminate::before {
+    left: 13px;
+  }
+}
+
+@media (width <= 36rem) {
+  .oc-root .oc-bar,
+  .oc-root .oc-panel {
+    padding: 1.6rem;
+  }
+}
