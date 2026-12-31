@@ -28,7 +28,20 @@ if (stage && slot) {
 
   const mounted = bootstrapOpenCookie({ ...options, launcher: false });
   const root = document.querySelector("[data-oc-root]");
-  if (root) slot.append(root);
+  if (root) {
+    slot.append(root);
+    // The released window uses the eyebrow copy for the ungrouped legend too.
+    const labelPurposeGroup = () => {
+      const legend = root.querySelector(".oc-purposes > legend");
+      if (legend?.textContent === options.copy.eyebrow)
+        legend.textContent = "Privacy choices";
+    };
+    new MutationObserver(labelPurposeGroup).observe(root, {
+      childList: true,
+      subtree: true,
+    });
+    labelPurposeGroup();
+  }
   const releaseReserve = () =>
     slot.querySelector(".demo-window-reserve")?.remove();
   // On a failed read the runtime keeps the demos blocked and owns recovery.
