@@ -474,20 +474,31 @@ describe("autonomous framework wiring", () => {
     }
   });
 
-  it("names the right checksum when this release's loader was changed", async () => {
+  it("names this build's checksum when its loader was changed and the version is not published yet", async () => {
     const fixture = fixturePorts({
       "index.html": "<!doctype html>\n<body>\n<h1>Shop</h1>\n</body>\n",
     });
     await initializeProject(fixture.ports, { projectRoot: "/app", yes: true });
     const page = fixture.files.get("index.html") ?? "";
+    const [, version = ""] = /vanilla@([\d.]+)/u.exec(page) ?? [];
     const [checksum = ""] = /sha384-[A-Za-z\d+/]{64}/u.exec(page) ?? [];
-    fixture.files.set("index.html", page.replace(checksum, OTHER_CHECKSUM));
-    await expect(
-      initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
-    ).rejects.toMatchObject({
-      hint: expect.stringContaining(checksum) as string,
-      paths: ["index.html"],
-    });
+    const published = Object.getOwnPropertyDescriptor(
+      PUBLISHED_LOADERS,
+      version,
+    );
+    Reflect.deleteProperty(PUBLISHED_LOADERS, version);
+    try {
+      fixture.files.set("index.html", page.replace(checksum, OTHER_CHECKSUM));
+      await expect(
+        initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+      ).rejects.toMatchObject({
+        hint: expect.stringContaining(checksum) as string,
+        paths: ["index.html"],
+      });
+    } finally {
+      if (published)
+        Object.defineProperty(PUBLISHED_LOADERS, version, published);
+    }
   });
 
   it("leaves the loader of a release it does not know unchanged", async () => {
