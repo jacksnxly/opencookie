@@ -3355,26 +3355,7 @@ export function createOpenCookieKernel(
           return { completion: barrier.then(() => repeat(reentrant)) };
         }
         if (samePending && pending) {
-          // Made again while the first is still under way. When that one ends
-          // unsaved, this one tries once more, unless another choice is waiting
-          // by then: a retry keeps its choice, a new one brings its own, even
-          // when a site gives both the same id. A choice that joins such a try
-          // gets no other: a site that repeats it on every failure would never
-          // stop.
-          const { T: tried, c: choice, q: joined } = pending;
-          const completion = retry(pending);
-          return {
-            completion: publicGrantCompletion(
-              pending,
-              joined && !tried
-                ? completion.then((result) =>
-                    result.outcome === "pending" && pending?.c === choice
-                      ? retry(pending, true)
-                      : result,
-                  )
-                : completion,
-            ),
-          };
+          return { completion: publicGrantCompletion(pending, retry(pending)) };
         }
         if (method) {
           const at = now();
@@ -3839,6 +3820,11 @@ export function createOpenCookieKernel(
     });
     return plan.completion;
   };
+  // Asked for again while it is still under way. When that one ends unsaved,
+  // this one tries once more, unless another choice is waiting by then: a retry
+  // keeps its choice, a new one brings its own, even when a site gives both the
+  // same id. One that joins such a try gets no other (`itself`): a site that
+  // repeats it on every failure would never stop.
   const retry = (
     attempt: Attempt,
     itself?: boolean,
@@ -3848,10 +3834,18 @@ export function createOpenCookieKernel(
         attempt.x ? invalidated(attempt) : pendingResult(attempt),
       );
     }
-    if (attempt.q) return attempt.q;
+    const joined = attempt.q;
+    if (joined) {
+      return itself || attempt.T
+        ? joined
+        : joined.then((result) =>
+            result.outcome === "pending" && pending?.c === attempt.c
+              ? retry(pending, true)
+              : result,
+          );
+    }
     attempt.T = itself;
-    const generation = (attempt.n += 1);
-    return track(attempt, retryWork(attempt, generation));
+    return track(attempt, retryWork(attempt, (attempt.n += 1)));
   };
   const noPending = () =>
     Object.freeze({ outcome: "not-applicable", runtime: snapshot.runtime });
@@ -3860,7 +3854,13 @@ export function createOpenCookieKernel(
       await initialize();
       if (initializationPending) return initializationPending;
     }
-    return pending ? retry(pending) : noPending();
+    // Only a failed save is tried once more. A failed signal is reported.
+    return pending
+      ? retry(
+          pending,
+          !!pending.q && snapshot.pendingGrant?.phase !== "persistence",
+        )
+      : noPending();
   };
   const settleStuck = async (flag: "I" | "S") => {
     const stuck = pending;
