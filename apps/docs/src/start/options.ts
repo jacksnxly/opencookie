@@ -38,7 +38,7 @@ export const options = {
     description:
       "A video, a map, statistics and an ad only load with your permission. You can change your mind at any time.",
     dismiss: "Close",
-    eyebrow: "Privacy choices",
+    eyebrow: "Settings",
   },
   links: [{ href: "#privacy", label: "Privacy notice" }],
   policyDefinition: {
