@@ -443,8 +443,63 @@ const STYLES = `:where(.oc-root){--oc-ink:#0f172a;--oc-paper:#ffffff;--oc-muted:
 
 let mountSequence = 0;
 
-/** Shared browser host with an injected domain-owned dependency resolver. @internal */
+function allowedResources(client: OpenCookie): readonly string[] {
+  return client
+    .getSnapshot()
+    .runtime.effectiveAccess.resources.filter(
+      (resource) => resource.access === "allowed",
+    )
+    .map((resource) => resource.resourceId);
+}
+
+// A hand-wired client runs its own controllers. Reload when a stored choice
+// blocks a resource or revokes one of its purposes while it remains allowed.
+function reloadRevokedResources(
+  client: OpenCookie,
+  document: Document,
+  allowedBefore: () => readonly string[],
+  revoked: readonly string[],
+  reloadAllowed: () => boolean,
+): readonly string[] {
+  const allowed = allowedResources(client);
+  const { resources } = client.getSnapshot().runtime.accessPolicy;
+  if (
+    allowedBefore().some(
+      (resourceId) =>
+        !allowed.includes(resourceId) ||
+        resources.some(
+          (resource) =>
+            resource.id === resourceId &&
+            resource.purposeIds.some((purposeId) =>
+              revoked.includes(purposeId),
+            ),
+        ),
+    )
+  ) {
+    if (reloadAllowed()) document.defaultView?.location.reload();
+  }
+  return allowed;
+}
+
+type MountArguments =
+  Parameters<typeof mountHost> extends [unknown, ...infer Args] ? Args : never;
+
+/** Mounts a hand-wired client, including its default revocation check. @internal */
 export function mountOpenCookieHost(
+  ...args: MountArguments
+): MountedOpenCookie {
+  return mountHost(reloadRevokedResources, ...args);
+}
+
+/** The browser runtime supplies its own resource reconciliation callback. @internal */
+export function mountOpenCookieRuntimeHost(
+  ...args: MountArguments
+): MountedOpenCookie {
+  return mountHost(undefined, ...args);
+}
+
+function mountHost(
+  reloadRevoked: typeof reloadRevokedResources | undefined,
   options: VanillaOpenCookieHostOptions,
   resolveDependencies: VanillaPurposeDependencyResolver,
   resolveCategoryDependencies: VanillaCategoryDependencyResolver,
@@ -1750,22 +1805,10 @@ export function mountOpenCookieHost(
       convergeOnAnnouncedDecision();
     };
   }
-  // A hand-wired client runs its own controllers, so without the runtime's
-  // hook the mount reloads when a decision stored in this tab blocks a
-  // resource the last stored decision allowed (Pass B's M-C), or revokes a
-  // purpose of one that stays allowed for another, as a container that
-  // matches any does.
-  const allowedResources = (): readonly string[] =>
-    client
-      .getSnapshot()
-      .runtime.effectiveAccess.resources.filter(
-        (resource) => resource.access === "allowed",
-      )
-      .map((resource) => resource.resourceId);
   // What the page permits and allows before its first read: what a client
   // created with an initial record starts from, and nothing otherwise.
   const startPermitted = permittedNow();
-  let allowedWhenStored = allowedResources();
+  let allowedWhenStored = allowedResources(client);
   let permittedWhenStored = startPermitted;
   // A decision shown as read back from the store has no persistence status:
   // an adopted grant that could not activate settles to what the store
@@ -1781,28 +1824,19 @@ export function mountOpenCookieHost(
     if (narrowedStartJudged && !unstored()) {
       allowedWhenStored = permittedWhenStored = [];
     }
-    allowedWhenStored = allowedWhenStored.concat(allowedResources());
+    allowedWhenStored = allowedWhenStored.concat(allowedResources(client));
     permittedWhenStored = permittedWhenStored.concat(permittedNow());
   };
   const reloadIfRevoked = (revokedPurposeIds: readonly string[]): void => {
-    const allowed = allowedResources();
-    const { resources } = client.getSnapshot().runtime.accessPolicy;
-    if (
-      allowedWhenStored.some(
-        (resourceId) =>
-          !allowed.includes(resourceId) ||
-          resources.some(
-            (resource) =>
-              resource.id === resourceId &&
-              resource.purposeIds.some((purposeId) =>
-                revokedPurposeIds.includes(purposeId),
-              ),
-          ),
-      )
-    ) {
-      if (reloadAllowed()) resolvedDocument.defaultView?.location.reload();
+    if (reloadRevoked !== undefined) {
+      allowedWhenStored = reloadRevoked(
+        client,
+        resolvedDocument,
+        () => allowedWhenStored,
+        revokedPurposeIds,
+        reloadAllowed,
+      );
     }
-    allowedWhenStored = allowed;
   };
   // The first successful read, at the start or late after a failed start, can
   // leave out purposes the starting record permitted, which the page may have
