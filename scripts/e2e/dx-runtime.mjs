@@ -3340,7 +3340,7 @@ export function packedInitializerArguments(definition, registryUrl) {
   return [
     "--yes",
     `--registry=${registryUrl}`,
-    "opencookie@0.4.8",
+    "opencookie@0.4.9",
     "init",
     "--yes",
     ...(definition.id === "plain-cdn" ? ["--self-host"] : []),

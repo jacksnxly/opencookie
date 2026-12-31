@@ -740,7 +740,7 @@ describe("packed initializer DX lifecycle", () => {
     assert.deepEqual(packedInitializerArguments(DX_CASES[0], registry), [
       "--yes",
       `--registry=${registry}`,
-      "opencookie@0.4.8",
+      "opencookie@0.4.9",
       "init",
       "--yes",
       "--self-host",
@@ -748,7 +748,7 @@ describe("packed initializer DX lifecycle", () => {
     assert.deepEqual(packedInitializerArguments(DX_CASES[1], registry), [
       "--yes",
       `--registry=${registry}`,
-      "opencookie@0.4.8",
+      "opencookie@0.4.9",
       "init",
       "--yes",
     ]);
