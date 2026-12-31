@@ -28,6 +28,24 @@ installed `@opencookie-dev/vanilla` browser bundle to
 `vendor/opencookie/auto.iife.js`, computes its SHA-384 integrity token from the
 copied bytes, and wires only same-origin runtime assets.
 
+## Choose a template
+
+On a fresh site, `npx opencookie init` asks you to choose a look before it
+confirms the file changes. Press Enter for `panel`, a floating panel with
+stacked choices. Choose `default` for the built-in card, `soft` for a rounded
+card or `minimal` for a flat bottom sheet. Use `--template soft` or
+`--template=soft` to skip the menu. With `--yes` or with input or output
+redirected, the choice is `panel` unless you specify a template.
+
+On a bundled site, change the CSS import in the generated integration file,
+for example `import "@opencookie-dev/vanilla/templates/soft.css";`. On plain
+HTML, change the stylesheet link and its integrity in `index.html` and
+`.opencookie/snippet.html`. The CDN stylesheet follows the script version.
+With `--self-host`, copy the matching CSS into `vendor/opencookie/`.
+Choose `default` by removing the import or link. Running init again preserves
+the existing look. Use an explicit `--template` on a rerun to print the line
+to add.
+
 ## Supported projects
 
 | Project              | Detection evidence                                         | Adapter                                                 |
