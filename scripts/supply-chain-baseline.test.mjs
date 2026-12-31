@@ -27,7 +27,7 @@ const minimumPatchedVersions = new Map([
   // them.
   ["minimatch", [{ from: "7.0.0", floor: "11.0.31" }]],
   // GHSA-77vm-jqgc-x9wh and the node-forge advisories before it
-  ["node-forge", [{ floor: "1.6.0" }]],
+  ["node-forge", [{ floor: "1.7.0" }]],
   // GHSA-rfgr-cjwv-66j6
   [
     "semver",
