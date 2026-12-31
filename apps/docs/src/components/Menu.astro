@@ -83,6 +83,7 @@ const { sidebar } = Astro.locals.starlightRoute;
       destination.pathname.replace(/\/$/u, "") === location.pathname.replace(/\/$/u, "") &&
       destination.search === location.search &&
       !destination.hash &&
+      !location.hash &&
       !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
     ) {
       event.preventDefault();

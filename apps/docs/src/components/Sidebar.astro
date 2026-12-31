@@ -24,6 +24,16 @@ const { sidebar } = Astro.locals.starlightRoute;
       } catch {
         // Navigation still works in browsers that restrict Web Storage.
       }
+      const current = scroller.querySelector('[aria-current="page"]');
+      if (current) {
+        const bounds = scroller.getBoundingClientRect();
+        const link = current.getBoundingClientRect();
+        const inset = 12;
+        if (link.top < bounds.top + inset)
+          scroller.scrollTop += link.top - bounds.top - inset;
+        else if (link.bottom > bounds.bottom - inset)
+          scroller.scrollTop += link.bottom - bounds.bottom + inset;
+      }
     }
     addEventListener("pagehide", () => {
       if (desktop.matches) {
