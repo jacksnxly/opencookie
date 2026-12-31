@@ -53,6 +53,7 @@ export function initializePlayground(
 
   const render = (method: string, granted: readonly string[]): void => {
     const value = (id: string) => (granted.includes(id) ? "granted" : "denied");
+    receipt.setAttribute("data-recorded", "");
     receiptStatus.textContent = "Decision recorded";
     receiptMethod.textContent = method;
     receiptAnalytics.textContent = value("analytics");
@@ -76,14 +77,15 @@ export function initializePlayground(
     render(method, granted);
   };
 
-  function reset(): void {
+  const reset = (): void => {
     storage.removeItem(PLAYGROUND_STORAGE_KEY);
     for (const purpose of purposes) purpose.checked = false;
+    receipt.removeAttribute("data-recorded");
     receiptStatus.textContent = "No decision yet";
     receiptMethod.textContent = "first-visit";
     receiptAnalytics.textContent = "unresolved";
     receiptPersonalization.textContent = "unresolved";
-  }
+  };
 
   root
     .querySelector<HTMLButtonElement>('[data-decision="reject"]')
