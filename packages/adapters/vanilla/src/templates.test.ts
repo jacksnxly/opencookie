@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Window } from "happy-dom";
@@ -10,7 +11,7 @@ import { createTestClient } from "./index.test-helpers.js";
 // template only restyles; it never changes what the visitor can do, and a
 // site's own rules still win over it.
 
-const TEMPLATES = ["soft", "minimal"] as const;
+const TEMPLATES = ["soft", "minimal", "panel"] as const;
 
 const packageRoot = new URL("../", import.meta.url);
 
@@ -30,7 +31,55 @@ function selectors(css: string): readonly string[] {
   return found;
 }
 
+function plainCorners(css: string): string[] {
+  const found: string[] = [];
+  for (const [, selector, body] of css
+    .replace(/\/\*[\s\S]*?\*\//gu, "")
+    .matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
+    if (!body || !selector) continue;
+    const radius = /border-radius:\s*([^;]+)/u.exec(body)?.[1];
+    if (!radius || /^0(?:px|rem|%)?$/u.test(radius.trim())) continue;
+    const shape = /corner-shape:\s*superellipse\(([\d.]+)\)/u.exec(body)?.[1];
+    if (!(Number(shape) > 1)) found.push(selector.trim());
+  }
+  return found;
+}
+
 describe("the template kit", () => {
+  it.each([
+    [
+      "minimal",
+      "0205b819b98bc084ae4ebe574c22a84b34b486e515561fb3cdd69fd6c7f05fc2",
+    ],
+    [
+      "soft",
+      "0c054ac975d820d99d36a2a057a50fc73338fd64f00682b3d7df9d2152090905",
+    ],
+  ])("keeps %s byte-identical to 0.7.3", (name, digest) => {
+    expect(createHash("sha256").update(template(name)).digest("hex")).toBe(
+      digest,
+    );
+  });
+
+  it.each(TEMPLATES)("declares %s tokens at zero specificity", (name) => {
+    const css = template(name).replace(/\/\*[\s\S]*?\*\//gu, "");
+    expect(css).toContain("--oc-radius:");
+    for (const [, selector] of css.matchAll(
+      /([^{}]+)\{[^{}]*--oc-[\w-]+\s*:[^{}]*\}/gu,
+    )) {
+      expect(selector?.trim()).toBe(":where(.oc-root)");
+    }
+  });
+
+  it("pairs every panel radius with a superellipse, including pseudo-elements", () => {
+    const css = template("panel");
+    expect(css).toContain("border-radius:");
+    expect(plainCorners(css)).toEqual([]);
+    expect(
+      plainCorners(css + ".oc-root .oc-btn::after { border-radius: 2px; }"),
+    ).toEqual([".oc-root .oc-btn::after"]);
+  });
+
   it("publishes each template as a CSS file the package exports", () => {
     const manifest = JSON.parse(
       readFileSync(new URL("package.json", packageRoot), "utf8"),
