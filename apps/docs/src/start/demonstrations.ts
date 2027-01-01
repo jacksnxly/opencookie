@@ -38,10 +38,7 @@ export function describeDecision(
   if (all && failed.length === 0) return "You said yes. All four are awake.";
   const summary = awake.length ? `Awake: ${awake.join(", ")}.` : "";
   if (failed.length === 0) return summary;
-  const list = new Intl.ListFormat("en", { type: "conjunction" }).format(
-    failed,
-  );
-  const failure = `${list} could not load.`;
+  const failure = `${failed.length === 1 ? failed[0] : failed.length} could not load.`;
   if (all) return `You said yes. ${failure}`;
   return summary ? `${summary} ${failure}` : failure;
 }
