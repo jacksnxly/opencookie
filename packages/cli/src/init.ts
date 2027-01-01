@@ -3711,6 +3711,12 @@ async function prepareInitialization(
       : entry;
   const recorded = await earlierGeneratedFiles(fileSystem);
   const previous = await writtenIntegration(fileSystem, starter, recorded);
+  if (plain && options.selfHost === true && previous?.local === false) {
+    throw new CliConflictError(
+      ["index.html"],
+      "This site loads OpenCookie from the CDN. To switch, copy the assets to vendor/opencookie and update the script and stylesheet URLs and integrity values.",
+    );
+  }
   const local = previous?.local ?? options.selfHost ?? false;
   const selected =
     previous?.template ??
