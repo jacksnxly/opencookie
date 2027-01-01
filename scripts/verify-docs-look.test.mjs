@@ -74,6 +74,7 @@ code{font-family:"Geist Mono"}
 [data-column],[data-title-panel]{width:min(800px,100%);font-size:17px}
 [data-stage]{height:160px}
 [data-demo]{height:1px}
+[data-decision-status]{display:block;min-block-size:1lh}
 .demo-consent,#panel{border-radius:38.4px;corner-shape:superellipse(1.6)}
 @media(max-width:959px){[data-stage]:is([data-returning],[data-answered]){height:110px}}
 
