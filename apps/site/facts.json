@@ -2,6 +2,7 @@
   "version": "0.7.3",
   "date": "2026-12-31",
   "commit": "127261c489b33a46bc172946b6fe77c94fbac49f",
+  "cliVersion": "0.4.9",
   "unitTests": {
     "count": 5197,
     "date": "2026-12-31",
