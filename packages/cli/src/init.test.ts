@@ -1013,7 +1013,7 @@ describe("init recovery instructions", () => {
       "Init can't set up React Router framework mode yet.",
     );
     await expect(initializeProject(site.ports, options)).rejects.toThrow(
-      `init --self-host --cwd "${resolve("/app/public")}"`,
+      `init --self-host --cwd ${resolve("/app/public")}`,
     );
     expect(site.commands).toHaveLength(0);
   });
@@ -1028,7 +1028,9 @@ describe("init recovery instructions", () => {
     ).rejects.toThrow("move public/index.html aside first");
     await expect(
       initializeProject(site.ports, { ...options, projectRoot: "/My Site" }),
-    ).rejects.toThrow("restore the original public/index.html");
+    ).rejects.toThrow(
+      "build before you restore the original public/index.html. Copy build/ and package.json to a clean folder, install dependencies there and run npm start there so the saved page cannot hide the home route.",
+    );
     expect(site.files.get("public/index.html")).toBe("original");
   });
 

@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { resolve } from "node:path";
 
 import { subset } from "semver";
 
@@ -149,12 +149,36 @@ function targetsSupportedNuxt(version: string): boolean {
   }
 }
 
+// A root router takes precedence over the entire src router tree.
+export async function nextRouterPaths(fs: FileSystemPort) {
+  for (const prefix of ["", "src/"] as const) {
+    const app = `${prefix}app` as const;
+    const pages = `${prefix}pages` as const;
+    const extensions = ["js", "jsx", "ts", "tsx"];
+    const [hasApp, hasPages] = await Promise.all([
+      anyExists(fs, [app, ...extensions.map((ext) => `${app}/page.${ext}`)]),
+      anyExists(fs, [
+        pages,
+        ...["_app", "index"].flatMap((name) =>
+          extensions.map((ext) => `${pages}/${name}.${ext}`),
+        ),
+      ]),
+    ]);
+    if (hasApp || hasPages)
+      return {
+        app: hasApp ? app : undefined,
+        pages: hasPages ? pages : undefined,
+      };
+  }
+  return { app: undefined, pages: undefined };
+}
+
 async function mixedRouterAdvice(
   fileSystem: FileSystemPort,
   app: string,
   pages: string,
 ): Promise<string> {
-  const provider = posix.relative(pages, `${app}/opencookie-provider`);
+  const provider = "../app/opencookie-provider";
   const importLine = `import { OpenCookieRoot } from "${provider}";`;
   const start = `Both Next.js routers were found in ${app}/ and ${pages}/. Init sets up one router. Move ${pages}/ out of the project, run init, move it back, then`;
   const end =
@@ -174,7 +198,18 @@ export default function App({ Component, pageProps }: AppProps) {
 ${end}`;
 }
 
-async function htmlAdvice(fileSystem: FileSystemPort): Promise<string> {
+function scriptCommand(root: string, folder: string): string {
+  const path = resolve(root, folder);
+  const folderArg = /^[\w./:-]+$/u.test(path)
+    ? path
+    : '"' + path.replace(/["$`]/gu, "\\$&") + '"';
+  return `npx opencookie init --self-host --cwd ${folderArg}`;
+}
+
+async function htmlAdvice(
+  fileSystem: FileSystemPort,
+  root: string,
+): Promise<string> {
   let folder = "<folder with index.html>";
   try {
     if (await fileSystem.exists("public/index.html")) {
@@ -184,7 +219,7 @@ async function htmlAdvice(fileSystem: FileSystemPort): Promise<string> {
   } catch {
     // An inaccessible public path is not a usable --cwd suggestion.
   }
-  return `If your site has an HTML page, run init on the folder that holds it: npx opencookie init --self-host --cwd ${folder}`;
+  return `If your site has an HTML page, run init on the folder that holds it: ${scriptCommand(root, folder)}`;
 }
 
 /** Detects one supported framework and refuses ambiguous or unsupported shapes. @public */
@@ -223,75 +258,23 @@ export async function detectFramework(
       (!(await fileSystem.exists("index.html")) &&
         (await fileSystem.exists("app/root.tsx"))))
   ) {
+    const existing = await fileSystem.exists("public/index.html");
+    const save = existing ? "move public/index.html aside first, then " : "";
+    const restore = existing
+      ? " and build before you restore the original public/index.html. Copy build/ and package.json to a clean folder, install dependencies there and run npm start there so the saved page cannot hide the home route"
+      : "";
     throw new CliDetectionError(
-      "Init can't set up React Router framework mode yet. For the starter, create public/index.html with <html><body></body></html> and run npx opencookie init --self-host --cwd public. Move both scripts from public/index.html into Layout in app/root.tsx before <Scripts />, change crossorigin to crossOrigin, then delete the temporary public/index.html.",
+      `Init can't set up React Router framework mode yet. For the starter, ${save}create public/index.html with <html><body></body></html> and run ${scriptCommand(projectRoot, "public")}. Move both scripts from public/index.html into Layout in app/root.tsx before <Scripts />, change crossorigin to crossOrigin, then delete the temporary public/index.html${restore}.`,
     );
   }
   if (candidate === "next-app") {
-    const [
-      hasRootAppDirectory,
-      hasSrcAppDirectory,
-      hasRootPagesDirectory,
-      hasSrcPagesDirectory,
-      hasRootAppEntrypoint,
-      hasSrcAppEntrypoint,
-      hasRootPagesEntrypoint,
-      hasSrcPagesEntrypoint,
-    ] = await Promise.all([
-      fileSystem.exists("app"),
-      fileSystem.exists("src/app"),
-      fileSystem.exists("pages"),
-      fileSystem.exists("src/pages"),
-      anyExists(fileSystem, [
-        "app/page.js",
-        "app/page.jsx",
-        "app/page.ts",
-        "app/page.tsx",
-      ]),
-      anyExists(fileSystem, [
-        "src/app/page.js",
-        "src/app/page.jsx",
-        "src/app/page.ts",
-        "src/app/page.tsx",
-      ]),
-      anyExists(fileSystem, [
-        "pages/_app.js",
-        "pages/_app.jsx",
-        "pages/_app.ts",
-        "pages/_app.tsx",
-        "pages/index.js",
-        "pages/index.jsx",
-        "pages/index.ts",
-        "pages/index.tsx",
-      ]),
-      anyExists(fileSystem, [
-        "src/pages/_app.js",
-        "src/pages/_app.jsx",
-        "src/pages/_app.ts",
-        "src/pages/_app.tsx",
-        "src/pages/index.js",
-        "src/pages/index.jsx",
-        "src/pages/index.ts",
-        "src/pages/index.tsx",
-      ]),
-    ]);
-    const hasRootAppRouter = hasRootAppDirectory || hasRootAppEntrypoint;
-    const hasSrcAppRouter = hasSrcAppDirectory || hasSrcAppEntrypoint;
-    const hasRootPagesRouter = hasRootPagesDirectory || hasRootPagesEntrypoint;
-    const hasSrcPagesRouter = hasSrcPagesDirectory || hasSrcPagesEntrypoint;
-    const hasAppRouter = hasRootAppRouter || hasSrcAppRouter;
-    const hasPagesRouter = hasRootPagesRouter || hasSrcPagesRouter;
-    if (hasAppRouter && hasPagesRouter) {
+    const { app, pages } = await nextRouterPaths(fileSystem);
+    if (app && pages)
       throw new CliDetectionError(
-        await mixedRouterAdvice(
-          fileSystem,
-          hasRootAppRouter ? "app" : "src/app",
-          hasRootPagesRouter ? "pages" : "src/pages",
-        ),
+        await mixedRouterAdvice(fileSystem, app, pages),
       );
-    }
-    if (hasAppRouter) return "next-app";
-    if (hasPagesRouter) return "next-pages";
+    if (app) return "next-app";
+    if (pages) return "next-pages";
     throw new CliDetectionError(
       "Next.js is installed, but no App Router or Pages Router entrypoint was found. Run init from the directory containing app/ or pages/.",
     );
@@ -310,6 +293,6 @@ export async function detectFramework(
   if (await fileSystem.exists("index.html")) return "plain-html";
 
   throw new CliDetectionError(
-    `No supported framework was found in ${projectRoot}. ${await htmlAdvice(fileSystem)}`,
+    `No supported framework was found in ${projectRoot}. ${await htmlAdvice(fileSystem, projectRoot)}`,
   );
 }

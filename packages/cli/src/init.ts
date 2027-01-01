@@ -13,7 +13,7 @@ import type {
 import {
   detectFramework,
   detectPackageManager,
-  packageManagerLockfiles,
+  nextRouterPaths,
 } from "./detect.js";
 import { PathOutsideProjectError } from "./project-paths.js";
 import { PUBLISHED_LOADERS } from "./published-loaders.js";
@@ -412,56 +412,9 @@ export function OpenCookieRoot({ children }: { children: ReactNode }) {
 `;
 }
 
-const NEXT_APP_ROOT_ENTRYPOINTS = [
-  "app/page.js",
-  "app/page.jsx",
-  "app/page.ts",
-  "app/page.tsx",
-] as const;
-const NEXT_APP_SRC_ENTRYPOINTS = NEXT_APP_ROOT_ENTRYPOINTS.map(
-  (path) => `src/${path}`,
-);
-const NEXT_PAGES_ROOT_ENTRYPOINTS = [
-  "pages/_app.js",
-  "pages/_app.jsx",
-  "pages/_app.ts",
-  "pages/_app.tsx",
-  "pages/index.js",
-  "pages/index.jsx",
-  "pages/index.ts",
-  "pages/index.tsx",
-] as const;
-const NEXT_PAGES_SRC_ENTRYPOINTS = NEXT_PAGES_ROOT_ENTRYPOINTS.map(
-  (path) => `src/${path}`,
-);
-
-async function existingPaths(
-  fileSystem: FileSystemPort,
-  paths: readonly string[],
-): Promise<readonly string[]> {
-  const found: string[] = [];
-  for (const path of paths) {
-    if (await fileSystem.exists(path)) found.push(path);
-  }
-  return found;
-}
-
-async function nextRouterRoot(
-  fileSystem: FileSystemPort,
-  router: "app" | "pages",
-): Promise<"app" | "pages" | "src/app" | "src/pages"> {
-  const rootCandidates =
-    router === "app" ? NEXT_APP_ROOT_ENTRYPOINTS : NEXT_PAGES_ROOT_ENTRYPOINTS;
-  const srcCandidates =
-    router === "app" ? NEXT_APP_SRC_ENTRYPOINTS : NEXT_PAGES_SRC_ENTRYPOINTS;
-  const [rootDirectory, srcDirectory, rootFiles, srcFiles] = await Promise.all([
-    fileSystem.exists(router),
-    fileSystem.exists(`src/${router}`),
-    existingPaths(fileSystem, rootCandidates),
-    existingPaths(fileSystem, srcCandidates),
-  ]);
-  if (rootDirectory || rootFiles.length > 0) return router;
-  if (srcDirectory || srcFiles.length > 0) return `src/${router}`;
+async function nextRouterRoot(fs: FileSystemPort, router: "pages" | "app") {
+  const root = (await nextRouterPaths(fs))[router];
+  if (root) return root;
   throw new CliConflictError([`${router}/page.tsx`]);
 }
 
