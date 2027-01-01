@@ -1,12 +1,61 @@
 /* global document, getComputedStyle, matchMedia, requestAnimationFrame */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { tabOrder } from "./verify-docs-look-lib.mjs";
 
 const require = createRequire(
   new URL("../apps/docs/package.json", import.meta.url),
 );
 
-export async function focusContrast(page) {
+export async function verifyFocusOrder(page) {
+  const remaining = await page.evaluateHandle(() => {
+    const native = "a[href], button, input, select, textarea, summary";
+    return new Set(
+      [...document.querySelectorAll(native + ", [tabindex]")].filter(
+        (control) =>
+          (control.matches(native) || control.tabIndex >= 0) &&
+          !control.matches(":disabled") &&
+          !control.closest("[inert]") &&
+          control.getClientRects().length > 0 &&
+          control.checkVisibility({
+            opacityProperty: true,
+            visibilityProperty: true,
+          }),
+      ),
+    );
+  });
+  try {
+    const issues = await tabOrder(page, async () => {
+      await remaining.evaluate((controls) =>
+        controls.delete(document.activeElement),
+      );
+      const { label, ratio } = await focusContrast(page);
+      return ratio < 3
+        ? `Focus contrast ${ratio.toFixed(2)}:1 on ${label}`
+        : undefined;
+    });
+    const missed = await remaining.evaluate((controls) =>
+      [...controls].map((control) => {
+        const label =
+          control.getAttribute("aria-label") ||
+          control.labels?.[0]?.textContent.trim() ||
+          control.textContent.trim().slice(0, 60) ||
+          control.id ||
+          control.name ||
+          "(unnamed)";
+        return `${control.localName}: ${label}`;
+      }),
+    );
+    return [
+      ...issues,
+      ...missed.map((control) => `Keyboard walk missed ${control}`),
+    ];
+  } finally {
+    await remaining.dispose();
+  }
+}
+
+async function focusContrast(page) {
   return page.evaluate(async () => {
     const focused = document.activeElement;
     const seam = focused
@@ -25,9 +74,8 @@ export async function focusContrast(page) {
       focused.labels?.[0]?.querySelector(".theme-label")?.textContent.trim() ||
       focused.textContent.trim().slice(0, 60) ||
       focused.localName;
-    const footer = Boolean(focused.closest("footer"));
     if (style.outlineStyle === "none" || parseFloat(style.outlineWidth) === 0)
-      return { footer, label, ratio: 0 };
+      return { label, ratio: 0 };
 
     const ctx = document.createElement("canvas").getContext("2d");
     const pixels = (value) => {
@@ -67,7 +115,6 @@ export async function focusContrast(page) {
     const a = luminance(surface);
     const b = luminance(over(surface, outline));
     return {
-      footer,
       label,
       ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
     };

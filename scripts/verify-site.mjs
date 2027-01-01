@@ -16,7 +16,7 @@ import {
 } from "./site-contracts.mjs";
 import { readPinnedDropIn } from "./site-drop-in-cache.mjs";
 import {
-  focusContrast,
+  verifyFocusOrder,
   verifyPaintedSquares,
   verifySystemTheme,
 } from "./site-browser-contracts.mjs";
@@ -579,7 +579,7 @@ export async function siteHeaders(dist) {
   return (path) => headers(new URL(path, origin).href);
 }
 
-async function browserPage(browser, server, engine, width, mode) {
+async function browserPage(browser, server, engine, width, mode, checkFocus) {
   const context = await browser.newContext({
     viewport: { width, height: width < 600 ? 844 : 960 },
     colorScheme: mode,
@@ -681,28 +681,8 @@ async function browserPage(browser, server, engine, width, mode) {
     );
     await verifyLookContrast(page);
     errors.push(...(await look.axe(page)));
-    if (engine === "chromium") {
-      await verifyPaintedSquares(page);
-      const measured = [];
-      let reachedFooter = false;
-      errors.push(
-        ...(await look.tabOrder(page, async (tabPage) => {
-          const { footer, label, ratio } = await focusContrast(tabPage);
-          reachedFooter ||= footer;
-          measured.push(label);
-          return ratio < 3
-            ? `Focus contrast ${ratio.toFixed(2)}:1 on ${label}`
-            : undefined;
-        })),
-      );
-      assert.ok(reachedFooter, "Keyboard walk missed the footer");
-      for (const label of ["Unit tests", "Browser runs", "Read the guides"]) {
-        assert.ok(
-          measured.some((stop) => stop.includes(label)),
-          `Keyboard walk missed ${label}`,
-        );
-      }
-    }
+    if (engine === "chromium") await verifyPaintedSquares(page);
+    if (checkFocus) errors.push(...(await verifyFocusOrder(page)));
     await page.evaluate(() => document.activeElement?.blur());
     await page.evaluate(() => window.scrollTo(0, 0));
     const first = await look.stage(page);
@@ -971,6 +951,21 @@ async function extraBrowserChecks(browser, server) {
   }
 }
 
+async function tabReachesLinks(browser) {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(
+      '<a href="/guide">Guide</a><button>Continue</button>',
+    );
+    await page.keyboard.press("Tab");
+    return await page
+      .getByRole("link")
+      .evaluate((link) => link === document.activeElement);
+  } finally {
+    await page.close();
+  }
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -994,11 +989,24 @@ async function main() {
         .map(async ([engine, type]) => {
           const browser = await type.launch();
           try {
+            const checkFocus =
+              engine !== "webkit" || (await tabReachesLinks(browser));
+            if (!checkFocus)
+              console.log(
+                "WebKit focus walk skipped: Tab does not reach links with the default keyboard setting.",
+              );
             for (const width of widths) {
               for (const mode of ["light", "dark"]) {
                 try {
                   const checks = [
-                    browserPage(browser, server, engine, width, mode),
+                    browserPage(
+                      browser,
+                      server,
+                      engine,
+                      width,
+                      mode,
+                      checkFocus,
+                    ),
                   ];
                   if (values.shots)
                     checks.push(

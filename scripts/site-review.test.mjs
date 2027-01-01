@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { chromium } from "@playwright/test";
 
 const command = (version) =>
   `<code data-install-command>npx opencookie@${version} init</code>`;
@@ -146,4 +147,60 @@ test("robots must explicitly allow the site and name its exact sitemap", async (
       ),
     /robots/u,
   );
+});
+
+test("a bundled Astro script src is checked and an inline src is ignored", async () => {
+  const { astroInternalImports } =
+    await import("./verify-site-architecture.mjs");
+  const file = "apps/site/src/pages/index.astro";
+  const bundled = "../../../../packages/core/src/domain/probe.ts";
+  assert.deepEqual(
+    astroInternalImports(file, `<script src='${bundled}'></script>`),
+    [bundled],
+  );
+  assert.deepEqual(
+    astroInternalImports(file, `<script src={"${bundled}"}></script>`),
+    [bundled],
+  );
+  assert.deepEqual(
+    astroInternalImports(file, `<script src=${bundled}></script>`),
+    [bundled],
+  );
+  assert.deepEqual(
+    astroInternalImports(file, `<script is:inline src="${bundled}"></script>`),
+    [],
+  );
+});
+
+test("the keyboard walk reports a visible control removed from Tab order", async () => {
+  const { verifyFocusOrder } = await import("./site-browser-contracts.mjs");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <style>:focus-visible { outline: 3px solid #101010; outline-offset: 3px }</style>
+      <a href="#main">Skip to content</a>
+      <header><a href="/guide">Guide</a></header>
+      <main id="main">
+        <button>Reject all</button><button>Accept all</button>
+        <select aria-label="Colour mode" tabindex="-1"><option>Auto</option></select>
+        <input aria-label="Disabled input" disabled>
+        <button hidden>Hidden button</button>
+        <div inert><a href="/inert">Inert link</a></div>
+        <details><summary>More</summary><a href="/closed">Closed link</a></details>
+        <div tabindex="0" aria-label="Focusable panel">A panel</div>
+      </main>
+      <footer><a href="/about">About</a></footer>
+    `);
+    assert.deepEqual(await verifyFocusOrder(page), [
+      "Keyboard walk missed select: Colour mode",
+    ]);
+    await page
+      .getByLabel("Colour mode")
+      .evaluate((control) => control.removeAttribute("tabindex"));
+    await page.locator("body").focus();
+    assert.deepEqual(await verifyFocusOrder(page), []);
+  } finally {
+    await browser.close();
+  }
 });
