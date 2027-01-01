@@ -322,10 +322,31 @@ export const nodeCommandPort: CommandPort = {
       const child = spawn(command, [...args], {
         cwd,
         shell: false,
-        stdio: "inherit",
+        stdio: command === "pnpm" ? ["inherit", "pipe", "pipe"] : "inherit",
       });
+      // Keep streaming pnpm's diagnostics. Its exit code alone cannot tell
+      // callers whether the project needs build approval.
+      let ignoredBuilds = false;
+      for (const [source, destination] of [
+        [child.stdout, process.stdout],
+        [child.stderr, process.stderr],
+      ] as const) {
+        if (!source) continue;
+        source.pipe(destination, { end: false });
+        let tail = "";
+        source.on("data", (chunk: Buffer) => {
+          const output = tail + chunk.toString("utf8");
+          if (
+            /ERR_PNPM_IGNORED_BUILDS|ignored build scripts|pnpm approve-builds/iu.test(
+              output,
+            )
+          )
+            ignoredBuilds = true;
+          tail = output.slice(-40);
+        });
+      }
       child.once("error", reject);
-      child.once("exit", (code, signal) => {
+      child.once("close", (code, signal) => {
         if (code === 0) {
           resolvePromise();
           return;
@@ -333,7 +354,7 @@ export const nodeCommandPort: CommandPort = {
         reject(
           new Error(
             signal === null
-              ? `${command} exited with code ${String(code)}.`
+              ? `${command} exited with code ${String(code)}.${ignoredBuilds ? " pnpm ignored build scripts." : ""}`
               : `${command} was terminated by ${signal}.`,
           ),
         );

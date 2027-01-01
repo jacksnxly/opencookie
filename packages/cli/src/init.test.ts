@@ -1055,7 +1055,7 @@ describe("init recovery instructions", () => {
         "src/main.tsx": reactEntrypoint,
       });
       const run = vi
-        .fn(project.ports.command.run)
+        .fn(() => Promise.resolve())
         .mockImplementationOnce(() => {
           project.files.set(
             "package.json",
@@ -1087,14 +1087,15 @@ it("reports only a newly created lockfile and preserves the original error", asy
     project.files.set("package-lock.json", "{}");
     return Promise.reject(failure);
   };
-  await expect(
-    initializeProject(project.ports, { projectRoot: "/app", yes: true }),
-  ).rejects.toMatchObject({
-    cause: failure,
-    message: expect.stringContaining(
-      "Init wrote nothing, but npm changed package-lock.json. Fix the install",
-    ),
-  });
+  const result = await initializeProject(project.ports, {
+    projectRoot: "/app",
+    yes: true,
+  }).catch((error: unknown) => error);
+  if (!(result instanceof Error)) throw new Error("Expected npm to fail");
+  expect(result.cause).toBe(failure);
+  expect(result.message).toContain(
+    "Init wrote nothing, but npm changed package-lock.json. Fix the install",
+  );
 });
 
 it("points a framework project to init without --self-host", async () => {
