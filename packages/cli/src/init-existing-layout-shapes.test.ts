@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  CliConflictError,
-  planInitialization,
-  type FileSystemPort,
-} from "./index.js";
-
-// The hint must be one a person can follow to the end: whatever the layout's
-// shape, wiring it as the hint says is accepted. And the provider belongs in
-// <body>: it renders a script beside the page, which cannot sit outside it.
+import { planInitialization, type FileSystemPort } from "./index.js";
 
 function project(layout: string): FileSystemPort {
   const files = new Map<string, string>([
@@ -86,7 +78,7 @@ describe("a layout wired as the hint says", () => {
 });
 
 describe("where the provider sits", () => {
-  it("is refused around <html>, and the hint names <body>", async () => {
+  it("keeps a reference outside the body and asks for a build check", async () => {
     const attempt = planInitialization(
       project(
         [
@@ -100,10 +92,10 @@ describe("where the provider sits", () => {
       "/app",
     );
 
-    await expect(attempt).rejects.toThrow(CliConflictError);
-    const message = await attempt.catch((error: unknown) =>
-      error instanceof Error ? error.message : "",
+    const plan = await attempt;
+    expect(plan.edits).toHaveLength(0);
+    expect(plan.nextSteps.join(" ")).toContain(
+      "Kept your own wiring in src/app/layout.tsx",
     );
-    expect(message).toContain("<body>");
   });
 });
