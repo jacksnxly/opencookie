@@ -17,6 +17,7 @@ import { startOperatorConsole } from "./serve-node.js";
 import { projectDirectory } from "./flags.js";
 import { runSitesCommand, selectSite } from "./sites-command.js";
 import { terminalSafe } from "./terminal-text.js";
+import type { FileSystemPort } from "./contracts.js";
 
 interface ParsedArguments {
   readonly help: boolean;

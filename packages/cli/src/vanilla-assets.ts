@@ -25,7 +25,9 @@ async function installedText(url: URL): Promise<string> {
   const bytes = await readFile(url);
   const content = bytes.toString("utf8");
   if (!Buffer.from(content, "utf8").equals(bytes)) {
-    throw new Error("The installed vanilla browser asset is not valid UTF-8. Reinstall opencookie or run init without --self-host.");
+    throw new Error(
+      "The installed vanilla browser asset is not valid UTF-8. Reinstall opencookie or run init without --self-host.",
+    );
   }
   return content;
 }
