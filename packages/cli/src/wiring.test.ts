@@ -220,6 +220,119 @@ export default defineConfig({});
     },
     name: "Astro",
   },
+  {
+    entryPath: "src/main.tsx",
+    expected: ["<CustomApp />"],
+    files: {
+      "package.json": manifest({ react: "latest", vite: "latest" }),
+      "pnpm-lock.yaml": "",
+      "src/main.tsx": `import { createRoot } from "react-dom/client";
+function CustomApp() { return null; }
+const example = "<App />";
+createRoot(document.getElementById("root")!).render(<CustomApp />);
+void example;
+`,
+    },
+    name: "a React string decoy beside a custom renderer",
+  },
+  {
+    entryPath: "src/main.ts",
+    expected: ["app.mount"],
+    files: {
+      "package.json": manifest({ vite: "latest", vue: "latest" }),
+      "pnpm-lock.yaml": "",
+      "src/main.ts": `import { createApp } from "vue";
+import App from "./App.vue";
+
+const app = createApp(App);
+app.mount("#app");
+`,
+    },
+    name: "an assigned Vue app instance",
+  },
+  {
+    entryPath: "src/main.ts",
+    expected: ["app.mount"],
+    files: {
+      "package.json": manifest({ vite: "latest", vue: "latest" }),
+      "pnpm-lock.yaml": "",
+      "src/main.ts": `import { createApp } from "vue";
+import App from "./App.vue";
+
+const example = \`
+createApp(App).mount("#app")
+\`;
+const app = createApp(App);
+app.mount("#app");
+void example;
+`,
+    },
+    name: "a Vue template-literal decoy",
+  },
+  {
+    entryPath: "src/main.ts",
+    expected: ["app.mount"],
+    files: {
+      "package.json": manifest({ vite: "latest", vue: "latest" }),
+      "pnpm-lock.yaml": "",
+      "src/main.ts": `import { createApp } from "vue";
+import App from "./App.vue";
+
+const backtickPattern = /\`/;
+const example = \`
+createApp(App).mount("#app")
+\`;
+const app = createApp(App);
+app.mount("#app");
+void backtickPattern;
+void example;
+`,
+    },
+    name: "a Vue regex-before-template decoy",
+  },
+  {
+    entryPath: "src/main.tsx",
+    expected: ["<aside>Unexpected sibling</aside>"],
+    files: {
+      "package.json": manifest({ react: "latest", vite: "latest" }),
+      "pnpm-lock.yaml": "",
+      "src/main.tsx": `import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import App from "./App";
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode><App /><aside>Unexpected sibling</aside></StrictMode>,
+);
+`,
+    },
+    name: "a React StrictMode root with an extra sibling",
+  },
+  {
+    entryPath: "src/main.tsx",
+    expected: ["<App />"],
+    files: {
+      "package.json": manifest({ react: "latest", vite: "latest" }),
+      "pnpm-lock.yaml": "",
+      "src/main.tsx": `import { createRoot } from "react-dom/client";
+function App() { return null; }
+createRoot(document.getElementById("root")).render(<App />);
+`,
+    },
+    name: "React App declared locally",
+  },
+  {
+    entryPath: "src/main.ts",
+    expected: [".use(openCookiePlugin)"],
+    files: {
+      "package.json": manifest({ vite: "latest", vue: "latest" }),
+      "pnpm-lock.yaml": "",
+      "src/main.ts": `import { createApp } from "vue";
+const App = {};
+createApp(App).mount("#app");
+`,
+    },
+    name: "Vue App declared locally",
+  },
 ];
 
 const legacyAstroConfig = `// opencookie:init
@@ -494,6 +607,223 @@ describe.each([
         ).resolves.toMatchObject({ status: "unchanged" });
       },
     );
+  },
+);
+
+const renderImport = 'import { createRoot } from "react-dom/client";\n';
+const appImport = 'import { createApp } from "vue";\n';
+const page = "<Component {...pageProps} locale={locale} />";
+const layoutStart = "export default function Layout({ children }) {";
+const pagesStart = "export default function App({ Component, pageProps }) {";
+const appBody = "<Providers><Header />{children}</Providers><Footer />";
+const pagesTree = `<Provider><Header />${page}</Provider>`;
+const wrap = (jsx: string) => `<OpenCookieRoot>${jsx}</OpenCookieRoot>`;
+
+interface ExistingEntry {
+  readonly path: string;
+  readonly dependencies: Readonly<Record<string, string>>;
+  readonly line: string;
+  readonly place: string;
+  readonly cases: readonly [string, string][];
+  readonly conflicts: readonly string[];
+  readonly manual: string;
+}
+
+describe.each<ExistingEntry>([
+  {
+    path: "src/main.tsx",
+    dependencies: { react: "latest", vite: "latest" },
+    line: 'import { OpenCookieRoot } from "./opencookie.js";',
+    place: "render",
+    cases: [
+      [
+        `${renderImport}createRoot(el).render(<BrowserRouter>\n\t<Routes />\n</BrowserRouter>);`,
+        "<BrowserRouter>\n\t<Routes />\n</BrowserRouter>",
+      ],
+      [
+        `${renderImport}const root = createRoot(el);\nroot.render(<RouterProvider router={router} />);`,
+        "<RouterProvider router={router} />",
+      ],
+      [
+        `${renderImport}createRoot(el).render(<><Header /><Main /></>);`,
+        "<><Header /><Main /></>",
+      ],
+    ],
+    conflicts: [
+      `${renderImport}createRoot(a).render(<A />); createRoot(b).render(<B />);`,
+      `${renderImport}const root = createRoot(el); root.render(<A />); root.render(<B />);`,
+      `${renderImport}start(() => createRoot(el).render(<A />));`,
+      `${renderImport}createRoot(el).render(<Other><OpenCookieRoot><A /></OpenCookieRoot></Other>);`,
+      `${renderImport}import { OpenCookieProvider as Root } from "@opencookie-dev/react"; createRoot(el).render(<Root><A /></Root>);`,
+    ],
+    manual: `${renderImport}start(() => createRoot(el).render(${wrap("<A />")}));`,
+  },
+  {
+    path: "src/main.ts",
+    dependencies: { vue: "latest", vite: "latest" },
+    line: 'import { initializeOpenCookie, openCookiePlugin } from "./opencookie.js";',
+    place: ".mount",
+    cases: [
+      [
+        `${appImport}createApp(Site).use(router).mount(target);`,
+        "createApp(Site)",
+      ],
+      [
+        `${appImport}const app = createApp(Shell, props)\napp.use(pinia)\napp.use(router).mount('#main')`,
+        "createApp(Shell, props)",
+      ],
+      [
+        `${appImport}const app = createApp(Root).use(store)\n// preserve\napp.mount(el);`,
+        "createApp(Root)",
+      ],
+    ],
+    conflicts: [
+      `${appImport}createApp(A).mount(a); createApp(B).mount(b);`,
+      `${appImport}const app = createApp(A); app.mount(a); app.mount(b);`,
+      `${appImport}const app = createApp(A); ready.then(() => app.mount(el));`,
+      `${appImport}const app = createApp(A); await ready; app.mount(el);`,
+      `${appImport}createApp(A).use(openCookiePlugin).mount(el);`,
+      `${appImport}createApp(A).mount(el); const initializeOpenCookie = start;`,
+    ],
+    manual: `${appImport}ready.then(() => { createApp(A).use(openCookiePlugin).mount(el); void initializeOpenCookie(); });`,
+  },
+  {
+    path: "app/layout.tsx",
+    dependencies: { next: "latest", react: "latest" },
+    line: 'import { OpenCookieRoot } from "./opencookie-provider";',
+    place: "<body>",
+    cases: [
+      [
+        `${layoutStart} return <html><body className={font}>\n\t${appBody}\n</body></html>; }`,
+        `\n\t${appBody}\n`,
+      ],
+      [
+        `export default ({children}) => <body><Shell>{children}</Shell></body>`,
+        "<Shell>{children}</Shell>",
+      ],
+    ],
+    conflicts: [
+      `${layoutStart} if (!children) return null; return <body>{children}</body>; }`,
+      `${layoutStart} return ok ? <body>{children}</body> : null; }`,
+      `${layoutStart} return <><body>{children}</body><body /></>; }`,
+      `${layoutStart} return <body>{children}{children}</body>; }`,
+      `${layoutStart} return <body>{ok && <Box>{children}</Box>}</body>; }`,
+    ],
+    manual: `${layoutStart} if (!children) return null; return <body>${wrap(appBody)}</body>; }`,
+  },
+  {
+    path: "pages/_app.tsx",
+    dependencies: { next: "latest", react: "latest" },
+    line: 'import { OpenCookieRoot } from "../opencookie-provider";',
+    place: "Component",
+    cases: [
+      [`${pagesStart} return (${pagesTree}); }`, pagesTree],
+      [
+        `export default ({ Component, pageProps }) => <>${page}<Footer /></>`,
+        `<>${page}<Footer /></>`,
+      ],
+    ],
+    conflicts: [
+      `${pagesStart} if (loading) return null; return ${page}; }`,
+      `${pagesStart} return ok ? ${page} : null; }`,
+      `${pagesStart} return <Provider>{ok && ${page}}</Provider>; }`,
+      `${pagesStart} return <>${page}${page}</>; }`,
+      `${pagesStart} return <Component />; }`,
+    ],
+    manual: `${pagesStart} if (loading) return null; return ${wrap(pagesTree)}; }`,
+  },
+])(
+  "$path in an existing project",
+  ({ path, dependencies, line, place, cases, conflicts, manual }) => {
+    const options = { projectRoot: "/app", yes: true };
+    const fixtureFor = (source: string) =>
+      fixturePorts({
+        "package.json": manifest(dependencies),
+        "pnpm-lock.yaml": "",
+        ...(path.startsWith("app/") ? { "app/page.tsx": "" } : {}),
+        [path]: source,
+      });
+
+    it.each(cases)(
+      "keeps the original bytes and wires once for %s",
+      async (source, target) => {
+        const crlf = (text: string) => text.replaceAll("\n", "\r\n");
+        const fixture = fixtureFor(crlf(source));
+        const marker = `// opencookie:init:import\n${line}\n// /opencookie:init:import\n`;
+        const wrapped =
+          path === "src/main.ts"
+            ? `${target}.use(openCookiePlugin)`
+            : path.startsWith("app/")
+              ? wrap(target)
+              : path.startsWith("pages/")
+                ? wrap(`\n      ${target}\n    `)
+                : wrap(`\n    ${target}\n  `);
+        const after =
+          source.replace(target, wrapped) +
+          (path === "src/main.ts" ? "\nvoid initializeOpenCookie();" : "");
+        await initializeProject(fixture.ports, options);
+        expect(fixture.files.get(path)).toBe(crlf(marker + after));
+        const snapshot = new Map(fixture.files);
+        expect((await initializeProject(fixture.ports, options)).status).toBe(
+          "unchanged",
+        );
+        expect(fixture.files).toEqual(snapshot);
+        expect(fixture.commands).toHaveLength(1);
+      },
+    );
+
+    it.each([
+      ...conflicts,
+      "export default (",
+      "const " +
+        (path === "src/main.ts" ? "openCookiePlugin" : "OpenCookieRoot") +
+        " = 1;\n" +
+        cases[0]?.[0],
+    ])("gives a specific hint before installation for %s", async (source) => {
+      const fixture = fixtureFor(source);
+      const snapshot = new Map(fixture.files);
+      const attempt = initializeProject(fixture.ports, options);
+      await expect(attempt).rejects.toThrow(CliConflictError);
+      const message = await attempt.catch((error: unknown) =>
+        error instanceof Error ? error.message : "",
+      );
+      for (const fragment of [
+        path,
+        line,
+        place,
+        "run init again",
+        path === "src/main.ts" ? ".use(openCookiePlugin)" : "<OpenCookieRoot>",
+      ]) {
+        expect(message).toContain(fragment);
+      }
+      expect(fixture.files).toEqual(snapshot);
+      expect(fixture.commands).toHaveLength(0);
+    });
+
+    it("accepts the hand edit from the hint and leaves it alone", async () => {
+      const fixture = fixtureFor(
+        manual
+          .replace(line, "")
+          .replaceAll(
+            /<\/?OpenCookieRoot>|\.use\(openCookiePlugin\)|void initializeOpenCookie\(\);/gu,
+            "",
+          ),
+      );
+      await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+        line,
+      );
+      const wired = `${line}\n${manual}`;
+      fixture.files.set(path, wired);
+      expect((await initializeProject(fixture.ports, options)).status).toBe(
+        "initialized",
+      );
+      expect(fixture.files.get(path)).toBe(wired);
+      expect((await initializeProject(fixture.ports, options)).status).toBe(
+        "unchanged",
+      );
+      expect(fixture.files.get(path)).toBe(wired);
+      expect(fixture.commands).toHaveLength(1);
+    });
   },
 );
 
@@ -1302,20 +1632,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 
   it.each([
     {
-      entryPath: "src/main.tsx",
-      files: {
-        "package.json": manifest({ react: "latest", vite: "latest" }),
-        "pnpm-lock.yaml": "",
-        "src/main.tsx": `import { createRoot } from "react-dom/client";
-function CustomApp() { return null; }
-const example = "<App />";
-createRoot(document.getElementById("root")!).render(<CustomApp />);
-void example;
-`,
-      },
-      name: "a React string decoy beside a custom renderer",
-    },
-    {
       entryPath: "src/main.ts",
       files: {
         "package.json": manifest({ vite: "latest", vue: "latest" }),
@@ -1377,58 +1693,6 @@ void example;
         "pnpm-lock.yaml": "",
       },
       name: "an Astro string decoy beside a custom config",
-    },
-    {
-      entryPath: "src/main.ts",
-      files: {
-        "package.json": manifest({ vite: "latest", vue: "latest" }),
-        "pnpm-lock.yaml": "",
-        "src/main.ts": `import { createApp } from "vue";
-import App from "./App.vue";
-
-const app = createApp(App);
-app.mount("#app");
-`,
-      },
-      name: "an assigned Vue app instance",
-    },
-    {
-      entryPath: "src/main.ts",
-      files: {
-        "package.json": manifest({ vite: "latest", vue: "latest" }),
-        "pnpm-lock.yaml": "",
-        "src/main.ts": `import { createApp } from "vue";
-import App from "./App.vue";
-
-const example = \`
-createApp(App).mount("#app")
-\`;
-const app = createApp(App);
-app.mount("#app");
-void example;
-`,
-      },
-      name: "a Vue template-literal decoy",
-    },
-    {
-      entryPath: "src/main.ts",
-      files: {
-        "package.json": manifest({ vite: "latest", vue: "latest" }),
-        "pnpm-lock.yaml": "",
-        "src/main.ts": `import { createApp } from "vue";
-import App from "./App.vue";
-
-const backtickPattern = /\`/;
-const example = \`
-createApp(App).mount("#app")
-\`;
-const app = createApp(App);
-app.mount("#app");
-void backtickPattern;
-void example;
-`,
-      },
-      name: "a Vue regex-before-template decoy",
     },
     {
       entryPath: "app/layout.tsx",
@@ -1753,21 +2017,6 @@ createRoot(document.getElementById("root")!).render(
 `,
       },
       name: "a conditional React render root",
-    },
-    {
-      files: {
-        "package.json": manifest({ react: "latest", vite: "latest" }),
-        "pnpm-lock.yaml": "",
-        "src/main.tsx": `import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import App from "./App";
-
-createRoot(document.getElementById("root")!).render(
-  <StrictMode><App /><aside>Unexpected sibling</aside></StrictMode>,
-);
-`,
-      },
-      name: "a React StrictMode root with an extra sibling",
     },
     {
       files: {
@@ -3036,17 +3285,6 @@ createRoot(document.getElementById("root")).render(<App />);
         "package.json": manifest({ react: "latest", vite: "latest" }),
         "pnpm-lock.yaml": "",
         "src/main.tsx": `import { createRoot } from "react-dom/client";
-function App() { return null; }
-createRoot(document.getElementById("root")).render(<App />);
-`,
-      },
-      name: "React App declared locally",
-    },
-    {
-      files: {
-        "package.json": manifest({ react: "latest", vite: "latest" }),
-        "pnpm-lock.yaml": "",
-        "src/main.tsx": `import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 function App() { return null; }
 createRoot(document.getElementById("root")).render(<App />);
@@ -3078,17 +3316,6 @@ createApp(App).mount("#app");
 `,
       },
       name: "Vue createApp imported from another module",
-    },
-    {
-      files: {
-        "package.json": manifest({ vite: "latest", vue: "latest" }),
-        "pnpm-lock.yaml": "",
-        "src/main.ts": `import { createApp } from "vue";
-const App = {};
-createApp(App).mount("#app");
-`,
-      },
-      name: "Vue App declared locally",
     },
     {
       files: {
