@@ -121,6 +121,42 @@ describe("createNodeFileSystem", () => {
     await expect(readFile(join(outside, "new.txt"), "utf8")).rejects.toThrow();
   });
 
+  it.each(["src/opencookie.js", "src/main.js"])(
+    "ignores a directory at %s during module lookup",
+    async (directory) => {
+      const project = await mkdtemp(join(tmpdir(), "entry-dir-"));
+      temporaryRoots.push(project);
+      await mkdir(join(project, directory), { recursive: true });
+      const note = join(project, directory, "README");
+      await writeFile(note, "notes");
+      await writeFile(
+        join(project, "package.json"),
+        JSON.stringify({ dependencies: { react: "latest", vite: "latest" } }),
+      );
+      await writeFile(join(project, "pnpm-lock.yaml"), "");
+      await writeFile(
+        join(project, "index.html"),
+        '<script type="module" src="/src/main"></script>',
+      );
+      await writeFile(
+        join(project, "src/main.tsx"),
+        'import { createRoot } from "react-dom/client";createRoot(el).render(<App/>);',
+      );
+      await initializeProject(
+        {
+          ...createNodeCliPorts(project),
+          writeLine: vi.fn(),
+          command: { run: vi.fn(() => Promise.resolve()) },
+        },
+        { projectRoot: project, yes: true },
+      );
+      expect(await readFile(note, "utf8")).toBe("notes");
+      expect(
+        await readFile(join(project, "src/opencookie.tsx"), "utf8"),
+      ).toContain("OpenCookieRoot");
+    },
+  );
+
   it("rejects a dangling generated-file symlink before commands or writes", async () => {
     const root = await mkdtemp(join(tmpdir(), "opencookie-cli-node-"));
     temporaryRoots.push(root);
