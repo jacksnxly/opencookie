@@ -1,4 +1,5 @@
 ---
+import { systemDarkCss, themeColors } from "../theme-tokens";
 import Arrow from "./Arrow.astro";
 import HeaderBar from "../../../docs/src/components/HeaderBar.astro";
 import MenuFrame from "../../../docs/src/components/MenuFrame.astro";
@@ -27,7 +28,9 @@ const picture = new URL("/preview.png", Astro.site);
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#fff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content={themeColors.dark} />
+    <meta name="theme-color" content={themeColors.light} />
+    <style is:inline set:html={systemDarkCss}></style>
     <ThemeProvider />
     {windowCss && <style is:inline set:html={windowCss}></style>}
     <title>{title}</title>
