@@ -213,6 +213,7 @@ export default function App({ Component, pageProps }: AppProps) {
       "public/opencookie-demo.js",
       "src/opencookie.client.ts",
       "src/opencookie.start.ts",
+      "src/opencookie.styles.ts",
     ],
     files: {
       "astro.config.mjs": `import { defineConfig } from "astro/config";
