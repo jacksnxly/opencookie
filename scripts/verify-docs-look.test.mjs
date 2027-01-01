@@ -105,7 +105,7 @@ ${demos.map((name) => '<div data-demo="' + name + '" data-state="asleep"></div>'
 ${fault.html ?? ""}</main>
 <dialog id="search" aria-label="Search"><input type="text" aria-label="Search"><a hidden href="/nuxt/">Nuxt</a><button id="more" hidden>Load more</button></dialog>
 <dialog data-menu aria-label="Menu"><nav>${["Guides", "Recipes", "Reference", "GitHub", "Nuxt"].map((name) => '<a href="/">' + name + "</a>").join("")}</nav></dialog>
-<dialog id="panel" class="oc-panel" aria-label="Settings"><p class="oc-meta" hidden>Privacy choices</p><fieldset><legend>Privacy choices</legend><p class="oc-purpose" style="border-radius:17.6px;corner-shape:superellipse(1.5)">Maps</p></fieldset><button class="oc-btn" data-oc-action="withdraw">Withdraw</button></dialog>
+<dialog id="panel" class="oc-panel" aria-label="Settings"><p class="oc-meta" hidden>Privacy choices</p><fieldset><legend>Privacy choices</legend><p class="oc-purpose" style="border-radius:17.6px;corner-shape:superellipse(1.5)">Maps</p><p class="oc-purpose" style="border-radius:17.6px;corner-shape:superellipse(1.5)">Ads</p></fieldset><button class="oc-btn" data-oc-action="withdraw">Withdraw</button></dialog>
 <script>
 const prior=JSON.parse(localStorage.getItem('opencookie.start-page') || 'null');
 if(prior?.schemaVersion===1 || (${Boolean(fault.invalidHint)} && prior))
@@ -335,6 +335,13 @@ for (const [name, width, fault, detail, examine] of [
     boxes,
   ],
   [
+    "percentage button corner",
+    390,
+    { css: "#settings{border-top-right-radius:17.6%}" },
+    /stretched corner 17\.6%, #settings/,
+    boxes,
+  ],
+  [
     "button among the search results",
     390,
     { css: "#more{border-radius:3px}" },
@@ -382,6 +389,16 @@ for (const [name, width, fault, detail, examine] of [
     390,
     { css: "#panel .oc-btn{border-radius:10.4px}" },
     /settings buttons 10.4px .* should have the same corner as the answers 17.6px/,
+    async (page) => {
+      await page.locator("#settings").click();
+      return check.settingsCorner(page);
+    },
+  ],
+  [
+    "settings rows after the first",
+    390,
+    { css: "#panel .oc-purpose:last-of-type{border-radius:10.4px!important}" },
+    /settings rows 10.4px .* should have the same corner as the buttons 17.6px/,
     async (page) => {
       await page.locator("#settings").click();
       return check.settingsCorner(page);
@@ -535,6 +552,14 @@ test("the desktop breakpoint detects a height change in just the middle card", a
   const { issues } = await visit(browser, server.origin, "start", "light", 960);
   assert.match(issues.join("\n"), /jump height.*\.demo-consent/u);
   assert.doesNotMatch(issues.join("\n"), /jump height.*\[data-stage\]/u);
+});
+
+test("the search results are checked at every width", async () => {
+  await writePages({
+    css: "@media(width:320px){#more{border-radius:3px}}",
+  });
+  const { issues } = await visit(browser, server.origin, "start", "light", 320);
+  assert.match(issues.join("\n"), /button corner 3px .*, #more/);
 });
 
 test("late failures must leave the returning stage in place", async () => {
