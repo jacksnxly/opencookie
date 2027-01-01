@@ -376,6 +376,59 @@ describe.each([
       await expectConflict(managed.replace(others, manual));
     });
 
+    it("accepts type imports from the adapter, also in a config wired earlier", async () => {
+      for (const types of [
+        `import type { Options } from "@opencookie-dev/${framework}";\n`,
+        `import { type Options } from "@opencookie-dev/${framework}";\n`,
+      ]) {
+        for (const source of [list(others), config("other: true")]) {
+          const fresh = fixtureFor(types + source);
+          await initializeProject(fresh.ports, options);
+          expect(fresh.files.get(path)).toContain(entry);
+
+          const wired = fixtureFor(source);
+          await initializeProject(wired.ports, options);
+          const withTypes = types + (wired.files.get(path) ?? "");
+          wired.files.set(path, withTypes);
+          await expect(
+            initializeProject(wired.ports, options),
+          ).resolves.toMatchObject({ status: "unchanged" });
+          expect(wired.files.get(path)).toBe(withTypes);
+        }
+      }
+    });
+
+    it("refuses an entry that reaches the list through a variable", async () => {
+      const name = `"@opencookie-dev/${framework}"`;
+      await expectConflict(`const consent = [${name}];\n${list("...consent")}`);
+      await expectConflict(
+        `const name = ${name};\nconst { default: consent } = await import(name);\n${list("consent({})")}`,
+      );
+    });
+
+    it("accepts a quoted property name", async () => {
+      const fixture = fixtureFor(config(`"${key}": [${others}],`));
+      await initializeProject(fixture.ports, options);
+      expect(fixture.files.get(path)).toBe(
+        addedImport + config(`"${key}": [${marked("    ")}\n    ${others}],`),
+      );
+      await expect(
+        initializeProject(fixture.ports, options),
+      ).resolves.toMatchObject({ status: "unchanged" });
+    });
+
+    it("keeps a hashbang on the first line and refuses what it cannot parse afterwards", async () => {
+      const hashbang = "#!/usr/bin/env node\n";
+      const fixture = fixtureFor(hashbang + list(others));
+      await initializeProject(fixture.ports, options);
+      expect(fixture.files.get(path)).toBe(
+        hashbang + addedImport + list(`${marked("    ")}\n    ${others}`),
+      );
+      if (framework === "astro") {
+        await expectConflict(`"text"\n  .trim();\n${list(others)}`);
+      }
+    });
+
     it("refuses damaged markers, changed entries and markers on another list", async () => {
       const fixture = fixtureFor(list(others));
       await initializeProject(fixture.ports, options);
