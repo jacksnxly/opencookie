@@ -731,7 +731,7 @@ function validateExistingMarker(
   expectedFragments: Readonly<
     Record<string, string | ((block: string) => boolean)>
   >,
-  validateWiring: () => boolean,
+  validateWiring: (ranges: ReadonlyMap<string, SourceRange>) => boolean,
 ): boolean {
   const markers = sourceMarkers(path, content);
   if (markers.length === 0) return false;
@@ -776,7 +776,7 @@ function validateExistingMarker(
       throw new CliConflictError([path]);
     }
   }
-  if (validateWiring()) return true;
+  if (validateWiring(ownedRanges)) return true;
   throw new CliConflictError([path]);
 }
 
@@ -1596,6 +1596,10 @@ function staticPropertyKey(property: SyntaxNode): string | undefined {
   if (property["computed"] !== true) {
     return identifierName(key) ?? literalString(key);
   }
+  return staticString(key);
+}
+
+function staticString(key: SyntaxNode | undefined): string | undefined {
   const literal = literalString(key);
   if (literal !== undefined) return literal;
   if (key?.type !== "TemplateLiteral") return undefined;
@@ -2799,7 +2803,8 @@ function prependJavaScriptIntegration(
   if (foundDirective) {
     insertionIndex = candidateIndex;
   }
-  const marker = `// opencookie:init:import\n${importLine}\n// /opencookie:init:import\n`;
+  const lineBreak = content.includes("\r\n") ? "\r\n" : "\n";
+  const marker = `// opencookie:init:import${lineBreak}${importLine}${lineBreak}// /opencookie:init:import${lineBreak}`;
   return `${content.slice(0, insertionIndex)}${marker}${content.slice(insertionIndex)}`;
 }
 
@@ -3070,6 +3075,163 @@ async function nextPagesWiring(
   };
 }
 
+function insertConfigItem(
+  content: string,
+  container: SyntaxNode,
+  item: string,
+): string {
+  const start = container.start + 1;
+  const lineBreak = content.includes("\r\n") ? "\r\n" : "\n";
+  const prefix = content.slice(
+    content.lastIndexOf("\n", container.start) + 1,
+    start,
+  );
+  const base = /^[\t ]*/u.exec(prefix)?.[0] ?? "";
+  const rest = content.slice(start, container.end);
+  const nextIndent = /^[\t ]*\r?\n([\t ]*)\S/u.exec(rest)?.[1];
+  const unit = base || "  ";
+  const indent =
+    nextIndent && nextIndent.length > base.length ? nextIndent : base + unit;
+  const suffix = /^[\t ]*\r?\n/u.test(rest)
+    ? ""
+    : lineBreak +
+      (rest.startsWith("]") || rest.startsWith("}") ? base : indent);
+  const block = [
+    "",
+    `${indent}// opencookie:init:config`,
+    `${indent}${item},`,
+    `${indent}// /opencookie:init:config`,
+  ].join(lineBreak);
+  return spliceNode(content, { start, end: start }, block + suffix);
+}
+
+function assertNoOtherIntegration(
+  path: string,
+  parsed: ParsedJavaScript,
+  adapter: string,
+  list: SyntaxNode | undefined,
+  ownedEntry: SyntaxNode | undefined,
+  ownedImport: SourceRange | undefined,
+): void {
+  for (const { node } of parsed.nodes) {
+    if (ownedEntry && rangeContains(ownedEntry, node.start, node.end)) continue;
+    if (ownedImport && rangeContains(ownedImport, node.start, node.end))
+      continue;
+    if (
+      staticString(childNode(node, "source")) === adapter ||
+      (node.type === "CallExpression" &&
+        identifierName(childNode(node, "callee")) === "require" &&
+        staticString(callArguments(node)[0]) === adapter)
+    ) {
+      throw new CliConflictError([path]);
+    }
+    if (!list || !rangeContains(list, node.start, node.end)) continue;
+    if (
+      staticString(node) === adapter ||
+      (adapter === "@opencookie-dev/astro" &&
+        node.type === "CallExpression" &&
+        identifierName(childNode(node, "callee")) === "openCookie")
+    ) {
+      throw new CliConflictError([path]);
+    }
+  }
+}
+
+function configListWiring(
+  path: string,
+  content: string,
+  framework: "nuxt" | "astro",
+): WiringChanges {
+  const astro = framework === "astro";
+  const key = astro ? "integrations" : "modules";
+  const entry = astro
+    ? 'openCookie({ entrypoint: "/src/opencookie.client.ts" })'
+    : '["@opencookie-dev/nuxt", { storeModule: "~~/opencookie-store" }]';
+  const generatedProperty = `${key}: [${entry}]`;
+  const importLine = 'import openCookie from "@opencookie-dev/astro";';
+  const migrated = astro
+    ? migrateLegacyAstroWiring(path, content, importLine, generatedProperty)
+    : undefined;
+  const source = migrated ?? content;
+  const parsed = parseJavaScript(path, source);
+  if (astro && !hasNamedImport(parsed, "astro/config", "defineConfig")) {
+    throw new CliConflictError([path]);
+  }
+  const object = directDefaultObjectConfig(
+    path,
+    parsed,
+    astro ? "defineConfig" : "defineNuxtConfig",
+  );
+  const property = targetConfigProperty(path, object, key);
+  const list = property && childNode(property, "value");
+  if (
+    property &&
+    (property["computed"] ||
+      property["shorthand"] ||
+      identifierName(childNode(property, "key")) !== key ||
+      list?.type !== "ArrayExpression")
+  ) {
+    throw new CliConflictError([path]);
+  }
+
+  // Keep the actual first slot. Filtering out holes could accept a displaced entry.
+  const elements = list?.["elements"];
+  const first =
+    Array.isArray(elements) && isSyntaxNode(elements[0])
+      ? elements[0]
+      : undefined;
+  const adapter = `@opencookie-dev/${framework}`;
+  const wholeProperty =
+    property !== undefined &&
+    source.slice(property.start, property.end) === generatedProperty;
+  const item = wholeProperty ? generatedProperty : entry;
+  const managed = validateExistingMarker(
+    path,
+    source,
+    { config: `${item},`, ...(astro ? { import: importLine } : {}) },
+    (ranges) => {
+      const owned = wholeProperty ? property : first;
+      const configRange = ranges.get("config");
+      if (
+        !owned ||
+        !configRange ||
+        !rangeContains(configRange, owned.start, owned.end) ||
+        source.slice(owned.start, owned.end) !== item
+      )
+        return false;
+      assertNoOtherIntegration(
+        path,
+        parsed,
+        adapter,
+        list,
+        first,
+        ranges.get("import"),
+      );
+      return (
+        !astro ||
+        (hasDefaultImport(parsed, adapter, "openCookie") &&
+          hasExclusiveModuleBinding(parsed, "openCookie"))
+      );
+    },
+  );
+  if (managed) {
+    return {
+      edits: migrated === undefined ? [] : [edit(path, content, migrated)],
+      files: [],
+    };
+  }
+  if (astro) assertBindingsAvailable(path, parsed, ["openCookie"]);
+  assertNoOtherIntegration(path, parsed, adapter, list, undefined, undefined);
+  const transformed =
+    list === undefined
+      ? insertConfigItem(content, object, generatedProperty)
+      : insertConfigItem(content, list, entry);
+  const result = astro
+    ? prependJavaScriptIntegration(transformed, importLine)
+    : transformed;
+  return { edits: [edit(path, content, result)], files: [] };
+}
+
 async function nuxtWiring(fileSystem: FileSystemPort): Promise<WiringChanges> {
   const path = await findExistingPath(fileSystem, [
     "nuxt.config.ts",
@@ -3078,40 +3240,7 @@ async function nuxtWiring(fileSystem: FileSystemPort): Promise<WiringChanges> {
   ]);
   if (path === undefined) throw new CliConflictError(["nuxt.config.ts"]);
   const content = await fileSystem.readFile(path);
-  const generatedProperty =
-    'modules: [["@opencookie-dev/nuxt", { storeModule: "~~/opencookie-store" }]]';
-  if (
-    validateExistingMarker(
-      path,
-      content,
-      { config: `${generatedProperty},` },
-      () => {
-        const parsed = parseJavaScript(path, content);
-        const object = directDefaultObjectConfig(
-          path,
-          parsed,
-          "defineNuxtConfig",
-        );
-        const property = targetConfigProperty(path, object, "modules");
-        return (
-          property !== undefined &&
-          content.slice(property.start, property.end) === generatedProperty
-        );
-      },
-    )
-  )
-    return { edits: [], files: [] };
-  const parsed = parseJavaScript(path, content);
-  const object = directDefaultObjectConfig(path, parsed, "defineNuxtConfig");
-  if (targetConfigProperty(path, object, "modules") !== undefined) {
-    throw new CliConflictError([path]);
-  }
-  const transformed = spliceNode(
-    content,
-    { end: object.start + 1, start: object.start + 1 },
-    `\n  // opencookie:init:config\n  ${generatedProperty},\n  // /opencookie:init:config\n`,
-  );
-  return { edits: [edit(path, content, transformed)], files: [] };
+  return configListWiring(path, content, "nuxt");
 }
 
 async function svelteWiring(
@@ -3255,7 +3384,7 @@ function migrateLegacyAstroWiring(
   ) {
     return undefined;
   }
-  const migrated = content
+  return content
     .replace(
       legacyImportBlock,
       `// opencookie:init:import\n${importLine}\n// /opencookie:init:import`,
@@ -3264,37 +3393,6 @@ function migrateLegacyAstroWiring(
       legacyConfigBlock,
       `// opencookie:init:config\n  ${generatedProperty},\n  // /opencookie:init:config`,
     );
-  validateExistingMarker(
-    path,
-    migrated,
-    { config: `${generatedProperty},`, import: importLine },
-    () => {
-      const migratedParsed = parseJavaScript(path, migrated);
-      const migratedObject = directDefaultObjectConfig(
-        path,
-        migratedParsed,
-        "defineConfig",
-      );
-      const migratedProperty = targetConfigProperty(
-        path,
-        migratedObject,
-        "integrations",
-      );
-      return (
-        hasNamedImport(migratedParsed, "astro/config", "defineConfig") &&
-        hasDefaultImport(
-          migratedParsed,
-          "@opencookie-dev/astro",
-          "openCookie",
-        ) &&
-        hasExclusiveModuleBinding(migratedParsed, "openCookie") &&
-        migratedProperty !== undefined &&
-        migrated.slice(migratedProperty.start, migratedProperty.end) ===
-          generatedProperty
-      );
-    },
-  );
-  return migrated;
 }
 
 async function astroWiring(fileSystem: FileSystemPort): Promise<WiringChanges> {
@@ -3305,57 +3403,7 @@ async function astroWiring(fileSystem: FileSystemPort): Promise<WiringChanges> {
   ]);
   if (path === undefined) throw new CliConflictError(["astro.config.mjs"]);
   const content = await fileSystem.readFile(path);
-  const importLine = 'import openCookie from "@opencookie-dev/astro";';
-  const generatedProperty =
-    'integrations: [openCookie({ entrypoint: "/src/opencookie.client.ts" })]';
-  const legacyMigration = migrateLegacyAstroWiring(
-    path,
-    content,
-    importLine,
-    generatedProperty,
-  );
-  if (legacyMigration !== undefined) {
-    return {
-      edits: [edit(path, content, legacyMigration)],
-      files: [],
-    };
-  }
-  if (
-    validateExistingMarker(
-      path,
-      content,
-      { config: `${generatedProperty},`, import: importLine },
-      () => {
-        const parsed = parseJavaScript(path, content);
-        const object = directDefaultObjectConfig(path, parsed, "defineConfig");
-        const property = targetConfigProperty(path, object, "integrations");
-        return (
-          hasNamedImport(parsed, "astro/config", "defineConfig") &&
-          hasDefaultImport(parsed, "@opencookie-dev/astro", "openCookie") &&
-          hasExclusiveModuleBinding(parsed, "openCookie") &&
-          property !== undefined &&
-          content.slice(property.start, property.end) === generatedProperty
-        );
-      },
-    )
-  )
-    return { edits: [], files: [] };
-  const parsed = parseJavaScript(path, content);
-  if (!hasNamedImport(parsed, "astro/config", "defineConfig")) {
-    throw new CliConflictError([path]);
-  }
-  assertBindingsAvailable(path, parsed, ["openCookie"]);
-  const object = directDefaultObjectConfig(path, parsed, "defineConfig");
-  if (targetConfigProperty(path, object, "integrations") !== undefined) {
-    throw new CliConflictError([path]);
-  }
-  let transformed = spliceNode(
-    content,
-    { end: object.start + 1, start: object.start + 1 },
-    `\n  // opencookie:init:config\n  ${generatedProperty},\n  // /opencookie:init:config\n`,
-  );
-  transformed = prependJavaScriptIntegration(transformed, importLine);
-  return { edits: [edit(path, content, transformed)], files: [] };
+  return configListWiring(path, content, "astro");
 }
 
 async function plainHtmlWiring(
