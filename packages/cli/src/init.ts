@@ -16,6 +16,12 @@ import {
   mixedRouterAdvice,
   nextRouterPaths,
 } from "./detect.js";
+import {
+  earlierGeneratedFiles,
+  INIT_RECORD_PATH,
+  initRecord,
+  checkFiles,
+} from "./init-record.js";
 import { PathOutsideProjectError } from "./project-paths.js";
 import {
   parseTemplate,
@@ -3784,36 +3790,14 @@ async function prepareInitialization(
   }
   // Write the choice before shared files so a retry can recover it.
   const generated = [...integration, ...common, ...wiring.files];
-  // The stylesheet is editable and may be removed. Earlier records that
-  // listed one retain that original path even after a manual switch.
-  const earlierAssets = [...recorded].filter(
-    (path) =>
-      (plain &&
-        /^vendor\/opencookie\/(?:panel|soft|minimal)\.css$/u.test(path)) ||
-      (oldAstro && path === "src/opencookie.start.ts"),
+  const marker = initRecord(
+    framework,
+    packages,
+    generated,
+    wiring.managedPaths,
+    recorded,
+    oldAstro,
   );
-  const generatedPaths = [
-    ...new Set([
-      ...generated
-        .map((file) => file.path)
-        .filter((path) => !path.endsWith(".css")),
-      ...earlierAssets,
-      ...(wiring.managedPaths ?? []),
-    ]),
-  ].sort();
-  const marker: GeneratedFile = {
-    content: `${JSON.stringify(
-      {
-        files: [".opencookie-init.json", ...generatedPaths],
-        framework,
-        packages,
-        schemaVersion: 1,
-      },
-      undefined,
-      2,
-    )}\n`,
-    path: ".opencookie-init.json",
-  };
   const files = Object.freeze([marker, ...generated]);
 
   const nextSteps = [
@@ -3843,29 +3827,6 @@ async function prepareInitialization(
     recorded,
     retainedEntry: !recorded.size && previous && !plain ? entry : undefined,
   };
-}
-
-const INIT_RECORD_PATH = ".opencookie-init.json";
-
-/** The files an earlier init recorded creating, if it left a readable record. */
-async function earlierGeneratedFiles(
-  fileSystem: FileSystemPort,
-): Promise<ReadonlySet<string>> {
-  try {
-    if (!(await fileSystem.exists(INIT_RECORD_PATH))) return new Set();
-    const record = JSON.parse(await fileSystem.readFile(INIT_RECORD_PATH)) as {
-      files?: unknown;
-    } | null;
-    return new Set(
-      Array.isArray(record?.files)
-        ? record.files.filter(
-            (file): file is string => typeof file === "string",
-          )
-        : [],
-    );
-  } catch {
-    return new Set();
-  }
 }
 
 /** Applies a fully preflighted plan and never overwrites differing files. @public */
@@ -3899,59 +3860,11 @@ async function initializeProjectWhileLocked(
   );
   if (!prepared) return { status: "cancelled" };
   const { plan, template } = prepared;
-  const missing: GeneratedFile[] = [];
-  const conflicts: string[] = [];
-  // Files an earlier init created belong to the operator from then on: the
-  // next steps ask them to edit the policy, and policy install rewrites it.
-  const generatedEarlier = prepared.recorded;
-
-  for (const file of plan.files) {
-    let fileExists: boolean;
-    try {
-      fileExists = await ports.fileSystem.exists(file.path);
-    } catch {
-      conflicts.push(file.path);
-      continue;
-    }
-    if (!fileExists) {
-      missing.push(file);
-    } else {
-      try {
-        if (
-          (await ports.fileSystem.readFile(file.path)) !== file.content &&
-          !(file.path !== INIT_RECORD_PATH && generatedEarlier.has(file.path))
-        ) {
-          conflicts.push(file.path);
-        }
-      } catch {
-        conflicts.push(file.path);
-      }
-    }
-  }
-  for (const candidate of plan.edits) {
-    let candidateExists: boolean;
-    try {
-      candidateExists = await ports.fileSystem.exists(candidate.path);
-    } catch {
-      conflicts.push(candidate.path);
-      continue;
-    }
-    if (!candidateExists) {
-      conflicts.push(candidate.path);
-      continue;
-    }
-    try {
-      if (
-        (await ports.fileSystem.readFile(candidate.path)) !==
-        candidate.expectedContent
-      ) {
-        conflicts.push(candidate.path);
-      }
-    } catch {
-      conflicts.push(candidate.path);
-    }
-  }
-
+  const { missing, conflicts } = await checkFiles(
+    ports.fileSystem,
+    plan,
+    prepared.recorded,
+  );
   if (conflicts.length > 0) throw new CliConflictError(conflicts.sort());
   const notice = plan.nextSteps.find((step) =>
     step.startsWith("Kept your own wiring in "),
