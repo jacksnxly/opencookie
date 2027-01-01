@@ -1546,6 +1546,16 @@ async function proveGeneratedStarterSurface(
     hostControl.textContent = "DX host control";
     globalThis.document.body.append(hostControl);
     const styles = [...globalThis.document.querySelectorAll("style")];
+    // Browsers serialise a relative colour as lab(). Compare what they paint.
+    const painted = (color) => {
+      const context = globalThis.document
+        .createElement("canvas")
+        .getContext("2d");
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+      return `rgb(${red}, ${green}, ${blue})`;
+    };
     return {
       accentToken: globalThis
         .getComputedStyle(root)
@@ -1553,7 +1563,7 @@ async function proveGeneratedStarterSurface(
         .trim(),
       acceptAllBackground:
         globalThis.getComputedStyle(acceptAll).backgroundColor,
-      acceptAllColor: globalThis.getComputedStyle(acceptAll).color,
+      acceptAllColor: painted(globalThis.getComputedStyle(acceptAll).color),
       consumerRulePrecedesLibrary:
         styles.indexOf(consumerStyle) < styles.indexOf(libraryStyle),
       pillHeight:
@@ -1570,7 +1580,7 @@ async function proveGeneratedStarterSurface(
         .replace(/\s/gu, ""),
       rejectAllBackground:
         globalThis.getComputedStyle(rejectAll).backgroundColor,
-      rejectAllColor: globalThis.getComputedStyle(rejectAll).color,
+      rejectAllColor: painted(globalThis.getComputedStyle(rejectAll).color),
       settingsBackground: globalThis.getComputedStyle(settings).backgroundColor,
       settingsColor: globalThis.getComputedStyle(settings).color,
     };
