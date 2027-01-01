@@ -162,3 +162,44 @@ test("plants leave the page's own decision the only one the store and the server
   expect(read.permittedPurposeIds).toEqual([]);
   expect(read.cookieNames.filter((name) => name === KEY)).toHaveLength(1);
 });
+
+// This HTTPS route loads the built drop-in with the default Web Storage port.
+test("a refusal cookie survives a later local grant and applies again after eviction", async ({
+  page,
+  context,
+}) => {
+  const fallback = "__Host-opencookie-refusal.opencookie.consent";
+  const cookie = async () =>
+    (await cookiesForApp(context)).find((item) => item.name === fallback);
+  await page.goto(APP + "/__ads-data-redaction");
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key === "opencookie.consent")
+        throw new DOMException("Full", "QuotaExceededError");
+      write.call(this, key, value);
+    };
+  });
+  await page.getByRole("button", { name: "Reject all" }).click();
+  await expect.poll(cookie).toMatchObject({ secure: true, path: "/" });
+  const refusal = await cookie();
+  expect(decodeURIComponent(refusal?.value ?? "")).toContain('"reject-all"');
+  await page.reload();
+  const choices = page.getByRole("button", { name: "Privacy choices" });
+  await choices.click();
+  await page.getByRole("button", { name: "Accept all" }).click();
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("opencookie.consent")))
+    .toContain('"accept-all"');
+  await page.reload();
+  await expect(choices).toBeVisible();
+  expect(await cookie()).toEqual(refusal);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(choices).toBeVisible();
+  await expect(page.locator(".oc-bar")).toBeHidden();
+  expect(
+    await page.evaluate(() => localStorage.getItem("opencookie.consent")),
+  ).toBeNull();
+  expect(await cookie()).toEqual(refusal);
+});
