@@ -253,3 +253,25 @@ describe("detectFramework", () => {
     },
   );
 });
+
+it.each([
+  [
+    { "package.json": packageJson({ next: "latest" }) },
+    "Run init from the directory containing app/ or pages/.",
+  ],
+  [
+    {
+      "package.json": packageJson({ vite: "8", react: "19" }, "pnpm@11"),
+      "package-lock.json": "",
+    },
+    "Make packageManager and the lockfile agree, then run init again.",
+  ],
+])("gives a way out for %j", async (files, advice) => {
+  const fs = memoryFileSystem(files);
+  await expect(
+    Promise.all([
+      detectFramework(fs, "/app"),
+      detectPackageManager(fs, "/app"),
+    ]),
+  ).rejects.toThrow(advice);
+});
