@@ -10,7 +10,11 @@ import type {
   PackageManager,
   SupportedFramework,
 } from "./contracts.js";
-import { detectFramework, detectPackageManager } from "./detect.js";
+import {
+  detectFramework,
+  detectPackageManager,
+  packageManagerLockfiles,
+} from "./detect.js";
 import { PathOutsideProjectError } from "./project-paths.js";
 import { PUBLISHED_LOADERS } from "./published-loaders.js";
 
@@ -3706,6 +3710,30 @@ function dropOneTrailingPeriod(message: string): string {
   return message.endsWith(".") ? message.slice(0, -1) : message;
 }
 
+async function installFiles(
+  fs: FileSystemPort,
+  manager: PackageManager,
+): Promise<Map<string, string | undefined>> {
+  const snapshot = new Map<string, string | undefined>();
+  const paths = [
+    "package.json",
+    ...packageManagerLockfiles
+      .filter(([, name]) => name === manager)
+      .map(([path]) => path),
+  ];
+  for (const path of paths) {
+    try {
+      snapshot.set(
+        path,
+        (await fs.exists(path)) ? await fs.readFile(path) : undefined,
+      );
+    } catch {
+      // An unreadable lockfile should never hide the package manager's error.
+    }
+  }
+  return snapshot;
+}
+
 async function initializeProjectWhileLocked(
   ports: CliPorts,
   options: InitializeProjectOptions,
@@ -3789,6 +3817,8 @@ async function initializeProjectWhileLocked(
   }
 
   if (plan.installCommand !== undefined) {
+    const manager = plan.packageManager;
+    const before = await installFiles(ports.fileSystem, manager);
     try {
       await ports.command.run(
         plan.installCommand.command,
@@ -3799,14 +3829,27 @@ async function initializeProjectWhileLocked(
       const original = dropOneTrailingPeriod(
         error instanceof Error ? error.message : String(error),
       );
+      const after = await installFiles(ports.fileSystem, manager);
+      const changed = [...before.keys()].filter(
+        (path) => after.has(path) && after.get(path) !== before.get(path),
+      );
+      const writes =
+        changed.length === 0
+          ? "Init wrote nothing."
+          : `Init wrote nothing, but ${manager} changed ${changed.join(" and ")}.`;
       const remainder =
-        missing.length === 0
-          ? "Fix the install and run init again to finish."
-          : `Fix the install and run init again; it then creates ${missing
-              .map((file) => file.path)
-              .sort()
-              .join(", ")}.`;
-      throw new Error(`${original}. Init wrote nothing. ${remainder}`, {
+        manager === "pnpm" &&
+        /ignored (?:build scripts|builds)|ERR_PNPM_IGNORED_BUILDS|approve-builds/iu.test(
+          original,
+        )
+          ? "Run pnpm approve-builds, then run init again."
+          : missing.length === 0
+            ? "Fix the install and run init again to finish."
+            : `Fix the install and run init again; it then creates ${missing
+                .map((file) => file.path)
+                .sort()
+                .join(", ")}.`;
+      throw new Error(`${original}. ${writes} ${remainder}`, {
         cause: error,
       });
     }

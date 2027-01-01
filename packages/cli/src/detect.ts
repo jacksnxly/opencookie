@@ -83,7 +83,7 @@ function dependencyMap(
   return { ...manifest?.devDependencies, ...manifest?.dependencies };
 }
 
-const packageManagerLockfiles = [
+export const packageManagerLockfiles = [
   ["pnpm-lock.yaml", "pnpm"],
   ["package-lock.json", "npm"],
   ["npm-shrinkwrap.json", "npm"],
