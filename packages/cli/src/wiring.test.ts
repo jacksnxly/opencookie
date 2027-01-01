@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   CliConflictError,
   initializeProject,
+  runDoctor,
   type CliPorts,
   type FileSystemPort,
 } from "./index.js";
@@ -246,6 +247,187 @@ export default function App({ Component, pageProps }: AppProps) {
   );
 }
 `;
+
+describe.each([
+  {
+    framework: "nuxt",
+    define: "defineNuxtConfig",
+    key: "modules",
+    entry: '["@opencookie-dev/nuxt", { storeModule: "~~/opencookie-store" }]',
+    others: '"@nuxt/image", "@nuxt/ui"',
+    imports: "",
+    addedImport: "",
+    manual: '"@opencookie-dev/nuxt"',
+  },
+  {
+    framework: "astro",
+    define: "defineConfig",
+    key: "integrations",
+    entry: 'openCookie({ entrypoint: "/src/opencookie.client.ts" })',
+    others: "react(), sitemap()",
+    imports: 'import { defineConfig } from "astro/config";\n',
+    addedImport:
+      '// opencookie:init:import\nimport openCookie from "@opencookie-dev/astro";\n// /opencookie:init:import\n',
+    manual: "openCookie({})",
+  },
+])(
+  "$framework config lists",
+  ({ framework, define, key, entry, others, imports, addedImport, manual }) => {
+    const options = { projectRoot: "/app", yes: true };
+    const path = `${framework}.config.ts`;
+    const config = (properties: string) =>
+      `${imports}export default ${define}({\n  ${properties}\n});\n`;
+    const list = (items: string) => config(`${key}: [${items}],`);
+    const fixtureFor = (source: string, file = path) =>
+      fixturePorts({
+        [file]: source,
+        "package.json": manifest({ [framework]: "4.5.2" }),
+        "pnpm-lock.yaml": "",
+      });
+    const marked = (indent: string) =>
+      `\n${indent}// opencookie:init:config\n${indent}${entry},\n${indent}// /opencookie:init:config`;
+
+    it("inserts only the marked first element and required import", async () => {
+      const fixture = fixtureFor(list(others));
+      await initializeProject(fixture.ports, options);
+      expect(fixture.files.get(path)).toBe(
+        addedImport + list(`${marked("    ")}\n    ${others}`),
+      );
+    });
+
+    it.each([
+      "",
+      "/* before */ item,",
+      "\n    // keep\n    ...extras, enabled && plugin(),\n  ",
+    ])("preserves the original list bytes for [%s]", async (items) => {
+      const fixture = fixtureFor(list(items));
+      await initializeProject(fixture.ports, options);
+      const result = fixture.files.get(path) ?? "";
+      const suffix = items.startsWith("\n")
+        ? ""
+        : items === ""
+          ? "\n  "
+          : "\n    ";
+      expect(result).toBe(addedImport + list(marked("    ") + suffix + items));
+      await expect(
+        initializeProject(fixture.ports, options),
+      ).resolves.toMatchObject({ status: "unchanged" });
+    });
+
+    it("preserves tabs, comments and CRLF including the import", async () => {
+      const source = list("\n\t\t// first\n\t\titem,\n\t").replace("  ", "\t");
+      const crlf = (text: string) => text.replaceAll("\n", "\r\n");
+      const fixture = fixtureFor(crlf(source));
+      await initializeProject(fixture.ports, options);
+      expect(fixture.files.get(path)).toBe(
+        crlf(addedImport + source.replace("[", "[" + marked("\t\t"))),
+      );
+    });
+
+    it("recognizes the exact entry and the earlier whole property on rerun", async () => {
+      for (const source of [list(others), config("other: true")]) {
+        const fixture = fixtureFor(source);
+        await initializeProject(fixture.ports, options);
+        const before = new Map(fixture.files);
+        await expect(
+          initializeProject(fixture.ports, options),
+        ).resolves.toMatchObject({ status: "unchanged" });
+        expect(fixture.files).toEqual(before);
+        expect(fixture.commands).toHaveLength(1);
+      }
+    });
+
+    async function expectConflict(source: string) {
+      const fixture = fixtureFor(source);
+      const before = new Map(fixture.files);
+      await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+        CliConflictError,
+      );
+      expect(fixture.files).toEqual(before);
+      expect(fixture.commands).toHaveLength(0);
+    }
+
+    it.each(["items", "getItems()", "[item].filter(Boolean)"])(
+      "refuses a list expression %s",
+      async (value) => {
+        await expectConflict(config(`${key}: ${value}`));
+      },
+    );
+
+    it("refuses shorthand, computed and duplicate properties", async () => {
+      for (const property of [
+        key,
+        `["${key}"]: []`,
+        `${key}: [], ${key}: []`,
+      ]) {
+        await expectConflict(config(property));
+      }
+    });
+
+    it("refuses unmanaged entries before and after init", async () => {
+      await expectConflict(list(manual));
+      await expectConflict(list(entry));
+      await expectConflict(
+        `import custom from "@opencookie-dev/${framework}";\n${list("custom()")}`,
+      );
+      const fixture = fixtureFor(list(others));
+      await initializeProject(fixture.ports, options);
+      const managed = fixture.files.get(path) ?? "";
+      await expectConflict(managed.replace(others, manual));
+    });
+
+    it("refuses damaged markers, changed entries and markers on another list", async () => {
+      const fixture = fixtureFor(list(others));
+      await initializeProject(fixture.ports, options);
+      const managed = fixture.files.get(path) ?? "";
+      await expectConflict(managed.replace("// /opencookie:init:config", ""));
+      await expectConflict(managed.replace(":init:config", ":init:other"));
+      await expectConflict(
+        managed.replace(entry, entry.replace("opencookie", "custom")),
+      );
+      await expectConflict(
+        managed.replace(`${key}: [`, `${key}: [], other: [`),
+      );
+      await expectConflict(managed.replace(`${key}: [`, `${key}: [item,`));
+    });
+
+    it("leaves files intact on install failure, retries and supports the usual operator checks", async () => {
+      const fixture = fixtureFor(list(others));
+      const before = new Map(fixture.files);
+      vi.spyOn(fixture.ports.command, "run").mockRejectedValueOnce(
+        new Error("install failed"),
+      );
+      await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+        "Init wrote nothing",
+      );
+      expect(fixture.files).toEqual(before);
+      await initializeProject(fixture.ports, options);
+      const wired = new Map(fixture.files);
+      await expect(
+        initializeProject(fixture.ports, { ...options, selfHost: true }),
+      ).rejects.toThrow("--self-host");
+      const result = await runDoctor(fixture.ports);
+      expect(result.diagnostics.map(({ code }) => code)).toContain(
+        "no-policy-published",
+      );
+      expect(fixture.files).toEqual(wired);
+      expect(fixture.commands).toHaveLength(1);
+    });
+
+    it.each(["ts", "js", "mjs"])(
+      "wires and reruns a .%s config",
+      async (extension) => {
+        const file = `${framework}.config.${extension}`;
+        const fixture = fixtureFor(list(others), file);
+        await initializeProject(fixture.ports, options);
+        expect(fixture.files.get(file)).toContain(entry);
+        await expect(
+          initializeProject(fixture.ports, options),
+        ).resolves.toMatchObject({ status: "unchanged" });
+      },
+    );
+  },
+);
 
 describe("autonomous framework wiring", () => {
   /** The checksum npm and jsDelivr give for the 0.1.0 loader. */
