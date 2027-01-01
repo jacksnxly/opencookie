@@ -264,7 +264,7 @@ for (const [name, width, fault, detail, examine] of [
     390,
     { css: ":focus-visible{outline:none}" },
     /outline/,
-    check.tabOrder,
+    (page) => check.tabOrder(page),
   ],
   [
     "delayed film repaint",

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -66,9 +67,7 @@ function tierReport({ repeats = 1, tier = "release" } = {}) {
 }
 
 async function validFixture(options) {
-  const cache = new URL("../../.cache/", import.meta.url);
-  await mkdir(cache, { recursive: true });
-  const root = await mkdtemp(new URL("opencookie-e2e-results-", cache));
+  const root = await mkdtemp(path.join(tmpdir(), "opencookie-e2e-results-"));
   const htmlReport = path.join(root, "html-report", "index.html");
   const junitReport = path.join(root, "results.xml");
   await mkdir(path.dirname(htmlReport), { recursive: true });
