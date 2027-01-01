@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { VanillaBrowserAsset } from "./init.js";
+import type { VanillaBrowserAsset } from "./templates.js";
 import type { Template } from "./templates.js";
 
 const requireFromCli = createRequire(

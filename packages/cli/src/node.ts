@@ -21,7 +21,7 @@ import type { EntryFileSystem, FileSystemPort } from "./contracts.js";
 import { loadInstalledVanillaBrowserAsset } from "./vanilla-assets.js";
 import type { Template } from "./templates.js";
 import { PathOutsideProjectError } from "./project-paths.js";
-import type { CliPorts, CommandPort } from "./init.js";
+import type { CliPorts, CommandPort } from "./contracts.js";
 
 /** Node-specific dependencies used by the CLI ports. @public */
 export interface NodeCliPortsOptions {

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { FileSystemPort } from "./contracts.js";
-import type { GeneratedFile, PlanInitializationOptions } from "./init.js";
+import type { GeneratedFile, PlanInitializationOptions } from "./contracts.js";
 import { PUBLISHED_LOADERS } from "./published-loaders.js";
 import { plainStyle, type Template } from "./templates.js";
 

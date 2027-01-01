@@ -1,7 +1,15 @@
 /** @packageDocumentation */
 
-export type { Template } from "./templates.js";
+export type { Template, VanillaBrowserAsset } from "./templates.js";
 export type {
+  CommandInvocation,
+  CommandPort,
+  CliPorts,
+  GeneratedFile,
+  ExistingFileEdit,
+  InitializationPlan,
+  InitializeProjectOptions,
+  PlanInitializationOptions,
   FileSystemPort,
   PackageManager,
   SupportedFramework,
@@ -16,16 +24,7 @@ export {
   CliConflictError,
   initializeProject,
   planInitialization,
-  type CliPorts,
-  type CommandInvocation,
-  type CommandPort,
-  type ExistingFileEdit,
-  type GeneratedFile,
-  type InitializationPlan,
-  type InitializeProjectOptions,
   type InitializeProjectResult,
-  type PlanInitializationOptions,
-  type VanillaBrowserAsset,
 } from "./init.js";
 export {
   createNodeCliPorts,

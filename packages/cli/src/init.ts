@@ -5,6 +5,14 @@ import { parse, parseFragment } from "parse5";
 
 import type {
   EntryFileSystem,
+  CommandInvocation,
+  CommandPort,
+  CliPorts,
+  GeneratedFile,
+  ExistingFileEdit,
+  InitializationPlan,
+  InitializeProjectOptions,
+  PlanInitializationOptions,
   FileSystemPort,
   PackageManager,
   SupportedFramework,
@@ -27,6 +35,7 @@ import {
   plainStyle,
   templateImport,
   type Template,
+  type VanillaBrowserAsset,
 } from "./templates.js";
 import {
   demoScriptAsset,
@@ -37,78 +46,6 @@ import {
   type PlainHtmlAssets,
 } from "./plain-assets.js";
 import { PUBLISHED_LOADERS } from "./published-loaders.js";
-
-/** A command selected for the consumer's package manager. @public */
-export interface CommandInvocation {
-  readonly args: readonly string[];
-  readonly command: PackageManager;
-}
-
-/** Runs a package-manager command without a shell. @public */
-export interface CommandPort {
-  run(command: string, args: readonly string[], cwd: string): Promise<void>;
-}
-
-/** Runtime capabilities used by the initializer. @public */
-export interface CliPorts {
-  readonly command: CommandPort;
-  /** Returns undefined when input ends. */
-  readonly chooseTemplate?: () => Promise<Template | undefined>;
-  readonly confirm: (message: string) => Promise<boolean>;
-  readonly fileSystem: FileSystemPort;
-  readonly loadVanillaBrowserAsset?: () => Promise<VanillaBrowserAsset>;
-  readonly writeLine: (line: string) => void;
-}
-
-/** Exact installed browser bytes used by plain HTML self-hosting. @public */
-export interface VanillaBrowserAsset {
-  /** Required for self-hosted templates. Reads CSS beside the bundle. @public */
-  readonly loadStylesheet?: (
-    name: Exclude<Template, "default">,
-  ) => Promise<string>;
-  readonly content: string;
-  readonly integrity: `sha384-${string}`;
-}
-
-/** One file that the initializer intends to create. @public */
-export interface GeneratedFile {
-  readonly content: string;
-  readonly path: string;
-}
-
-/** One existing file replacement guarded by its exact prior contents. @public */
-export interface ExistingFileEdit {
-  readonly content: string;
-  readonly expectedContent: string;
-  readonly path: string;
-}
-
-/** A complete, inspectable initialization plan. @public */
-export interface InitializationPlan {
-  readonly edits: readonly ExistingFileEdit[];
-  readonly files: readonly GeneratedFile[];
-  readonly framework: SupportedFramework;
-  readonly installCommand?: CommandInvocation;
-  readonly nextSteps: readonly string[];
-  readonly packages: readonly string[];
-  readonly packageManager: PackageManager;
-  readonly projectRoot: string;
-}
-
-/** Options accepted by the `init` workflow. @public */
-export interface InitializeProjectOptions {
-  readonly projectRoot: string;
-  readonly selfHost?: boolean;
-  readonly template?: Template;
-  readonly yes: boolean;
-}
-
-/** Optional delivery mode and asset source for an initialization plan. @public */
-export interface PlanInitializationOptions {
-  readonly loadVanillaBrowserAsset?: () => Promise<VanillaBrowserAsset>;
-  readonly selfHost?: boolean;
-  readonly template?: Template;
-}
 
 /** Result of an initialization attempt. @public */
 export type InitializeProjectResult =
