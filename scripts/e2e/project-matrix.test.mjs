@@ -119,6 +119,7 @@ describe("Playwright project matrix", () => {
       "**/host-prefix.spec.ts",
       "**/ads-data-redaction.spec.ts",
       "**/gtag-stub.spec.ts",
+      "**/own-requests.spec.ts",
     ]);
     for (const tier of E2E_TIERS) {
       const projects = createPlaywrightProjects({ tier });

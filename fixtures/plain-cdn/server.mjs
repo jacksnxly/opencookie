@@ -388,6 +388,18 @@ export function createPlainFixtureServer() {
         return;
       }
 
+      if (requestedUrl.pathname === "/__own-requests") {
+        send(
+          response,
+          200,
+          await readFile(new URL("own-requests.html", fixtureRoot)),
+          {
+            "content-type": "text/html; charset=utf-8",
+          },
+        );
+        return;
+      }
+
       if (requestedUrl.pathname === FAILED_CORRECTION_ROUTE) {
         send(
           response,
