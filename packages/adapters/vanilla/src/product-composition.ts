@@ -55,15 +55,19 @@ export interface DefaultBrowserStorage extends Pick<
   readonly peek: (key: string) => string | null | undefined;
 }
 
-/**
- * True for a stored choice that grants a purpose, or that carries a pending
- * or staged grant. Parsing first undoes JSON escapes, and only values count: a
- * purpose may be named "granted". A broken value grants nothing, and core
- * reports it.
- */
+/** Only the envelope and decision values identify grants. Core validates the record. */
 function grants(value: string): boolean {
   try {
-    return /:"granted"|Grant":\{/u.test(JSON.stringify(JSON.parse(value)));
+    const choice = JSON.parse(value) as {
+      pendingGrant?: unknown;
+      stagedGrant?: unknown;
+      record: { decisions: Record<string, string> };
+    };
+    return !!(
+      choice.pendingGrant ||
+      choice.stagedGrant ||
+      Object.values(choice.record.decisions).includes("granted")
+    );
   } catch {
     return false;
   }

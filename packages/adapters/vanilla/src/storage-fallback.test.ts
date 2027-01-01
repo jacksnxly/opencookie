@@ -221,6 +221,39 @@ describe.each(ENTRIES)("%s with default browser storage", (entry) => {
     expect(fallback.client.getSnapshot().record?.method).toBe("reject-all");
   });
 
+  it("blocks every envelope the store writes during acceptance", async () => {
+    const shared = site();
+    const started = await start(entry, openPage(shared), shared);
+    await started.client.acceptAll();
+    const writes = shared.storage.setItem.mock.calls.map(([, raw]) => raw);
+    expect(writes.some((raw) => raw.includes('"pendingGrant":'))).toBe(true);
+    for (const raw of writes) {
+      const other = site();
+      other.browser.full = true;
+      other.cookies.set(FALLBACK, encodeURIComponent(raw));
+      const storage = defaultBrowserStorage(openPage(other).document);
+      expect(storage.getItem(STORAGE_KEY)).toBeNull();
+      expect(() => {
+        storage.setItem(STORAGE_KEY, raw);
+      }).toThrow("Storage is full");
+      expect(other.writeCookie).not.toHaveBeenCalled();
+    }
+  });
+
+  it("persists a refusal with granted as the policy version", async () => {
+    const shared = site();
+    const options = { policyVersion: "granted" };
+    const started = await start(entry, openPage(shared), shared, options);
+    shared.browser.full = true;
+    await started.client.rejectAll();
+    expect(started.client.getSnapshot().lastPersistenceStatus).toBe(
+      "confirmed",
+    );
+    started.destroy();
+    const restored = await start(entry, openPage(shared), shared, options);
+    expect(restored.client.getSnapshot().record?.method).toBe("reject-all");
+  });
+
   it("keeps a fallback refusal when a withdrawal is saved to localStorage", async () => {
     const shared = site();
     const grant = await earlierChoice(entry, "acceptAll");
