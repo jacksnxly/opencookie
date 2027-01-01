@@ -1458,7 +1458,7 @@ test("demos stay asleep until both permission and artwork exist, and sleep again
   }
 });
 
-test("the decision summary waits for artwork and names failed demos", async () => {
+test("the decision summary waits for artwork and reports failed demos", async () => {
   const { describeDecision } =
     await import("../apps/docs/src/start/demonstrations.ts");
   const demos = ["Video", "Map", "Statistics", "Ads"].map((name) => ({
@@ -1476,11 +1476,24 @@ test("the decision summary waits for artwork and names failed demos", async () =
   demos[2].drawn = false;
   assert.equal(
     describeDecision(true, demos, true),
-    "You said yes. Map and Statistics could not load.",
+    "You said yes. 2 could not load.",
   );
   assert.equal(
     describeDecision(true, [demos[0], map], false),
     "Awake: Video. Map could not load.",
+  );
+  assert.equal(
+    describeDecision(true, demos.slice(0, 3), false),
+    "Awake: Video. 2 could not load.",
+  );
+  const allFailed = demos.map((demo) => ({
+    ...demo,
+    drawn: false,
+    settled: true,
+  }));
+  assert.equal(
+    describeDecision(true, allFailed, true),
+    "You said yes. 4 could not load.",
   );
   map.drawn = true;
   demos[2].drawn = true;
