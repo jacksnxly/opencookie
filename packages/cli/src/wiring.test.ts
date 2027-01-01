@@ -931,6 +931,20 @@ describe("entry review", () => {
     },
   );
 
+  it("replaces a hand-wired template rather than stacking imports", async () => {
+    const site = fixtureFor(
+      react,
+      reactRoot + "\nrender(<OpenCookieRoot><App /></OpenCookieRoot>);",
+    );
+    await initializeProject(site.ports, options);
+    site.files.delete(".opencookie-init.json");
+
+    await initializeProject(site.ports, { ...options, template: "soft" });
+    expect(site.ports.writeLine).toHaveBeenCalledWith(
+      'In src/opencookie.tsx, replace import "@opencookie-dev/vanilla/templates/panel.css"; with import "@opencookie-dev/vanilla/templates/soft.css";',
+    );
+  });
+
   it("names the requested import for a hand-wired provider before the first record", async () => {
     const source =
       reactRoot + "\nrender(<OpenCookieRoot><App /></OpenCookieRoot>);";

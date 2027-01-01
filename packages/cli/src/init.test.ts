@@ -1514,6 +1514,193 @@ describe("the init template", () => {
     },
   );
 
+  it("reads only executable imports in a retained provider", async () => {
+    const { ports, files } = memoryPorts({
+      "package.json": packageJson({ vite: "latest", react: "latest" }),
+      "src/main.tsx": reactEntrypoint,
+    });
+    const options = { projectRoot: "/site", yes: true };
+    await initializeProject(ports, options);
+    const path = "src/opencookie.tsx";
+    files.set(
+      path,
+      '// import "@opencookie-dev/vanilla/templates/soft.css";\\n' +
+        files.get(path),
+    );
+    await initializeProject(ports, { ...options, template: "minimal" });
+    expect(ports.writeLine).toHaveBeenLastCalledWith(hint("panel"));
+  });
+
+  it.each(["astro", "cdn", "local", "vite"])(
+    "finishes an interrupted %s install at each write",
+    async (kind) => {
+      const html = kind === "local" || kind === "cdn";
+      const initial =
+        kind === "astro"
+          ? {
+              "package.json": packageJson({ astro: "latest" }),
+              "astro.config.mjs":
+                'import {defineConfig} from "astro/config"; export default defineConfig({})',
+            }
+          : html
+            ? site
+            : {
+                "package.json": packageJson({
+                  react: "latest",
+                  vite: "latest",
+                }),
+                "src/main.tsx": reactEntrypoint,
+              };
+      const options = {
+        projectRoot: "/app",
+        yes: true,
+        selfHost: kind === "local",
+      };
+      const loadVanillaBrowserAsset = () =>
+        Promise.resolve({ ...asset, loadStylesheet });
+      const original = memoryPorts(initial);
+      const plan = await planInitialization(original.ports.fileSystem, "/app", {
+        ...options,
+        loadVanillaBrowserAsset,
+      });
+      const writes = [
+        ...plan.files.slice(1),
+        ...plan.edits,
+        ...plan.files.slice(0, 1),
+      ];
+      for (let i = 1; i <= writes.length; i++) {
+        const retry = memoryPorts(initial);
+        for (const file of writes.slice(0, i))
+          retry.files.set(file.path, file.content);
+        const helpers = { ...retry.ports, loadVanillaBrowserAsset };
+        await initializeProject(helpers, { ...options, selfHost: false });
+        for (const file of writes)
+          expect(retry.files.get(file.path)).toBe(file.content);
+        await expect(
+          initializeProject(helpers, options),
+        ).resolves.toMatchObject({ status: "unchanged" });
+      }
+    },
+  );
+
+  it("resumes a pre-template Astro client after shared files were written", async () => {
+    const { ports, files } = memoryPorts({
+      "package.json": packageJson({ astro: "latest" }),
+      "astro.config.mjs":
+        'import {defineConfig} from "astro/config"; export default defineConfig({})',
+    });
+    const options = { projectRoot: "/site", yes: true };
+    const plan = await planInitialization(ports.fileSystem, "/site", options);
+    const original =
+      plan.files.find((f) => f.path === "src/opencookie.start.ts")?.content ??
+      "";
+    files.set("src/opencookie.client.ts", original);
+    await initializeProject(ports, options);
+    expect(files.get("src/opencookie.client.ts")).toEqual(original);
+    expect(files.has(".opencookie-init.json")).toBe(true);
+  });
+
+  it("registers the Astro page hook despite inactive examples", async () => {
+    const call = 'openCookie({ entrypoint: "/src/opencookie.client.ts" })';
+    const project = memoryPorts({
+      "package.json": packageJson({ astro: "latest" }),
+      "astro.config.mjs":
+        'import {defineConfig} from "astro/config"; export default defineConfig({integrations:[// ' +
+        call +
+        "\nexample(\`" +
+        call +
+        "\`)]})",
+    });
+    await initializeProject(project.ports, { projectRoot: "/site", yes: true });
+    expect(project.files.get("astro.config.mjs")).toContain("page-ssr");
+  });
+
+  it("names the Astro page import retained before the marker", async () => {
+    const { ports, files } = memoryPorts({
+      "package.json": packageJson({ astro: "latest" }),
+      "astro.config.mjs":
+        'import {defineConfig} from "astro/config"; export default defineConfig({})',
+    });
+    const options = { projectRoot: "/site", yes: true };
+    await initializeProject(ports, { ...options, template: "default" });
+    files.delete(".opencookie-init.json");
+    await initializeProject(ports, { ...options, template: "soft" });
+    expect(ports.writeLine).toHaveBeenCalledWith(
+      'To use soft, add import "@opencookie-dev/vanilla/templates/soft.css"; in src/opencookie.styles.ts.',
+    );
+  });
+
+  async function localPage() {
+    const { ports, files } = memoryPorts(site);
+    const helpers = {
+      ...ports,
+      loadVanillaBrowserAsset: () =>
+        Promise.resolve({ ...asset, loadStylesheet }),
+    };
+    const options = { projectRoot: "/site", yes: true, selfHost: true };
+    await initializeProject(helpers, options);
+    return { helpers, files, options };
+  }
+
+  it("recovers a linked stylesheet only with the page's checksum", async () => {
+    const { helpers, files, options } = await localPage();
+    const css = "vendor/opencookie/panel.css";
+    const expected = files.get(css);
+    files.delete(css);
+    const before = new Map(files);
+    await expect(
+      initializeProject(
+        {
+          ...helpers,
+          loadVanillaBrowserAsset: () =>
+            Promise.resolve({
+              ...asset,
+              loadStylesheet: () => Promise.resolve("changed"),
+            }),
+        },
+        options,
+      ),
+    ).rejects.toThrow(/panel\.css.*vanilla/u);
+    expect(files).toEqual(before);
+    await initializeProject(helpers, { ...options, template: "soft" });
+    expect(files.get(css)).toEqual(expected);
+  });
+
+  it("leaves a subdirectory page with older local bytes intact and explains the update", async () => {
+    const { helpers, files, options } = await localPage();
+    const html = files.get("index.html") ?? "";
+    const old = "earlier";
+    files.set("vendor/opencookie/auto.iife.js", old);
+    files.set(
+      "index.html",
+      html
+        .replaceAll("/vendor/", "/shop/vendor/")
+        .replace(asset.integrity, sha384Integrity(old)),
+    );
+    const before = new Map(files);
+    await expect(initializeProject(helpers, options)).resolves.toMatchObject({
+      status: "unchanged",
+    });
+    expect(files).toEqual(before);
+    expect(helpers.writeLine).toHaveBeenCalledWith(
+      expect.stringMatching(/auto\.iife\.js.*integrity/u),
+    );
+  });
+
+  it("names the missing starter in a recorded HTML page", async () => {
+    const { helpers, files, options } = await localPage();
+    files.set(
+      "index.html",
+      (files.get("index.html") ?? "").replace(
+        /^<script type="text\/plain".*$/mu,
+        "",
+      ),
+    );
+    await expect(initializeProject(helpers, options)).rejects.toThrow(
+      /starter.*snippet/u,
+    );
+  });
+
   it("preserves an earlier local record listing the old CSS even after it was removed", async () => {
     const { ports, files } = memoryPorts(site);
     const helpers = {
