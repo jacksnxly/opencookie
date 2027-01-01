@@ -6,11 +6,34 @@ const root = resolve(import.meta.dirname, "..");
 
 export function astroInternalImports(file, source) {
   const modules = [];
+  const issues = new Set();
+  function inspectSpecifier(name) {
+    const target = relative(root, resolve(root, dirname(file), name));
+    if (
+      /^packages\/.*\/(?:src|dist)\//u.test(target) ||
+      /^(?:@opencookie-dev\/[^/]+|opencookie)\/(?:src|dist)\//u.test(name)
+    )
+      issues.add(name);
+  }
   const frontmatter = /^---[^\S\n]*\n([\s\S]*?)^---[^\S\n]*$/mu.exec(source);
   if (frontmatter) modules.push(frontmatter[1]);
-  for (const match of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gu))
-    modules.push(match[1]);
-  const issues = new Set();
+  for (const [, opening, content] of source.matchAll(
+    /<script\b((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/script>/gu,
+  )) {
+    modules.push(content);
+    const attributes = new Map(
+      [
+        ...opening.matchAll(
+          /(?:^|\s)([\w:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*"([^"]*)"\s*\}|\{\s*'([^']*)'\s*\}|\{[^}]*\}|([^\s]+)))?/gu,
+        ),
+      ].map(([, name, ...values]) => [
+        name,
+        values.find((value) => value !== undefined),
+      ]),
+    );
+    const src = attributes.get("src");
+    if (src && !attributes.has("is:inline")) inspectSpecifier(src);
+  }
   for (const content of modules) {
     const tree = ts.createSourceFile(
       file + ".ts",
@@ -26,15 +49,8 @@ export function astroInternalImports(file, source) {
               node.expression.kind === ts.SyntaxKind.ImportKeyword
             ? node.arguments[0]
             : undefined;
-      if (specifier && ts.isStringLiteralLike(specifier)) {
-        const name = specifier.text;
-        const target = relative(root, resolve(root, dirname(file), name));
-        if (
-          /^packages\/.*\/(?:src|dist)\//u.test(target) ||
-          /^(?:@opencookie-dev\/[^/]+|opencookie)\/(?:src|dist)\//u.test(name)
-        )
-          issues.add(name);
-      }
+      if (specifier && ts.isStringLiteralLike(specifier))
+        inspectSpecifier(specifier.text);
       ts.forEachChild(node, inspect);
     }
     inspect(tree);

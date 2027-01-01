@@ -49,6 +49,7 @@ export function verifyRobots(text, origin) {
 }
 
 function pagesPattern(pattern) {
+  // Fail verification for any Pages header pattern this parser cannot model.
   assert.match(
     pattern,
     /^(?:https:\/\/[^/:]+)?\//u,
