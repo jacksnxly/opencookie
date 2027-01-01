@@ -186,18 +186,23 @@ test("a refusal cookie survives a later local grant and applies again after evic
   expect(decodeURIComponent(refusal?.value ?? "")).toContain('"reject-all"');
   await page.reload();
   const choices = page.getByRole("button", { name: "Privacy choices" });
+  const advertising = page.getByRole("checkbox", { name: "Advertising" });
   await choices.click();
-  await page.getByRole("button", { name: "Accept all" }).click();
+  await expect(advertising).not.toBeChecked();
+  await advertising.check();
+  await page.getByRole("button", { name: "Save choices" }).click();
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem("opencookie.consent")))
-    .toContain('"accept-all"');
+    .toContain('"advertising":"granted"');
   await page.reload();
-  await expect(choices).toBeVisible();
+  await choices.click();
+  await expect(advertising).toBeChecked();
   expect(await cookie()).toEqual(refusal);
   await page.evaluate(() => localStorage.clear());
   await page.reload();
-  await expect(choices).toBeVisible();
-  await expect(page.locator(".oc-bar")).toBeHidden();
+  await choices.click();
+  await expect(advertising).toBeVisible();
+  await expect(advertising).not.toBeChecked();
   expect(
     await page.evaluate(() => localStorage.getItem("opencookie.consent")),
   ).toBeNull();
