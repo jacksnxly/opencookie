@@ -42,19 +42,19 @@ jobs:
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Check out 0.7.0 for comparison
+      - name: Check out 0.7.3 for comparison
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           path: previous
           persist-credentials: false
-          ref: f6899f856afd94059e26bf2172c40ddb4ab2eb47
+          ref: 127261c489b33a46bc172946b6fe77c94fbac49f
 
-      - name: Install the locked dependencies of 0.7.0
+      - name: Install the locked dependencies of 0.7.3
         run: pnpm install --frozen-lockfile
         working-directory: previous
 
-      - name: Install the browser that 0.7.0 pins
+      - name: Install the browser that 0.7.3 pins
         run: pnpm exec playwright install chromium
         working-directory: previous
         env:
