@@ -51,11 +51,9 @@ export async function linkedAssets(
 ): Promise<PlainHtmlAssets> {
   const files: GeneratedFile[] = [];
   async function verify(path: string, pin: string, restore: string) {
-    if (!fs.readBytes)
-      throw new Error(
-        "Provide readBytes to verify the local file, then run init again.",
-      );
-    const bytes = await fs.readBytes(path);
+    const bytes = fs.readBytes
+      ? await fs.readBytes(path)
+      : Buffer.from(await fs.readFile(path));
     if (checksum(bytes) !== pin)
       throw new CliConflictError(
         ["index.html"],
