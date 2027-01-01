@@ -73,6 +73,7 @@ h1{font-family:"Host Grotesk"}
 code{font-family:"Geist Mono"}
 [data-column],[data-title-panel]{width:min(800px,100%);font-size:17px}
 [data-stage]{height:160px}
+[data-demo]{height:1px}
 .demo-consent,#panel{border-radius:38.4px;corner-shape:superellipse(1.6)}
 @media(max-width:959px){[data-stage]:is([data-returning],[data-answered]){height:110px}}
 
@@ -90,12 +91,13 @@ ${fault.css ?? ""}
 <button data-menu-button>Menu</button></header>
 <main id="main"><div data-title-panel><h1>Guide</h1></div>
 <div data-column><p>Text <code>code</code></p></div>
-<div data-stage class="demo-consent">
+<div data-stage><div class="demo-consent">
 <div id="choices" class="oc-bar"><button id="no" class="oc-btn">Reject all</button><button id="yes" class="oc-btn">Accept all</button></div>
 <button id="settings">Settings</button>
 <button data-oc-action="dismiss">Close</button>
 <button hidden data-oc-open-preferences>Choose</button>
 <span role="status" data-decision-status></span>
+</div>
 ${demos.map((name) => '<div data-demo="' + name + '" data-state="asleep"></div>').join("")}
 <canvas width="10" height="10"></canvas></div>
 <section class="start-section"><pre tabindex="0"><code>Long line inside its own box: ${"a".repeat(150)}</code></pre></section>
@@ -132,12 +134,20 @@ function choose(value){
  const opener=$('[data-oc-open-preferences]');
  opener.hidden=false;
  opener.textContent=value==='close'?'Choose':'Change choice';
- $('[data-decision-status]').textContent=value==='yes'?'You said yes. All four are awake.':value==='no'?'You said no. Nothing was loaded.':'No answer yet. Everything stays asleep.';
+ const status=$('[data-decision-status]');
+ status.textContent=value==='yes'?'':value==='no'?'You said no. Nothing was loaded.':'No answer yet. Everything stays asleep.';
  opener.focus({preventScroll:true});
- for(const item of document.querySelectorAll('[data-demo]')){
- item.dataset.state=value==='yes'?'running':'asleep';
- if(value==='yes') fetch('/demo/'+item.dataset.demo+'.js');
- }
+ const panels=[...document.querySelectorAll('[data-demo]')];
+ for(const item of panels) item.dataset.state='asleep';
+ if(value==='yes') Promise.all(panels.map(async item=>{
+   const loaded=await fetch('/demo/'+item.dataset.demo+'.js').then(result=>result.ok,()=>false);
+   if(loaded) item.dataset.state='running';
+   return loaded;
+ })).then(results=>{
+   const failed=results.filter(result=>!result).length;
+   status.textContent=failed?'You said yes. '+failed+' could not load.':'You said yes. All four are awake.';
+   if(failed && ${Boolean(fault.lateJump)}) stage.style.height='135px';
+ });
 }
 $('#yes').onclick=()=>choose('yes');
 $('#no').onclick=()=>choose('no');
@@ -256,6 +266,23 @@ for (const [name, width, fault, detail, examine] of [
     check.tabOrder,
   ],
   [
+    "delayed film repaint",
+    390,
+    {},
+    /moving film/,
+    async (page) => {
+      await page.evaluate(() => {
+        setTimeout(() => {
+          document
+            .querySelector("canvas")
+            .getContext("2d")
+            .fillRect(0, 0, 5, 5);
+        }, 180);
+      });
+      return check.motion(page, true);
+    },
+  ],
+  [
     "motion",
     390,
     { css: "p{transition:color .02s}" },
@@ -363,6 +390,31 @@ test("roundings are checked on an unsampled route", async () => {
   assert.match(issues.join("\n"), /plain-html.*#square/u);
 });
 
+for (const [name, fault, detail] of [
+  [
+    "dark-only rounding",
+    {
+      html: '<p id="dark-rounding">Round</p>',
+      css: '@media(prefers-color-scheme:dark){[data-theme="dark"] #dark-rounding{border-radius:4px;corner-shape:round}}',
+    },
+    /plain-html.*dark-rounding/u,
+  ],
+  [
+    "320 px overflow",
+    {
+      html: '<div id="narrow-overflow">Wide</div>',
+      css: "@media(max-width:320px){#narrow-overflow{width:350px}}",
+    },
+    /plain-html.*narrow-overflow/u,
+  ],
+]) {
+  test(name + " is checked on an unsampled route", async () => {
+    await writePages({}, fixture(fault));
+    const { issues } = await auditBuiltRoutes(browser, server.origin, dist);
+    assert.match(issues.join("\n"), detail);
+  });
+}
+
 for (const [name, width, fault, detail, examine] of [
   [
     "phone stage",
@@ -423,6 +475,21 @@ test("the desktop breakpoint detects a height change after a choice", async () =
   });
   const { issues } = await visit(browser, server.origin, "start", "light", 960);
   assert.match(issues.join("\n"), /jump height/u);
+});
+
+test("the desktop breakpoint detects a height change in just the middle card", async () => {
+  await writePages({
+    css: "@media(width:960px){[data-answered] .demo-consent{height:135px}}",
+  });
+  const { issues } = await visit(browser, server.origin, "start", "light", 960);
+  assert.match(issues.join("\n"), /jump height.*\.demo-consent/u);
+  assert.doesNotMatch(issues.join("\n"), /jump height.*\[data-stage\]/u);
+});
+
+test("late failures must leave the returning stage in place", async () => {
+  await writePages({ lateJump: true });
+  const { issues } = await visit(browser, server.origin, "start", "light", 320);
+  assert.match(issues.join("\n"), /jump height.*\[late demo failures\]/u);
 });
 
 test("partial check uses the 404, saves shots and rejects missing routes and zero roundings", async () => {
