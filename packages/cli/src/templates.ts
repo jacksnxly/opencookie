@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { installedStylesheet } from "./vanilla-assets.js";
 import type { VanillaBrowserAsset } from "./init.js";
 
 // scripts/rebind-cdn-sri.mjs refreshes these with the drop-in pin.
@@ -43,9 +42,9 @@ export async function plainStyle(
   let href: string;
   let checksum: string;
   if (local) {
-    const content = await (local.loadStylesheet ?? installedStylesheet)(
-      template,
-    );
+    if (!local.loadStylesheet)
+      throw new Error("Provide loadStylesheet with the browser bundle for self-hosted templates, or choose default.");
+    const content = await local.loadStylesheet(template);
     files.push({ path, content });
     href = "/" + path;
     checksum = `sha384-${createHash("sha384").update(content, "utf8").digest("base64")}`;
