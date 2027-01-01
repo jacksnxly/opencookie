@@ -765,6 +765,13 @@ body:has(.start-page) > [data-oc-reserve] {
   }
 }
 
+@media (width < 21.5rem) {
+  .demo-decision {
+    font-size: 0.84375rem;
+    line-height: 1.5;
+  }
+}
+
 /* These are the narrow widths where the metric-matched face wraps the intro
    onto one extra line. Reserve that line before the webfont is ready. */
 @media (width < 22rem) {
