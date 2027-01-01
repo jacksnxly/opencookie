@@ -1109,7 +1109,7 @@ function isRootFactory(
       if (
         !name ||
         !hasExclusiveModuleBinding(parsed, name) ||
-        isShadowed(parsed, node, name) ||
+        !usesModuleBinding(parsed, node, name) ||
         specifier["importKind"] === "type"
       )
         return false;
@@ -1461,35 +1461,6 @@ function hasExclusiveModuleBinding(
   return moduleBindingCount(parsed, target) === 1;
 }
 
-function functionBindingNames(
-  parsed: ParsedJavaScript,
-  functionNode: SyntaxNode,
-): ReadonlySet<string> {
-  const names = new Set<string>();
-  const selfName = identifierName(childNode(functionNode, "id"));
-  if (selfName !== undefined) names.add(selfName);
-  for (const parameter of nodeArray(functionNode, "params")) {
-    for (const name of bindingPatternNames(parameter)) names.add(name);
-  }
-  for (const { node } of parsed.nodes) {
-    if (
-      node === functionNode ||
-      nearestFunction(node, parsed) !== functionNode
-    ) {
-      continue;
-    }
-    const declared =
-      node.type === "CatchClause"
-        ? bindingPatternNames(childNode(node, "param"))
-        : node.type === "TSInterfaceDeclaration" ||
-            node.type === "TSTypeAliasDeclaration"
-          ? []
-          : declarationBindingNames(node);
-    for (const name of declared) names.add(name);
-  }
-  return names;
-}
-
 function assertBindingsAvailable(
   path: string,
   parsed: ParsedJavaScript,
@@ -1497,19 +1468,6 @@ function assertBindingsAvailable(
   hint?: string,
 ): void {
   const existing = new Set(moduleBindingNames(parsed));
-  if (names.some((name) => existing.has(name))) {
-    throw new CliConflictError([path], hint);
-  }
-}
-
-function assertFunctionBindingsAvailable(
-  path: string,
-  parsed: ParsedJavaScript,
-  functionNode: SyntaxNode,
-  names: readonly string[],
-  hint?: string,
-): void {
-  const existing = functionBindingNames(parsed, functionNode);
   if (names.some((name) => existing.has(name))) {
     throw new CliConflictError([path], hint);
   }
@@ -1629,8 +1587,9 @@ function nextTarget(
   layout: boolean,
 ): SourceRange {
   const fn = defaultExportFunction(path, parsed);
-  assertFunctionBindingsAvailable(path, parsed, fn, ["OpenCookieRoot"]);
   const returned = jsxTree(path, directReturnArgument(path, parsed, fn));
+  if (!usesModuleBinding(parsed, returned, "OpenCookieRoot"))
+    throw new CliConflictError([path]);
   const candidates = parsed.nodes
     .filter(
       ({ node }) =>
@@ -1659,39 +1618,69 @@ function nextTarget(
   return { start: opening.end, end: closing.start };
 }
 
-function isShadowed(
-  parsed: ParsedJavaScript,
+// Walk the scopes enclosing the use. Only var escapes its lexical block.
+// Function bodies and parameter defaults have distinct variable environments.
+function usesModuleBinding(
+  tree: ParsedJavaScript,
   site: SyntaxNode,
   name: string,
 ): boolean {
-  let current = parsed.parentByNode.get(site);
-  while (current && current !== parsed.program) {
+  let child = site;
+  for (
+    let scope = tree.parentByNode.get(child);
+    scope && scope !== tree.program;
+    scope = tree.parentByNode.get(scope)
+  ) {
+    const binds = (node: SyntaxNode) =>
+      valueDeclarationBindingNames(node).includes(name);
+    const pattern = (key: string) =>
+      bindingPatternNames(childNode(scope, key)).includes(name);
+    if (FUNCTION_NODE_TYPES.has(scope.type)) {
+      if (
+        pattern("id") ||
+        nodeArray(scope, "params").some((param) =>
+          bindingPatternNames(param).includes(name),
+        )
+      )
+        return false;
+      if (
+        scope["body"] === child &&
+        tree.nodes.some(
+          ({ node }) =>
+            node.type === "VariableDeclaration" &&
+            node["kind"] === "var" &&
+            nearestFunction(node, tree) === scope &&
+            binds(node),
+        )
+      )
+        return false;
+    }
+    if (scope.type === "BlockStatement" && nodeArray(scope, "body").some(binds))
+      return false;
     if (
-      FUNCTION_NODE_TYPES.has(current.type) &&
-      functionBindingNames(parsed, current).has(name)
-    )
-      return true;
-    if (
-      current.type === "BlockStatement" &&
-      nodeArray(current, "body").some((item) =>
-        valueDeclarationBindingNames(item).includes(name),
+      scope.type === "SwitchStatement" &&
+      child.type === "SwitchCase" &&
+      nodeArray(scope, "cases").some((item) =>
+        nodeArray(item, "consequent").some(binds),
       )
     )
-      return true;
+      return false;
+    if (scope.type === "CatchClause" && pattern("param")) return false;
     if (
-      (current.type === "CatchClause" &&
-        bindingPatternNames(childNode(current, "param")).includes(name)) ||
-      (current.type.startsWith("For") &&
-        declarationBindingNames(
-          childNode(current, "left") ?? childNode(current, "init") ?? current,
-        ).includes(name)) ||
-      (current.type === "ClassExpression" &&
-        identifierName(childNode(current, "id")) === name)
+      (scope.type === "ClassExpression" || scope.type === "ClassDeclaration") &&
+      pattern("id")
     )
-      return true;
-    current = parsed.parentByNode.get(current);
+      return false;
+    if (
+      scope.type.startsWith("For") &&
+      binds(childNode(scope, "left") ?? childNode(scope, "init") ?? scope)
+    )
+      return false;
+    if (scope.type.startsWith("TS") && !EXPRESSION_WRAPPERS.has(scope.type))
+      return false;
+    child = scope;
   }
-  return false;
+  return true;
 }
 
 function isInitializeCall(node: SyntaxNode | undefined): boolean {
@@ -2780,7 +2769,7 @@ function entryHint(
   return `In ${path}, add this import once: ${line} ${entryInstructions[framework]} Resolve any name conflicts or syntax errors, then run init again.`;
 }
 
-// Only value positions can read a binding. Unknown syntax needs a manual check.
+// Discard names that describe syntax rather than referring to a value.
 function valueReference(
   tree: ParsedJavaScript,
   node: SyntaxNode,
@@ -2794,49 +2783,32 @@ function valueReference(
     )
       return false;
   } else {
-    if (identifierName(node) !== name) return false;
+    if (identifierName(node) !== name || parent.type.startsWith("Import"))
+      return false;
     if (
-      parent.type === "MemberExpression" &&
-      parent["property"] === node &&
-      !parent["computed"]
+      !parent["computed"] &&
+      (parent["key"] === node || parent["property"] === node)
     )
       return false;
     if (
-      parent.type === "Property" &&
-      parent["key"] === node &&
-      !parent["computed"]
+      parent["id"] === node ||
+      parent["param"] === node ||
+      parent["label"] === node ||
+      (parent["params"] instanceof Array && parent["params"].includes(node))
     )
       return false;
-    if (parent.type === "VariableDeclarator" && parent["id"] === node)
+    if (parent.type === "AssignmentPattern" && parent["left"] === node)
       return false;
     if (
-      !parent.type.endsWith("Expression") &&
-      ![
-        "Property",
-        "VariableDeclarator",
-        "ReturnStatement",
-        "ThrowStatement",
-        "SpreadElement",
-        "TemplateLiteral",
-        "JSXExpressionContainer",
-        "IfStatement",
-        "SwitchStatement",
-        "TSInstantiationExpression",
-      ].includes(parent.type)
+      parent.type === "ObjectPattern" ||
+      parent.type === "ArrayPattern" ||
+      parent.type === "RestElement" ||
+      parent.type === "ExportSpecifier" ||
+      parent.type === "MetaProperty"
     )
-      return false;
-    if (parent.type.startsWith("TS") && parent["expression"] !== node)
       return false;
   }
-  for (
-    let scope: SyntaxNode | undefined = parent;
-    scope;
-    scope = tree.parentByNode.get(scope)
-  ) {
-    if (scope.type.startsWith("TS") && !EXPRESSION_WRAPPERS.has(scope.type))
-      return false;
-  }
-  return !isShadowed(tree, node, name);
+  return usesModuleBinding(tree, node, name);
 }
 
 // A hand edit only needs a value import and a reference outside its declaration.
