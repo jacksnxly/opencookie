@@ -1,0 +1,85 @@
+---
+import { statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import facts from "../../facts.json";
+import released from "../../../docs/released-cdn.json";
+import { repositoryUrl } from "../site";
+import "../styles/evidence.css";
+
+if (facts.version !== released.version) throw new Error("Landing page facts must match the released CDN version.");
+
+const require = createRequire(join(process.cwd(), "package.json"));
+const docsRequire = createRequire(require.resolve("@opencookie-dev/docs/package.json"));
+const fontSize = (name: string) => statSync(docsRequire.resolve(
+  `@fontsource-variable/${name}/files/${name}-latin-wght-normal.woff2`,
+)).size;
+const host = fontSize("host-grotesk");
+const geist = fontSize("geist-mono");
+
+const format = (count: number) => count.toLocaleString("en-US");
+const kb = (bytes: number) => (bytes / 1000).toFixed(1);
+const date = (value: string) => new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" }).format(new Date(value));
+const gzip = released.gzipBytes;
+const columns = 100;
+const fullRows = Math.floor(facts.unitTests.count / columns);
+const remainder = facts.unitTests.count % columns;
+const tile = 10;
+const width = columns * tile;
+const height = fullRows * tile;
+const revision = `${repositoryUrl}/blob/${facts.commit}`;
+const published = `https://www.npmjs.com/package/${released.package}/v/${released.version}`;
+const localOnlyTest = `${revision}/scripts/verify-workspace-architecture.test.mjs#L462`;
+const fontStyles = `.font-bars{width:${Math.min(100, (host + geist) / gzip * 100)}%;grid-template-columns:${host}fr ${geist}fr}`;
+---
+
+<style is:inline set:html={fontStyles}></style>
+<section aria-labelledby="evidence">
+  <div class="section-heading">
+    <h2 class="section-title" id="evidence">Check it yourself.</h2>
+    <p class="release-note">OpenCookie <a data-fact="version" href={published}>{facts.version}</a> · <time data-fact="release-date" datetime={facts.date}>{date(facts.date)}</time></p>
+  </div>
+  <a class="test-field" href={facts.unitTests.run}>
+    <div class="test-head">
+      <strong data-fact="unit-tests">{format(facts.unitTests.count)}</strong>
+      <span>Unit tests<br />One square is one test.<br /><time data-fact="unit-date" datetime={facts.unitTests.date}>{date(facts.unitTests.date)}</time> ↗</span>
+    </div>
+    <svg class="test-squares" viewBox={`0 0 ${width} ${height + (remainder ? tile : 0)}`} role="img" aria-label={`${format(facts.unitTests.count)} squares, one per unit test`}>
+      <defs>
+        <pattern id="unit-square" width={tile} height={tile} patternUnits="userSpaceOnUse">
+          <rect width="7" height="7" fill="currentColor" />
+        </pattern>
+      </defs>
+      <rect width={width} height={height} fill="url(#unit-square)" />
+      {remainder > 0 && <rect y={height} width={remainder * tile} height={tile} fill="url(#unit-square)" />}
+    </svg>
+  </a>
+  <a class="browser-runs" href={facts.browserRuns.run}>
+    <strong data-fact="browser-runs">{format(facts.browserRuns.count)}</strong>
+    <span>Browser runs<br />Chromium, Firefox and WebKit<br /><time data-fact="browser-date" datetime={facts.browserRuns.date}>{date(facts.browserRuns.date)}</time> ↗</span>
+  </a>
+  <a class="request-proof" href={localOnlyTest}>
+    <h3><span>Requests</span> <span>of its own</span></h3>
+    <div class="request-columns" aria-hidden="true"><span>Name</span><span>Type</span><span>Size</span></div>
+    <div class="request-bottom"><span aria-hidden="true">↗</span><strong data-fact="requests">0</strong></div>
+  </a>
+  <div class="weight-proof">
+    <div class="weight-intro">
+      <a href={published}>
+        <strong data-fact="gzip-rounded">{Math.round(gzip / 1000)} KB</strong>
+        <span>Compressed, one file.<br /><span data-fact="gzip-bytes">{format(gzip)} bytes</span> ↗</span>
+      </a>
+      <p>About as heavy as the two typefaces you are reading.</p>
+    </div>
+    <div class="runtime-bar"><span>OpenCookie</span><strong data-fact="gzip-kb">{kb(gzip)} KB</strong></div>
+    <div class="font-bars">
+      <span>Host Grotesk<br /><span data-fact="host-kb">{kb(host)} KB</span></span>
+      <span>Geist Mono<br /><span data-fact="geist-kb">{kb(geist)} KB</span></span>
+    </div>
+    <p class="font-total" data-fact="fonts-total">{host / 1000} + {geist / 1000} = {(host + geist) / 1000} KB</p>
+  </div>
+  <a class="licence-proof" href={`${revision}/LICENSE`}>
+    <strong data-fact="licence">MIT</strong>
+    <span>Licence. No price per page, domain or session. ↗</span>
+  </a>
+</section>

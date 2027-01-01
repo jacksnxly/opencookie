@@ -1,0 +1,338 @@
+.hero {
+  padding: clamp(1.25rem, 3vw, 2.5rem) var(--edge) 0;
+  margin-bottom: clamp(4.5rem, 9.4vw, 8.5rem);
+}
+
+.hero-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(34%, 30rem);
+  align-items: end;
+  gap: 1.5rem;
+  margin-bottom: clamp(1.5rem, 2.5vw, 2.2rem);
+}
+
+.hero-intro h1 {
+  font-size: clamp(3.2rem, 8.2vw, 7.4rem);
+  font-weight: 500;
+  letter-spacing: -0.065em;
+  line-height: 0.9;
+}
+
+.hero-intro p {
+  font-size: clamp(1rem, 1.35vw, 1.2rem);
+  line-height: 1.4;
+}
+
+.section-heading {
+  padding: clamp(4rem, 7.6vw, 6.85rem) var(--content-edge) clamp(2rem, 3.6vw, 3.25rem);
+}
+
+.hero + section .section-heading {
+  padding-top: 0;
+}
+
+.section-title {
+  font-size: clamp(3rem, 10.6vw, 9.5rem);
+  font-weight: 500;
+  letter-spacing: -0.065em;
+  line-height: 0.94;
+}
+
+.section-title > span {
+  display: block;
+}
+
+.phone-break {
+  display: none;
+}
+
+.section-heading > p,
+.install-note,
+.switch-note {
+  max-width: 62ch;
+  font-size: clamp(1rem, 1.4vw, 1.25rem);
+}
+
+.section-heading > p {
+  margin-top: clamp(1.35rem, 2.25vw, 2rem);
+}
+
+.site-command {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem;
+  align-items: center;
+  gap: 0.85rem;
+  padding: clamp(1.4rem, 3.4vw, 3rem) var(--content-edge);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+
+.site-command code {
+  font-size: clamp(1rem, calc((100cqi - 6.5rem) / 14), 5.4rem);
+  letter-spacing: -0.065em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.site-command .docs-button {
+  padding-inline: 0.5rem;
+}
+
+.install-note,
+.switch-note,
+.optout-note {
+  margin-inline: var(--content-edge);
+}
+
+.install-note {
+  margin-block: clamp(1.25rem, 2vw, 1.75rem) clamp(2rem, 3.4vw, 3rem);
+}
+
+.framework-wall {
+  display: grid;
+  gap: 0.6rem;
+  padding: clamp(2rem, 3.6vw, 3.3rem) var(--content-edge);
+  border-radius: var(--radius-panel);
+  background: var(--mint);
+  color: var(--on-mint);
+}
+
+.framework-row {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.framework-row a {
+  font-size: clamp(2rem, 8.2vw, 7.35rem);
+  font-weight: 500;
+  letter-spacing: -0.06em;
+  line-height: 1.08;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.framework-row a:hover {
+  text-decoration: underline;
+}
+
+.script-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 26%);
+  align-items: end;
+  gap: 1.5rem;
+  padding: clamp(2rem, 4vw, 3.6rem) var(--content-edge);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+}
+
+.script-example pre {
+  font-size: clamp(1.05rem, 3.9vw, 3.5rem);
+  letter-spacing: -0.065em;
+  line-height: 1.52;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.demo-label.script-state {
+  position: static;
+  gap: 0.5rem 1.25rem;
+  padding: 1rem;
+  border-radius: var(--radius-card);
+  background: var(--page);
+  font-size: clamp(0.9rem, 1.3vw, 1.15rem);
+}
+
+.optout-note {
+  margin-top: 1.4rem;
+  color: var(--quiet);
+}
+
+.switch-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: clamp(1.25rem, 3.3vw, 3rem);
+  margin: 0 var(--content-edge) clamp(2rem, 3.5vw, 3rem);
+  padding: 0;
+  list-style: none;
+}
+
+.switch-steps li {
+  font-size: clamp(1.65rem, 3.8vw, 3.4rem);
+  line-height: 1.05;
+  letter-spacing: -0.05em;
+}
+
+.switch-steps span {
+  display: block;
+  margin-bottom: clamp(1rem, 3vw, 2.5rem);
+  color: var(--guide-tip);
+  font: 400 clamp(6rem, 18vw, 16rem)/0.9 var(--sl-font-mono), monospace;
+  letter-spacing: -0.09em;
+}
+
+.limits ul {
+  display: grid;
+  gap: clamp(1.25rem, 2.1vw, 1.75rem);
+  padding: 0 var(--content-edge);
+  list-style: none;
+  font-size: clamp(1.625rem, 3vw, 2.7rem);
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+}
+
+.closing {
+  display: grid;
+  gap: clamp(2rem, 3.8vw, 3.5rem);
+  margin: clamp(4rem, 8vw, 7rem) var(--edge) 0;
+  padding: clamp(1.25rem, 4vw, 3.6rem);
+  border-radius: var(--radius-panel);
+  background: var(--ink);
+  color: var(--page);
+}
+
+.closing .site-command {
+  padding: 0;
+  background: transparent;
+}
+
+.closing .site-command code {
+  font-size: clamp(1rem, calc(100cqi / 18), 4rem);
+}
+
+.closing .docs-button {
+  background: var(--page);
+  color: var(--ink);
+}
+
+.closing .docs-button:focus-visible {
+  outline-color: var(--page);
+}
+
+.closing > a {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.6rem;
+  font-size: clamp(1.875rem, 4.9vw, 4.4rem);
+  line-height: 1.1;
+  letter-spacing: -0.055em;
+  text-decoration: none;
+}
+
+.closing > a span:first-child {
+  text-decoration: underline;
+}
+
+@media (width < 60rem) {
+  .hero-intro {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .hero-intro h1 {
+    max-width: 15ch;
+    font-size: clamp(3.1rem, 14vw, 6rem);
+  }
+
+  /* Keep the same stage footprint during a decision and on a return visit. */
+  .hero [data-stage] {
+    --consent-height: 34.5rem;
+  }
+
+  #main .hero .demo-consent {
+    min-height: var(--consent-height);
+  }
+
+  #main .hero .demo-consent:has(noscript p) {
+    min-height: 12rem;
+  }
+
+  .hero .demo-panel {
+    min-height: clamp(10rem, 43vw, 12rem);
+  }
+
+  .script-example {
+    grid-template-columns: 1fr;
+  }
+
+  .script-state {
+    width: min(100%, 16rem);
+  }
+}
+
+@media (width < 45rem) {
+  .phone-break {
+    display: initial;
+  }
+
+  .limits .section-title span {
+    display: inline;
+  }
+
+  .hero-intro h1 span {
+    display: block;
+  }
+
+  .section-title {
+    font-size: clamp(2.65rem, 12vw, 5rem);
+    line-height: 0.96;
+  }
+
+  .site-command {
+    grid-template-columns: 1fr;
+  }
+
+  .site-command code, .closing .site-command code {
+    font-size: clamp(1rem, calc(100cqi / 14), 1.85rem);
+  }
+
+  .framework-wall {
+    grid-template-columns: 1fr 1fr;
+    column-gap: 1.1rem;
+  }
+
+  .framework-row {
+    display: contents;
+  }
+
+  .framework-row a {
+    padding-block: 0.25rem;
+    font-size: clamp(1.65rem, 8.5vw, 3.25rem);
+  }
+
+  .framework-row:first-child > a:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .switch-steps {
+    grid-template-columns: 1fr;
+    gap: 1.35rem;
+  }
+
+  .switch-steps li {
+    display: grid;
+    grid-template-columns: 3.25rem 1fr;
+    align-items: center;
+    gap: 1rem;
+  }
+
+  .switch-steps span {
+    margin: 0;
+    font-size: 4rem;
+  }
+}
+
+@media (width < 24rem) {
+  .hero [data-stage] {
+    --consent-height: 38rem;
+  }
+}
+
+@media (width < 22rem) {
+  .hero-intro p {
+    min-height: 5lh;
+  }
+}

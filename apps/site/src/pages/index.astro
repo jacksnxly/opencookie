@@ -1,0 +1,112 @@
+---
+import Layout from "../components/Layout.astro";
+import DemoStage from "../../../docs/src/components/DemoStage.astro";
+import { options } from "../../../docs/src/start/options";
+import { renderWindowPreview } from "../../../docs/src/start/window-preview";
+import InstallCommand from "../components/InstallCommand.astro";
+import Cinema from "../components/Cinema.astro";
+import Looks from "../components/Looks.astro";
+import Evidence from "../components/Evidence.astro";
+import { description, guides } from "../site";
+import "../styles/landing.css";
+
+const frameworkRows = [
+  [["Plain HTML", "plain-html"], ["React", "react-vite"], ["Vue", "vue-vite"]],
+  [["SvelteKit", "sveltekit"], ["Next.js", "next-app"], ["Nuxt", "nuxt"], ["Astro", "astro"]],
+];
+
+const blockedScript = `<script
+  type="text/plain"
+  data-src="/trailer.js"
+  data-oc-resource="trailer"
+  data-oc-category="video">
+</script>`;
+
+const preview = await renderWindowPreview({
+  ...options.copy,
+  title: "Your visit. Your choice.",
+  description: "We use optional cookies for trailers, maps and visitor statistics. You choose what wakes up.",
+});
+---
+
+<Layout title="OpenCookie · Asleep until yes." windowCss={preview.css}>
+  <section class="hero" aria-labelledby="title">
+    <div class="hero-intro">
+      <h1 id="title"><span>Asleep</span> <span>until yes.</span></h1>
+      <p>{description}</p>
+    </div>
+    <DemoStage />
+  </section>
+
+  <section aria-labelledby="install">
+    <div class="section-heading">
+      <h2 class="section-title" id="install"><span>One line, and</span> <span>your site<br class="phone-break" /> asks first.</span></h2>
+    </div>
+    <InstallCommand />
+    <p class="install-note">It finds your framework and adds the window, installing packages when the framework needs them.</p>
+    <nav class="framework-wall" aria-label="Framework guides">
+      {frameworkRows.map((row) => (
+        <div class="framework-row">{row.map(([name, guide]) => <a href={guides + guide + "/"}>{name}</a>)}</div>
+      ))}
+    </nav>
+  </section>
+
+  <section aria-labelledby="block">
+    <div class="section-heading">
+      <h2 class="section-title" id="block"><span>Mark what</span> <span>can wait.</span></h2>
+      <p>Scripts and frames you mark stay asleep until the visitor says yes. When they withdraw, OpenCookie blocks them again and clears the declared storage it can reach.</p>
+    </div>
+    <div class="script-example">
+      <pre><code>{blockedScript}</code></pre>
+      <div class="demo-label script-state"><span>trailer.js</span><span class="demo-status">asleep</span></div>
+    </div>
+    <p class="optout-note">In regions you list as opt-out, the purposes you name can run until the visitor objects or sends Global Privacy Control.</p>
+  </section>
+
+  <section aria-labelledby="example">
+    <div class="section-heading">
+      <h2 class="section-title" id="example"><span>On a site</span> <span>that isn't ours.</span></h2>
+    </div>
+    <Cinema />
+  </section>
+
+  <section aria-labelledby="colours">
+    <div class="section-heading">
+      <h2 class="section-title" id="colours"><span>It wears</span> <span>your colours.</span></h2>
+      <p>Seven values change the look. Reject and Accept share the same size and style.</p>
+    </div>
+    <Looks markup={preview.markup} />
+  </section>
+
+  <section aria-labelledby="switch">
+    <div class="section-heading">
+      <h2 class="section-title" id="switch"><span>Coming from</span> <span>another tool?</span></h2>
+    </div>
+    <ol class="switch-steps" role="list">
+      <li><span aria-hidden="true">1</span>Take out the old script.</li>
+      <li><span aria-hidden="true">2</span>Run the line.</li>
+      <li><span aria-hidden="true">3</span>Mark what can wait.</li>
+    </ol>
+    <p class="switch-note">Set up your policy and collect a fresh choice. OpenCookie has no automatic import for settings or answers from other tools.</p>
+  </section>
+
+  <Evidence />
+
+  <section class="limits" aria-labelledby="limits">
+    <div class="section-heading">
+      <h2 class="section-title" id="limits"><span>What it</span> <span>won't do.</span></h2>
+    </div>
+    <ul role="list">
+      <li>Give legal advice or a certificate.</li>
+      <li>Speak IAB TCF, which some ad networks require.</li>
+      <li>Run as a WordPress plugin.</li>
+      <li>Find every tracker for you. The command-line tool can scan a page for a first list.</li>
+      <li>Call itself 1.0. Not yet.</li>
+    </ul>
+  </section>
+
+  <div class="closing">
+    <InstallCommand />
+    <a href={guides}><span>Read the guides</span> <span aria-hidden="true">↗</span></a>
+  </div>
+</Layout>

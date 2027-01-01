@@ -1,0 +1,322 @@
+.cinema {
+  --cinema-paper: #fff0cf;
+  --cinema-wine: #501a25;
+  --cinema-gold: #ebbf50;
+  padding: clamp(1.5rem, 3vw, 2.5rem) clamp(1rem, 4vw, 3.6rem);
+  background: var(--cinema-wine);
+  color: var(--cinema-paper);
+}
+
+.cinema-mast {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1.25rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid #aa7869;
+}
+
+.cinema-mast > div {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.cinema-mast > div:last-child {
+  justify-items: end;
+}
+
+.cinema-mast strong {
+  font: bold clamp(4rem, 12vw, 10.7rem)/0.88 Georgia, serif;
+  letter-spacing: -0.07em;
+}
+
+.example-label {
+  width: fit-content;
+  padding: 0.3rem 0.75rem;
+  background: var(--cinema-gold);
+  color: var(--cinema-wine);
+}
+
+.cinema-programme {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+  padding: 1.5rem 0 1.25rem;
+  list-style: none;
+}
+
+.cinema-poster {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  height: clamp(14rem, 24vw, 21.25rem);
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(0.75rem, 1.45vw, 1.35rem);
+  container-type: inline-size;
+  background: #eabe50;
+  color: #311a24;
+}
+
+.cinema-poster > span {
+  max-width: 13ch;
+}
+
+.cinema-poster strong {
+  font: bold clamp(1.4rem, 11cqi, 4rem)/1 Georgia, serif;
+  letter-spacing: -0.06em;
+}
+
+.cinema-poster::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto auto;
+  width: 44%;
+  aspect-ratio: 1.16;
+  content: "";
+}
+
+.cinema-poster[data-film="orbit"]::after {
+  background: radial-gradient(circle at 48% 58%, #311a24 0 57%, #eabe50 58% 63%, #822740 64% 77%, transparent 78%);
+}
+
+.cinema-poster[data-film="stairs"] {
+  background: #eb7853;
+}
+
+.cinema-poster[data-film="stairs"]::after {
+  background: var(--cinema-wine);
+  clip-path: polygon(80% 0, 100% 0, 100% 100%, 0 100%, 0 80%, 20% 80%, 20% 60%, 40% 60%, 40% 40%, 60% 40%, 60% 20%, 80% 20%);
+}
+
+.cinema-poster[data-film="tide"] {
+  background: #a4c7c1;
+  color: #173c38;
+}
+
+.cinema-poster[data-film="tide"]::after {
+  background: repeating-radial-gradient(circle at top left, #173c38 0 7px, transparent 8px 17px);
+}
+
+.cinema-programme li > p {
+  display: flex;
+  gap: 1rem;
+  padding-top: 0.5rem;
+}
+
+.cinema-programme time {
+  color: var(--cinema-gold);
+  font-weight: 600;
+}
+
+.cinema-comparison {
+  --seam: 50%;
+  position: relative;
+}
+
+.cinema-picture {
+  position: relative;
+}
+
+.cinema-resources {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: clamp(0.75rem, 1.4vw, 1.25rem);
+}
+
+.cinema-asleep {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--seam)) 0 0);
+}
+
+.cinema-trailer {
+  display: grid;
+  min-height: clamp(16rem, 32vw, 29rem);
+  place-items: center;
+  overflow: hidden;
+  color: var(--demo-glyph);
+  background: var(--panel);
+}
+
+.cinema-trailer svg {
+  width: clamp(3rem, 6vw, 5rem);
+}
+
+.trailer-art {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #e9aa4d;
+}
+
+.trailer-art i {
+  position: absolute;
+}
+
+.trailer-art i:nth-child(1) {
+  left: 34%;
+  top: 6%;
+  width: 52%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff0b0;
+}
+
+.trailer-art i:nth-child(2) {
+  inset: 20% 0 0 36%;
+  background: #a84235;
+  clip-path: polygon(0 100%, 55% 0, 100% 25%, 100% 100%);
+}
+
+.trailer-art i:nth-child(3) {
+  inset: 50% 0 0;
+  background: #243941;
+  clip-path: polygon(0 100%, 38% 0, 100% 60%, 100% 100%);
+}
+
+.trailer-art i:nth-child(4) {
+  inset: auto -5% 21%;
+  height: 0.35rem;
+  transform: rotate(-10deg);
+  background: var(--cinema-paper);
+}
+
+.cinema-detail {
+  display: grid;
+  grid-template-rows: 1fr 0.6fr 2.8fr;
+  gap: 0.75rem;
+}
+
+.cinema-detail > div {
+  background: var(--cinema-gold);
+}
+
+.cinema-awake .cinema-detail > :first-child {
+  background:
+    linear-gradient(34deg, transparent 46%, var(--cinema-paper) 47% 54%, transparent 55%),
+    linear-gradient(110deg, transparent 42%, var(--cinema-paper) 43% 47%, transparent 48%),
+    var(--cinema-gold);
+}
+
+.cinema-awake .cinema-detail > :nth-child(2) {
+  background: repeating-linear-gradient(90deg, var(--cinema-gold) 0 13%, var(--cinema-wine) 13% 17%);
+}
+
+.cinema-asleep .cinema-detail > :nth-child(-n+2) {
+  background: var(--panel);
+}
+
+.cinema-detail > :last-child {
+  background: radial-gradient(circle, var(--cinema-wine) 0 1.5rem, transparent 1.55rem), var(--cinema-gold);
+}
+
+.cinema-state {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  padding: 0.2rem 0.65rem;
+  color: #311a24;
+  background: #fff7ed;
+  pointer-events: none;
+}
+
+.cinema-state + .cinema-state {
+  inset-inline: auto 1rem;
+}
+
+.cinema-seam {
+  position: absolute;
+  inset: 0 auto 0 var(--seam);
+  width: 2px;
+  background: white;
+  pointer-events: none;
+}
+
+.cinema-seam > span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border-radius: 1.375rem;
+  background: white;
+  color: #101010;
+  font-size: 1.45rem;
+}
+
+.cinema-comparison:has(input[hidden]) .cinema-seam > span {
+  display: none;
+}
+
+.cinema-comparison input {
+  position: absolute;
+  top: calc(50% - 1.375rem);
+  inset-inline: 0;
+  width: 100%;
+  height: 2.75rem;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+}
+
+.cinema-comparison:has(input:focus-visible) .cinema-seam > span {
+  outline: 3px solid #101010;
+  outline-offset: -5px;
+}
+
+@media (width < 45rem) {
+  .cinema-mast {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .cinema-mast > div:last-child {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .cinema-programme, .cinema-resources {
+    grid-template-columns: 1fr;
+  }
+
+  .cinema-programme li:not(:first-child) {
+    display: none;
+  }
+
+  .cinema-programme li > p {
+    justify-content: space-between;
+  }
+
+  .cinema-poster {
+    height: clamp(13rem, 72vw, 18rem);
+  }
+
+  .cinema-trailer {
+    min-height: clamp(14rem, 82vw, 20rem);
+  }
+
+  .cinema-asleep .cinema-trailer svg {
+    justify-self: start;
+    margin-inline-start: calc(26% - 1.5rem);
+  }
+
+  .cinema-detail {
+    min-height: 15rem;
+    grid-template-rows: 1fr 0.6fr 1.25fr;
+  }
+
+  .cinema-state {
+    top: 0.6rem;
+    left: 0.6rem;
+  }
+
+  .cinema-state + .cinema-state {
+    right: 0.6rem;
+  }
+}

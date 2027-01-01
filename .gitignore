@@ -3,6 +3,7 @@ node_modules/
 .pnpm-store/
 .turbo/
 dist/
+.astro/
 coverage/
 .stryker-tmp/
 playwright-report/

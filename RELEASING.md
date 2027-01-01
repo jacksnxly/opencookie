@@ -94,6 +94,8 @@ a changeset in your pull request is all a release needs from you.
   `node scripts/record-released-cdn.mjs <version> --integrity sha384-…`
   with the recorded integrity and merge the change, so the docs show the new
   release's snippet and a later `init` knows its checksum.
+- [ ] The CDN recorder stores the gzip size. In the same change update `apps/site/facts.json`
+  with the release version, date, commit, test counts, and dated public GitHub run links.
 - [ ] A site made by `npx opencookie@<version> init --yes` works in Chromium,
   Firefox and WebKit: reject keeps optional scripts unrequested, and accept
   loads them.

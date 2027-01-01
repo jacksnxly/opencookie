@@ -1,0 +1,15 @@
+{
+  "version": "0.7.3",
+  "date": "2026-12-31",
+  "commit": "127261c489b33a46bc172946b6fe77c94fbac49f",
+  "unitTests": {
+    "count": 5197,
+    "date": "2026-12-31",
+    "run": "https://github.com/jacksnxly/opencookie/actions/runs/52963430030"
+  },
+  "browserRuns": {
+    "count": 362,
+    "date": "2026-12-31",
+    "run": "https://github.com/jacksnxly/opencookie/actions/runs/52963430030"
+  }
+}

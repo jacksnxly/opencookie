@@ -1,0 +1,241 @@
+.release-note {
+  color: var(--quiet);
+}
+
+.test-field,
+.browser-runs,
+.weight-proof {
+  border-radius: var(--radius-panel);
+}
+
+.test-field,
+.browser-runs {
+  --evidence-light: #b9e8bc;
+  --evidence-dark: #15311e;
+  padding: clamp(2rem, 3.3vw, 3rem) var(--content-edge);
+  text-decoration: none;
+}
+
+.test-field {
+  display: block;
+  background: var(--evidence-light);
+  color: var(--evidence-dark);
+}
+
+.test-head,
+.browser-runs {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.test-head {
+  margin-bottom: clamp(1.75rem, 3.5vw, 3rem);
+}
+
+.test-head strong,
+.browser-runs strong,
+.weight-intro strong,
+.licence-proof strong {
+  font-weight: 500;
+  line-height: 0.82;
+  letter-spacing: -0.075em;
+}
+
+.test-head strong {
+  font-size: clamp(5rem, 20vw, 18rem);
+}
+
+.test-squares {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.browser-runs {
+  background: var(--evidence-dark);
+  color: var(--evidence-light);
+}
+
+.browser-runs strong {
+  font-size: clamp(5rem, 15vw, 13.5rem);
+}
+
+.test-field:hover time,
+.browser-runs:hover time {
+  text-decoration: underline;
+}
+
+.request-proof {
+  display: flex;
+  flex-direction: column;
+  min-height: clamp(19rem, 29vw, 26.25rem);
+  margin-top: clamp(2.2rem, 5vw, 4.5rem);
+  padding: 1.75rem var(--content-edge) 2rem;
+  text-decoration: none;
+}
+
+.request-proof h3 {
+  font-size: clamp(2rem, 4vw, 3.6rem);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+
+.request-columns {
+  display: grid;
+  grid-template-columns: 3fr 1fr 1fr;
+  padding-block: 1.1rem;
+  border-bottom: 1px solid var(--soft);
+  color: var(--quiet);
+}
+
+.request-columns span:last-child {
+  text-align: right;
+}
+
+.request-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: auto;
+  padding-top: 2rem;
+}
+
+.request-bottom span {
+  font-size: 2.55rem;
+  line-height: 1;
+}
+
+.request-bottom strong {
+  font-size: clamp(9rem, 14vw, 12.6rem);
+  font-weight: 400;
+  line-height: 0.85;
+  letter-spacing: -0.08em;
+}
+
+.weight-proof {
+  padding: clamp(2.5rem, 4vw, 3.5rem) var(--content-edge);
+  background: var(--lilac);
+  color: var(--on-colour);
+}
+
+.weight-intro {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  align-items: end;
+  gap: 1.75rem;
+  margin-bottom: clamp(2rem, 4.3vw, 4rem);
+}
+
+.weight-intro a {
+  display: grid;
+  gap: 1.4rem;
+  width: fit-content;
+  text-decoration: none;
+}
+
+.weight-intro strong {
+  font-size: clamp(4.4rem, 11vw, 9.9rem);
+}
+
+.weight-intro p {
+  font-size: clamp(1.9rem, 4.2vw, 3.8rem);
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+}
+
+.runtime-bar,
+.font-bars {
+  border-radius: var(--radius-card);
+  font-size: clamp(1.15rem, 3vw, 2.7rem);
+  letter-spacing: -0.045em;
+}
+
+.runtime-bar {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: clamp(1.1rem, 2vw, 1.8rem) clamp(1.1rem, 2.2vw, 2rem);
+  background: #281e3e;
+  color: #fff;
+}
+
+.runtime-bar strong {
+  font-weight: 500;
+}
+
+.font-bars {
+  display: grid;
+  margin-top: 1rem;
+  overflow: hidden;
+  color: #281e3e;
+  background: #eee7ff;
+  line-height: 1.15;
+}
+
+.font-bars > span {
+  padding: clamp(0.8rem, 2vw, 1.75rem) clamp(0.75rem, 2.2vw, 2rem);
+}
+
+.font-bars > span + span {
+  border-inline-start: 2px solid #c9b3ff;
+  font-family: var(--sl-font-mono), monospace;
+  font-size: 0.94em;
+}
+
+.font-total {
+  margin-top: 1rem;
+  font-family: var(--sl-font-mono), monospace;
+  text-align: right;
+}
+
+.licence-proof {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 1.5rem;
+  align-items: center;
+  padding: clamp(2.8rem, 4.5vw, 4rem) var(--content-edge) 0;
+  text-decoration: none;
+}
+
+.licence-proof strong {
+  font-size: clamp(6rem, 18vw, 16rem);
+}
+
+.licence-proof span {
+  max-width: 19ch;
+  font-size: clamp(1.7rem, 3.2vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+}
+
+@media (width < 45rem) {
+  #evidence {
+    font-size: clamp(2.35rem, 11vw, 5rem);
+  }
+
+  .test-head,
+  .browser-runs {
+    flex-direction: column;
+    align-items: start;
+  }
+
+  .test-head strong {
+    font-size: clamp(4.5rem, 27vw, 7.8rem);
+  }
+
+  .request-proof h3 span {
+    display: block;
+  }
+
+  .weight-intro,
+  .licence-proof {
+    grid-template-columns: 1fr;
+  }
+
+  .font-total {
+    text-align: start;
+  }
+}
