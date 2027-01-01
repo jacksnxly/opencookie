@@ -233,6 +233,9 @@ export function createNodeFileSystem(projectRoot: string): FileSystemPort {
       const target = await confinedProjectPath(projectRoot, path);
       await mkdir(target, { recursive: true });
     },
+    async readBytes(path) {
+      return readFile(await confinedProjectPath(projectRoot, path));
+    },
     async readFile(path): Promise<string> {
       const target = await confinedProjectPath(projectRoot, path);
       return readFile(target, "utf8");

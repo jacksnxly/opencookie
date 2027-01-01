@@ -1,5 +1,6 @@
 /** @packageDocumentation */
 
+export { CliConflictError } from "./conflict.js";
 export type { Template, VanillaBrowserAsset } from "./templates.js";
 export type {
   CommandInvocation,
@@ -21,7 +22,6 @@ export {
 } from "./detect.js";
 export {
   buildInstallCommand,
-  CliConflictError,
   initializeProject,
   planInitialization,
   type InitializeProjectResult,

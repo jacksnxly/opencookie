@@ -1,5 +1,9 @@
-import type { FileSystemPort, SupportedFramework } from "./contracts.js";
-import type { GeneratedFile, InitializationPlan } from "./contracts.js";
+import type {
+  FileSystemPort,
+  SupportedFramework,
+  GeneratedFile,
+  InitializationPlan,
+} from "./contracts.js";
 
 export const INIT_RECORD_PATH = ".opencookie-init.json";
 
@@ -37,8 +41,11 @@ export function initRecord(
   // listed one retain that original path even after a manual switch.
   const earlierAssets = [...recorded].filter(
     (path) =>
+      (plain && path === "opencookie-demo.js") ||
       (plain &&
-        /^vendor\/opencookie\/(?:panel|soft|minimal)\.css$/u.test(path)) ||
+        /^vendor\/opencookie\/(?:(?:panel|soft|minimal)\.css|auto\.iife\.js)$/u.test(
+          path,
+        )) ||
       (oldAstro && path === "src/opencookie.start.ts"),
   );
   const generatedPaths = [

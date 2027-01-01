@@ -3,6 +3,8 @@ import type { Template, VanillaBrowserAsset } from "./templates.js";
 export interface FileSystemPort {
   readonly exists: (path: string) => Promise<boolean>;
   readonly mkdir: (path: string) => Promise<void>;
+  /** Raw project bytes for checking same-origin script integrity on reruns. */
+  readonly readBytes?: (path: string) => Promise<Uint8Array>;
   readonly readFile: (path: string) => Promise<string>;
   readonly replaceFile: (
     path: string,
