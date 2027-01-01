@@ -50,36 +50,44 @@ export async function linkedAssets(
   },
 ): Promise<PlainHtmlAssets> {
   const files: GeneratedFile[] = [];
-  if (assetPath(page.script) === "/" + scriptPath) {
-    const missing = !(await fs.exists(scriptPath));
-    if (!fs.readBytes && !missing)
+  async function verify(path: string, pin: string, restore: string) {
+    if (!fs.readBytes)
       throw new Error(
-        "Provide readBytes to verify the local loader, then run init again.",
+        "Provide readBytes to verify the local file, then run init again.",
       );
-    const bytes = missing ? undefined : await fs.readBytes?.(scriptPath);
-    if (!bytes || checksum(bytes) !== page.pin)
+    const bytes = await fs.readBytes(path);
+    if (checksum(bytes) !== pin)
       throw new CliConflictError(
         ["index.html"],
-        `${missing ? "Missing " + scriptPath : scriptPath + " does not match the page integrity"}. Restore ${scriptPath} from version control or copy dist/auto.iife.js from the @opencookie-dev/vanilla${loaderRelease(page.pin)} release that supplied it, then run init again.`,
+        path + " does not match the page integrity. " + restore,
       );
+  }
+
+  if (assetPath(page.script) === "/" + scriptPath) {
+    const restore = `Restore ${scriptPath} from version control or copy dist/auto.iife.js from the @opencookie-dev/vanilla${loaderRelease(page.pin)} release that supplied it, then run init again.`;
+    if (!(await fs.exists(scriptPath)))
+      throw new CliConflictError(
+        ["index.html"],
+        "Missing " + scriptPath + ". " + restore,
+      );
+    await verify(scriptPath, page.pin, restore);
   }
   const name = page.template;
   const css = "vendor/opencookie/" + name + ".css";
-  if (
-    name !== "default" &&
-    assetPath(page.href) === "/" + css &&
-    !(await fs.exists(css))
-  ) {
-    const asset = await options.loadVanillaBrowserAsset?.();
-    const content = await asset?.loadStylesheet?.(name);
-    if (
-      content === undefined ||
-      checksum(Buffer.from(content)) !== page.integrity
-    )
-      throw new Error(
-        `Missing ${css}. Copy templates/${name}.css from the @opencookie-dev/vanilla release matching the link integrity in index.html to ${css}, then run init again.`,
-      );
-    files.push({ path: css, content });
+  if (name !== "default" && assetPath(page.href) === "/" + css) {
+    const restore = `Restore ${css} from version control or copy templates/${name}.css from the @opencookie-dev/vanilla release matching the link integrity in index.html to ${css}, then run init again.`;
+    if (await fs.exists(css)) {
+      await verify(css, page.integrity, restore);
+    } else {
+      const asset = await options.loadVanillaBrowserAsset?.();
+      const content = await asset?.loadStylesheet?.(name);
+      if (
+        content === undefined ||
+        checksum(Buffer.from(content)) !== page.integrity
+      )
+        throw new Error("Missing " + css + ". " + restore);
+      files.push({ path: css, content });
+    }
   }
   return {
     bootstrapIntegrity: page.pin,
