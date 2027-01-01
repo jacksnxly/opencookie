@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 
+import { PathOutsideProjectError } from "./project-paths.js";
 import { initializeProject } from "./init.js";
 import { createNodeCliPorts, createNodeFileSystem } from "./node.js";
 import { runFindingsCommand } from "./findings-command.js";
@@ -127,7 +128,9 @@ export function parseCliArguments(
     } else if (argument === "--cwd") {
       const value = args[index + 1];
       if (value === undefined || value.startsWith("-")) {
-        throw new Error("--cwd requires a directory path.");
+        throw new Error(
+          "--cwd requires a directory path. Try opencookie init --cwd . for the current directory.",
+        );
       }
       projectRoot = resolve(currentDirectory, value);
       index += 1;
@@ -264,8 +267,13 @@ export async function runCli(
 }
 
 runCli(process.argv.slice(2), process.cwd()).catch((error: unknown) => {
-  process.stderr.write(
-    `OpenCookie init failed: ${error instanceof Error ? error.message : String(error)}\n`,
-  );
+  let message = error instanceof Error ? error.message : String(error);
+  if (error instanceof PathOutsideProjectError) {
+    message +=
+      ". Move the target into the project and replace the link with an ordinary file or directory, then run init again.";
+  } else if (error instanceof Error && "code" in error) {
+    message += ". Check the path and permissions, then run init again.";
+  }
+  process.stderr.write(`OpenCookie init failed: ${message}\n`);
   process.exitCode = 1;
 });
