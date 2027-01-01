@@ -3745,8 +3745,19 @@ async function prepareInitialization(
   }
   const local = page?.local ?? options.selfHost ?? false;
   const choice = previous?.template ?? options.template;
+  // Earlier self-hosting ports supplied only the script. Load once so the
+  // selected look and the files in the plan agree, including on retries.
+  const asset =
+    plain && local && choice === undefined && !chooseTemplate
+      ? await options.loadVanillaBrowserAsset?.()
+      : undefined;
   const selected =
-    choice ?? (chooseTemplate ? await chooseTemplate() : "panel");
+    choice ??
+    (chooseTemplate
+      ? await chooseTemplate()
+      : asset && !asset.loadStylesheet
+        ? "default"
+        : "panel");
   if (selected === undefined) return undefined;
   const template = parseTemplate(selected);
   const assets = !plain
@@ -3754,7 +3765,13 @@ async function prepareInitialization(
     : recorded.size && page?.local
       ? await linkedAssets(fileSystem, options, page)
       : await plainHtmlAssets(
-          { ...options, selfHost: local },
+          {
+            ...options,
+            selfHost: local,
+            ...(asset
+              ? { loadVanillaBrowserAsset: () => Promise.resolve(asset) }
+              : {}),
+          },
           template,
           page?.snippet,
         );

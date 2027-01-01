@@ -1441,7 +1441,10 @@ describe("the init template", () => {
       loadVanillaBrowserAsset: () => Promise.resolve(asset),
     };
     await expect(
-      planInitialization(ports.fileSystem, "/site", local),
+      planInitialization(ports.fileSystem, "/site", {
+        ...local,
+        template: "panel",
+      }),
     ).rejects.toThrow(/loadStylesheet/u);
     await expect(
       planInitialization(ports.fileSystem, "/site", {
@@ -1727,6 +1730,55 @@ describe("the init template", () => {
     );
     expect(files).toEqual(before);
   });
+
+  it.each([undefined, "default"] as const)(
+    "supports the earlier self-host ports with template %s",
+    async (template) => {
+      const { ports, files } = memoryPorts(site);
+      const { exists, mkdir, readFile, replaceFile, withLock, writeFile } =
+        ports.fileSystem;
+      const fileSystem = {
+        exists,
+        mkdir,
+        readFile,
+        replaceFile,
+        withLock,
+        writeFile,
+      };
+      const content = "/* café */";
+      const loadVanillaBrowserAsset = () =>
+        Promise.resolve({ content, integrity: sha384Integrity(content) });
+      const { command, confirm, writeLine } = ports;
+      const local = {
+        command,
+        confirm,
+        writeLine,
+        fileSystem,
+        loadVanillaBrowserAsset,
+      };
+      const options = {
+        projectRoot: "/site",
+        yes: true,
+        selfHost: true,
+        ...(template ? { template } : {}),
+      };
+      const plan = await planInitialization(fileSystem, "/site", {
+        selfHost: true,
+        loadVanillaBrowserAsset,
+        ...(template ? { template } : {}),
+      });
+      expect(plan.files.some((file) => file.path.endsWith(".css"))).toBe(false);
+      await initializeProject(local, options);
+      expect(files.get("index.html")).not.toContain("stylesheet");
+      await expect(initializeProject(local, options)).resolves.toMatchObject({
+        status: "unchanged",
+      });
+      files.set("vendor/opencookie/auto.iife.js", "edited");
+      await expect(initializeProject(local, options)).rejects.toThrow(
+        /does not match/u,
+      );
+    },
+  );
 
   it("recovers a linked stylesheet only with the page's checksum", async () => {
     const { helpers, files, options } = await localPage();
