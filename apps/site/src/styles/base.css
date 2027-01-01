@@ -97,6 +97,15 @@ html:not([data-theme]) :is(.docs-theme, .docs-menu-theme, [data-copy-command]) {
     grid-template-columns: 1fr auto 1fr auto;
   }
 
+  /* Without JavaScript there is no colour mode, so the button takes its place. */
+  html:not([data-theme]) .site-header .docs-header {
+    grid-template-columns: 1fr auto 1fr;
+  }
+
+  html:not([data-theme]) .site-header .docs-button {
+    justify-self: end;
+  }
+
   .site-header .docs-theme {
     justify-self: end;
     margin-inline: 0;
@@ -127,4 +136,13 @@ html:not([data-theme]) :is(.docs-theme, .docs-menu-theme, [data-copy-command]) {
 
 .with-arrow {
   white-space: nowrap;
+}
+
+/* Without JavaScript the note stands directly above the count. */
+.hero .demo-consent noscript {
+  margin-top: auto;
+}
+
+.hero .demo-no-script {
+  padding: 0 1rem 0.5rem;
 }
