@@ -71,11 +71,24 @@ describe("the template kit", () => {
     }
   });
 
-  it("supplies visible button boundaries, focus, and a scrollable failure notice", () => {
+  it("preserves transparent button boundaries, focus, and a scrollable failure notice", () => {
     const css = template("panel");
     expect(css).toContain(".oc-root .oc-btn:focus-visible");
     expect(css).toMatch(/\.oc-root \.oc-notice \{[^}]*max-height:/u);
-    expect(css).toMatch(/\.oc-root \.oc-btn \{[^}]*border: 1px solid/u);
+    expect(css).toMatch(
+      /\.oc-root \.oc-btn \{[^}]*border: 1px solid transparent/u,
+    );
+  });
+
+  it("uses the page accent and contrasts the alert and active thumb", () => {
+    const css = template("panel");
+    expect(css).not.toContain("--oc-action-pair");
+    expect(css).toContain("lab(from var(--oc-accent)");
+    expect(css).toMatch(/input:checked::before \{[^}]*background:/u);
+    expect(css).toMatch(/\.oc-alert::before \{[^}]*color:/u);
+  });
+  it("reserves room to scroll to the retry action on short screens", () => {
+    expect(template("panel")).toMatch(/\.oc-notice \{[^}]*max-height: max\(/u);
   });
 
   it("pairs every panel radius with a superellipse, including pseudo-elements", () => {

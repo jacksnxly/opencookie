@@ -51,6 +51,35 @@ it("copies and pins the CSS beside the installed bundle even after a vanilla pat
     expect(await readFile(join(root, file), "utf8")).toContain(link);
 });
 
+it("rejects a loader pinned to the UTF-8 replacement character for one invalid byte", async () => {
+  const root = await mkdtemp(join(tmpdir(), "raw-"));
+  temporaryRoots.push(root);
+  await writeFile(join(root, "index.html"), "<body></body>");
+  const ports = {
+    ...createNodeCliPorts(root),
+    writeLine: vi.fn(),
+    loadVanillaBrowserAsset: () =>
+      Promise.resolve({
+        content: "�",
+        integrity: ("sha384-" +
+          createHash("sha384")
+            .update(Buffer.from("�"))
+            .digest("base64")) as const,
+      }),
+  };
+  const options = {
+    projectRoot: root,
+    yes: true,
+    selfHost: true,
+    template: "default" as const,
+  };
+  await initializeProject(ports, options);
+  await writeFile(join(root, "vendor/opencookie/auto.iife.js"), Buffer.of(255));
+  await expect(initializeProject(ports, options)).rejects.toThrow(
+    /auto\.iife.*match/u,
+  );
+});
+
 async function symlinkFixture(): Promise<{
   readonly outside: string;
   readonly project: string;
