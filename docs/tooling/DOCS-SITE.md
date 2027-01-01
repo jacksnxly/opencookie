@@ -64,3 +64,16 @@ Sources: [build image](https://developers.cloudflare.com/pages/configuration/bui
 [monorepos](https://developers.cloudflare.com/pages/configuration/monorepos/),
 [custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/),
 [branch build controls](https://developers.cloudflare.com/pages/configuration/branch-build-controls/).
+
+
+## Landing page
+
+`apps/site` builds the static landing page for `https://opencookie.dev`.
+From the repository root, run `pnpm install --frozen-lockfile`, build core and
+vanilla as above, then run `pnpm --filter @opencookie-dev/site build`.
+Upload `apps/site/dist` as its own Cloudflare Pages project. The build writes
+the same base security headers as the guides and adds the page’s CSP hashes.
+The docs verification step also builds and verifies the landing page against
+`apps/docs/dist`. After changing the landing page’s preview design, run
+`node scripts/generate-site-preview.mjs` after building the site and commit
+`apps/site/public/preview.png`.

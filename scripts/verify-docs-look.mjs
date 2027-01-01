@@ -26,6 +26,7 @@ const types = {
   ".css": "text/css",
   ".json": "application/json",
   ".svg": "image/svg+xml",
+  ".xml": "application/xml",
   ".wasm": "application/wasm",
   ".woff": "font/woff",
   ".woff2": "font/woff2",
@@ -36,7 +37,7 @@ const types = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-export async function serve(dist) {
+export async function serve(dist, headers = {}) {
   const root = path.resolve(dist);
   const server = createServer(async (req, res) => {
     try {
@@ -54,6 +55,7 @@ export async function serve(dist) {
         const bytes = await readFile(candidate).catch(() => null);
         if (bytes) {
           res.writeHead(200, {
+            ...headers,
             "content-type":
               types[path.extname(candidate)] ?? "application/octet-stream",
           });
@@ -68,6 +70,7 @@ export async function serve(dist) {
       () => null,
     );
     res.writeHead(404, {
+      ...headers,
       "content-type": types[".html"],
       "x-look-404": fallback ? "present" : "absent",
     });
