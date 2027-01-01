@@ -41,7 +41,7 @@ lawful basis, jurisdiction analysis, vendor behaviour and retention.
 
 ## Quick start
 
-From the root of a new project:
+From the root of a plain starter project:
 
 ```sh
 npx --yes opencookie@0.4.9 init --yes
@@ -52,8 +52,8 @@ matching packages, writes a starter policy and wires your entrypoint. It
 refuses scaffold shapes it does not recognise instead of guessing. For a plain
 HTML site, add `--self-host` to copy the drop-in next to your pages.
 
-In an existing project it may stop at your own code, such as a router or a
-provider; it then names the file and changes nothing.
+If your project has more, such as a router, a provider or extra modules, it may
+stop at that code; it then says where and changes nothing.
 
 Use Node.js `>=22.12.0` for the initializer. The release proof ran under
 Node.js `24.19.0` and pnpm `11.22.0`.
