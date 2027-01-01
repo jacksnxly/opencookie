@@ -936,6 +936,7 @@ describe("init recovery instructions", () => {
     async (app, pages, entry, provider) => {
       const files: Record<string, string> = {
         "package.json": packageJson({ next: "latest" }),
+        "tsconfig.json": "{}",
         [`${app}/page.tsx`]: "",
         [pages]: "",
         [`${pages}/legacy.tsx`]: "",
@@ -965,9 +966,62 @@ describe("init recovery instructions", () => {
     },
   );
 
+  it.each([
+    [
+      "an alias",
+      'import { OpenCookieRoot } from "@/app/opencookie-provider";',
+      "<OpenCookieRoot><C /></OpenCookieRoot>",
+      false,
+    ],
+    [
+      "an unused import",
+      'import { OpenCookieRoot } from "../app/opencookie-provider";',
+      "<C />",
+      true,
+    ],
+    [
+      "another component",
+      'import { OpenCookieRoot } from "./mine";',
+      "<OpenCookieRoot><C /></OpenCookieRoot>",
+      true,
+    ],
+    ["a syntax error", "import {", "<C />", true],
+  ])(
+    "asks for the pages wrapper only while it is missing: %s",
+    async (_, line, page, asks) => {
+      const project = memoryPorts({
+        "package.json": packageJson({ next: "latest" }),
+        "app/layout.jsx":
+          "export default function Layout({children}) { return <html><body>{children}</body></html> }",
+        app: "",
+        pages: "",
+        "pages/_app.jsx": `${line}\nexport default function App({ Component: C }) { return ${page}; }`,
+      });
+      const plan = await planInitialization(project.ports.fileSystem, "/app");
+      expect(
+        plan.nextSteps.some((step) => step.startsWith("Pages in pages/")),
+      ).toBe(asks);
+    },
+  );
+
+  it("supplies the pages wrapper without types to a JavaScript project", async () => {
+    const project = memoryPorts({
+      "package.json": packageJson({ next: "latest" }),
+      "app/layout.jsx":
+        "export default function Layout({children}) { return <html><body>{children}</body></html> }",
+      app: "",
+      pages: "",
+    });
+    const plan = await planInitialization(project.ports.fileSystem, "/app");
+    const step = plan.nextSteps.at(-1) ?? "";
+    expect(step).toContain("create pages/_app.jsx with this code:");
+    expect(step).not.toContain("AppProps");
+  });
+
   it("initializes the App Router alongside pages and supplies the Pages Router wrapper", async () => {
     const project = memoryPorts({
       "package.json": packageJson({ next: "latest" }),
+      "tsconfig.json": "{}",
       "app/layout.tsx":
         "export default function Layout({children}) { return <html><body>{children}</body></html> }",
       app: "",
@@ -989,6 +1043,11 @@ describe("init recovery instructions", () => {
     expect(project.files.get("pages/_app.tsx")).toContain(
       'from "../app/opencookie-provider"',
     );
+    writeLine.mockClear();
+    await initializeProject({ ...project.ports, writeLine }, options);
+    expect(writeLine.mock.calls).toEqual([
+      ["OpenCookie is already initialized. No files changed."],
+    ]);
     expect(project.files.get("app/layout.tsx")).toContain("<OpenCookieRoot>");
     expect(project.files.get("app/opencookie-provider.tsx")).toContain(
       "export function OpenCookieRoot",

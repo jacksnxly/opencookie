@@ -2842,6 +2842,23 @@ function usesIntegration(
   });
 }
 
+// The Pages Router may reach the provider through an alias of its own.
+function pagesAppWrapped(path: string, content: string): boolean {
+  try {
+    const tree = parseJavaScript(path, content);
+    return nodeArray(tree.program, "body").some((statement) => {
+      const source = literalString(childNode(statement, "source"));
+      return (
+        source !== undefined &&
+        /\/opencookie-provider(?:\.[jt]sx?)?$/u.test(source) &&
+        usesIntegration(tree, source, "OpenCookieRoot")
+      );
+    });
+  } catch {
+    return false;
+  }
+}
+
 // Recognize the generated placement only to suppress the hand-edit notice.
 function providerWired(
   path: string,
@@ -3669,7 +3686,9 @@ export async function planInitialization(
   ];
   if (framework === "next-app") {
     const { pages } = await nextRouterPaths(fileSystem);
-    if (pages) nextSteps.push(await mixedRouterAdvice(fileSystem, pages));
+    const advice =
+      pages && (await mixedRouterAdvice(fileSystem, pages, pagesAppWrapped));
+    if (advice) nextSteps.push(advice);
   }
   return {
     edits: wiring.edits,

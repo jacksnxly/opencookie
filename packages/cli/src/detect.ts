@@ -175,23 +175,27 @@ export async function nextRouterPaths(fs: FileSystemPort) {
   return { app, pages };
 }
 
+/** The step left for the Pages Router, or nothing once its _app is wrapped. */
 export async function mixedRouterAdvice(
   fileSystem: FileSystemPort,
   pages: string,
-): Promise<string> {
-  const provider = "../app/opencookie-provider";
-  const importLine = `import { OpenCookieRoot } from "${provider}";`;
-  const start = `Pages in ${pages}/ show no window yet and optional content there stays blocked. To wrap the page,`;
+  isWrapped: (path: string, content: string) => boolean,
+): Promise<string | undefined> {
+  const importLine =
+    'import { OpenCookieRoot } from "../app/opencookie-provider";';
+  const start = `Pages in ${pages}/ show no window yet and optional content there stays blocked. To change that,`;
   for (const extension of ["tsx", "jsx", "ts", "js"]) {
     const path = `${pages}/_app.${extension}`;
     if (await fileSystem.exists(path)) {
-      return `${start} edit ${path}. Wrap the returned page in <OpenCookieRoot>...</OpenCookieRoot> and add this import: ${importLine}`;
+      return isWrapped(path, await fileSystem.readFile(path))
+        ? undefined
+        : `${start} edit ${path}. Wrap the returned page in <OpenCookieRoot>...</OpenCookieRoot> and add this import: ${importLine}`;
     }
   }
-  return `${start} create ${pages}/_app.tsx to wrap the page in <OpenCookieRoot>:
+  const typed = await fileSystem.exists("tsconfig.json");
+  return `${start} create ${pages}/_app.${typed ? "tsx" : "jsx"} with this code:
 ${importLine}
-import type { AppProps } from "next/app";
-export default function App({ Component, pageProps }: AppProps) {
+${typed ? 'import type { AppProps } from "next/app";\n' : ""}export default function App({ Component, pageProps }${typed ? ": AppProps" : ""}) {
   return <OpenCookieRoot><Component {...pageProps} /></OpenCookieRoot>;
 }`;
 }
