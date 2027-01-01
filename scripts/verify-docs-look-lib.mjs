@@ -488,16 +488,17 @@ export async function returningStage(page, answered, early) {
     : ["returning visitor stage shifted, [data-stage]"];
 }
 
-export async function captureStageBeforeRuntime(page, navigate) {
+export async function captureStageBeforeRuntime(
+  page,
+  navigate,
+  section = ".start-section",
+) {
   let early;
   await page.route(
-    /\/_astro\/index\.astro_astro_type_script[^/]*\.js$/u,
+    /\/_astro\/(?:index|DemoStage)\.astro_astro_type_script[^/]*\.js$/u,
     async (route) => {
       try {
-        await page
-          .locator(".start-section")
-          .first()
-          .waitFor({ state: "attached" });
+        await page.locator(section).first().waitFor({ state: "attached" });
         await idle(page);
         early = await stage(page);
       } finally {
@@ -746,7 +747,7 @@ export async function demo(page, files, running, label) {
   return issues;
 }
 
-async function outline(page) {
+export async function outline(page) {
   return page.evaluate(() => {
     const e = document.activeElement,
       s = getComputedStyle(e);

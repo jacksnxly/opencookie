@@ -1,0 +1,49 @@
+<div class="docs-theme-select">
+  <label>
+    <span class="theme-label">Colour theme</span>
+    <svg viewBox="0 0 24 24" class="label-icon" data-mode="dark" aria-hidden="true">
+      <path d="M20.5 15A9 9 0 0 1 9 3.5 9 9 0 1 0 20.5 15Z" />
+    </svg>
+    <svg viewBox="0 0 24 24" class="label-icon" data-mode="light" aria-hidden="true">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2" />
+    </svg>
+    <svg viewBox="0 0 24 24" class="label-icon" data-mode="auto" aria-hidden="true">
+      <rect x="4" y="5" width="16" height="11" rx="1" />
+      <path d="M2 20h20" />
+    </svg>
+    <select data-theme-select>
+      <option value="dark">Dark</option>
+      <option value="light">Light</option>
+      <option value="auto" selected>Auto</option>
+    </select>
+    <svg viewBox="0 0 24 24" class="caret" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg>
+  </label>
+</div>
+
+<script is:inline>
+  document.currentScript.previousElementSibling.querySelector("select").value =
+    document.documentElement.dataset.themePreference || "auto";
+</script>
+
+<script>
+  const root = document.documentElement;
+  const system = matchMedia("(prefers-color-scheme: dark)");
+  const controls = document.querySelectorAll<HTMLSelectElement>("[data-theme-select]");
+  for (const control of controls) {
+    control.addEventListener("change", () => {
+      const mode = control.value;
+      root.dataset.themePreference = mode;
+      root.dataset.theme = mode === "auto" ? (system.matches ? "dark" : "light") : mode;
+      for (const other of controls) other.value = mode;
+      try {
+        localStorage.setItem("starlight-theme", mode === "auto" ? "" : mode);
+      } catch {
+        // The current page still uses the selected mode.
+      }
+    });
+  }
+  system.addEventListener("change", () => {
+    if (root.dataset.themePreference === "auto") root.dataset.theme = system.matches ? "dark" : "light";
+  });
+</script>

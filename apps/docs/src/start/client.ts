@@ -118,10 +118,11 @@ if (stage && slot) {
   });
 }
 
-const copy = document.querySelector<HTMLButtonElement>("[data-copy-command]");
-const copyStatus = document.querySelector("[data-copy-status]");
-const command = document.querySelector("[data-install-command]")?.textContent;
-if (copy && copyStatus && command) {
+for (const block of document.querySelectorAll("[data-command-block]")) {
+  const copy = block.querySelector<HTMLButtonElement>("[data-copy-command]");
+  const copyStatus = block.querySelector("[data-copy-status]");
+  const command = block.querySelector("[data-install-command]")?.textContent;
+  if (!copy || !copyStatus || !command) continue;
   copy.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(command);

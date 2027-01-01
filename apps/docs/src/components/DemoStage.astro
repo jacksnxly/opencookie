@@ -1,0 +1,68 @@
+---
+import { CONSENT_RECORD_SCHEMA_VERSION } from "@opencookie-dev/core";
+import DemoPanel from "./DemoPanel.astro";
+import { demonstrations, options, storageKey } from "../start/options";
+import { renderWindowPreview } from "../start/window-preview";
+import "../styles/window.css";
+import "../styles/demo.css";
+
+const reserve = await renderWindowPreview(options.copy);
+---
+
+<div data-stage>
+  <script define:vars={{ storageKey, schemaVersion: CONSENT_RECORD_SCHEMA_VERSION }}>
+    try {
+      // This hint only reserves the compact layout. The window reads and validates the answer.
+      const stored = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+      const expiresAt = stored?.record?.expiresAt;
+      if (
+        stored?.schemaVersion === schemaVersion &&
+        !Object.hasOwn(stored, "pendingGrant") &&
+        Number.isSafeInteger(expiresAt) &&
+        expiresAt > Date.now()
+      )
+        document.currentScript.parentElement.setAttribute("data-returning", "");
+    } catch {
+      // Malformed or unavailable storage gets the first-visit layout.
+    }
+  </script>
+  <div class="demo-consent">
+    <div class="demo-label demo-essential">
+      <span>Your site</span>
+      <span class="demo-status">always on</span>
+    </div>
+    <noscript><p class="demo-no-script">Needs JavaScript. Nothing was loaded.</p></noscript>
+    <div class="demo-choice">
+      <p class="demo-score"><span data-count="0">0</span><small>of 4 awake</small></p>
+      <div data-window>
+        <div class="oc-root demo-window-reserve" inert aria-hidden="true" set:html={reserve.markup} />
+      </div>
+      <div class="demo-done">
+        <p>Change your mind at any time.</p>
+        <p class="demo-decision" role="status" data-decision-status></p>
+        <div class="demo-controls">
+          <button class="docs-button" type="button" data-oc-open-preferences>
+            <span data-choose-label>Choose</span><span data-change-label>Change choice</span>
+          </button>
+          <button class="docs-button start-secondary" type="button" data-start-over>Start over</button>
+        </div>
+        <p class="reset-status" role="status" data-reset-status></p>
+      </div>
+    </div>
+  </div>
+  <DemoPanel demo="video" />
+  <div class="demo-right">
+    <DemoPanel demo="map" />
+    <div class="demo-pair">
+      <DemoPanel demo="statistics" />
+      <DemoPanel demo="marketing" />
+    </div>
+  </div>
+</div>
+
+{Object.entries(demonstrations).map(([id, demo]) => (
+  <script is:inline type="text/plain" data-src={`/demo/${demo.file}`} data-oc-resource={`${id}-file`} data-oc-category={id}></script>
+))}
+<script>
+  import "../start/client";
+</script>
