@@ -9,8 +9,13 @@ function checksum(bytes: Uint8Array) {
   return "sha384-" + createHash("sha384").update(bytes).digest("base64");
 }
 
+// Any SHA-384 pin may match, unless a stronger SHA-512 pin decides instead.
 function matchesPin(bytes: Uint8Array, integrity: string) {
-  return integrity.split(/\s+/u).includes(checksum(bytes));
+  const pins = integrity.split(/\s+/u);
+  return (
+    pins.includes(checksum(bytes)) &&
+    !pins.some((pin) => pin.toLowerCase().startsWith("sha512-"))
+  );
 }
 
 export interface PlainHtmlAssets {
