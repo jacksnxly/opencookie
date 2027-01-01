@@ -221,6 +221,23 @@ describe.each(ENTRIES)("%s with default browser storage", (entry) => {
     expect(fallback.client.getSnapshot().record?.method).toBe("reject-all");
   });
 
+  it.each(["https", "http"])("uses a lone surrogate key on %s", (protocol) => {
+    const shared = site();
+    shared.origin.url = protocol + "://shop.example.test";
+    const storageKey = "key\ud800";
+    const storage = defaultBrowserStorage(openPage(shared).document);
+    expect(storage.getItem(storageKey)).toBeNull();
+    storage.setItem(storageKey, "local");
+    expect(shared.local.get(storageKey)).toBe("local");
+    storage.removeItem(storageKey);
+    expect(storage.getItem(storageKey)).toBeNull();
+    shared.browser.full = true;
+    expect(() => {
+      storage.setItem(storageKey, "{}");
+    }).toThrow("Storage is full");
+    expect(shared.writeCookie).not.toHaveBeenCalled();
+  });
+
   it("blocks every envelope the store writes during acceptance", async () => {
     const shared = site();
     const started = await start(entry, openPage(shared), shared);
