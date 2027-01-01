@@ -96,13 +96,19 @@ export function defaultBrowserStorage(
   // A document without a window has neither storage nor an address.
   const location = document.defaultView?.location;
   const secure = location?.protocol === "https:";
-  const cookieName = (key: string) =>
-    `__Host-opencookie-refusal${location?.port ?? ""}.${encodeURIComponent(key)}`;
+  const cookiePrefix = (key: string) => {
+    try {
+      return `__Host-opencookie-refusal${location?.port ?? ""}.${encodeURIComponent(key)}=`;
+    } catch {
+      // Web Storage accepts unpaired surrogates, which have no URI encoding.
+      return "";
+    }
+  };
   // One host and one path: the name can occur only once. Chromium shows it on
   // http://localhost too, which is another origin.
   const readCookie = (key: string): string | undefined => {
-    const prefix = `${cookieName(key)}=`;
-    return secure
+    const prefix = cookiePrefix(key);
+    return secure && prefix
       ? document.cookie
           .split("; ")
           .find((entry) => entry.startsWith(prefix))
@@ -110,10 +116,9 @@ export function defaultBrowserStorage(
       : undefined;
   };
   const writeCookie = (key: string, encoded: string, age: number): void => {
-    document.cookie = `${cookieName(key)}=${encoded}; Path=/; Secure; SameSite=Lax; Max-Age=${String(age)}`;
-  };
-  const clearCookie = (key: string): void => {
-    if (readCookie(key)) writeCookie(key, "", 0);
+    const prefix = cookiePrefix(key);
+    if (prefix)
+      document.cookie = `${prefix}${encoded}; Path=/; Secure; SameSite=Lax; Max-Age=${String(age)}`;
   };
   const readRefusal = (key: string): string | null => {
     const refusal = decodeURIComponent(readCookie(key) ?? "");
@@ -131,7 +136,7 @@ export function defaultBrowserStorage(
     removeItem: (key: string) => {
       predecessor = undefined;
       storage().removeItem(key);
-      clearCookie(key);
+      if (readCookie(key)) writeCookie(key, "", 0);
     },
     setItem: (key: string, value: string) => {
       const previous = predecessor;
