@@ -206,7 +206,7 @@ describe("planInitialization", () => {
       "astro",
       { astro: "latest" },
       "@opencookie-dev/astro",
-      "src/opencookie.start.ts",
+      "src/opencookie.styles.ts",
     ],
   ] as const)(
     "plans %s with its adapter and integration file",
@@ -479,6 +479,7 @@ describe("planInitialization", () => {
       loadVanillaBrowserAsset: () =>
         Promise.resolve({
           content: bundle,
+          loadStylesheet: () => Promise.resolve("panel"),
           integrity,
         }),
       selfHost: true,
@@ -788,7 +789,11 @@ describe("initializeProject", () => {
     };
     const ports: CliPorts = {
       ...fixture.ports,
-      loadVanillaBrowserAsset: () => Promise.resolve(asset),
+      loadVanillaBrowserAsset: () =>
+        Promise.resolve({
+          ...asset,
+          loadStylesheet: () => Promise.resolve("panel"),
+        }),
     };
 
     await expect(
@@ -1147,6 +1152,7 @@ describe("init recovery instructions", () => {
         loadVanillaBrowserAsset: () =>
           Promise.resolve({
             content: "browser",
+            loadStylesheet: () => Promise.resolve("panel"),
             integrity: sha384Integrity("browser"),
           }),
       },
@@ -1186,7 +1192,9 @@ describe("init recovery instructions", () => {
     expect(site.files).toEqual(before);
     expect(writeLine).toHaveBeenLastCalledWith(step);
     expect(writeLine).toHaveBeenCalledWith(
-      expect.stringContaining("/templates/minimal.css"),
+      expect.stringContaining(
+        "Template: panel. To switch, see https://docs.opencookie.dev/recipes/a11y-i18n-theming/#choose-a-window",
+      ),
     );
   });
 
@@ -1221,7 +1229,11 @@ describe("init recovery instructions", () => {
       {
         ...site.ports,
         loadVanillaBrowserAsset: () =>
-          Promise.resolve({ content, integrity: sha384Integrity(content) }),
+          Promise.resolve({
+            content,
+            integrity: sha384Integrity(content),
+            loadStylesheet: () => Promise.resolve("panel"),
+          }),
       },
       { ...options, projectRoot: "/app/public", selfHost: true },
     );
@@ -1406,6 +1418,140 @@ describe("the init template", () => {
   const site = { "index.html": "<html><body></body></html>" };
   const asset = { content: "script", integrity: sha384Integrity("script") };
 
+  const loadStylesheet = () => Promise.resolve("/* fixture */");
+  const hint = (look: string) =>
+    `Template: ${look}. To switch, see https://docs.opencookie.dev/recipes/a11y-i18n-theming/#choose-a-window`;
+
+  it("refuses a JavaScript-only port when the template needs local CSS", async () => {
+    const { ports } = memoryPorts(site);
+    const local = {
+      selfHost: true,
+      loadVanillaBrowserAsset: () => Promise.resolve(asset),
+    };
+    await expect(
+      planInitialization(ports.fileSystem, "/site", local),
+    ).rejects.toThrow(/loadStylesheet/u);
+    await expect(
+      planInitialization(ports.fileSystem, "/site", {
+        ...local,
+        template: "default",
+      }),
+    ).resolves.toMatchObject({ framework: "plain-html" });
+  });
+
+  it.each(["local", "cdn", "vite", "astro"])(
+    "keeps the %s record across manual switches",
+    async (kind) => {
+      const { files, ports } = memoryPorts(
+        kind === "astro"
+          ? {
+              "package.json": packageJson({ astro: "latest" }),
+              "astro.config.mjs":
+                'import {defineConfig} from "astro/config"; export default defineConfig({})',
+            }
+          : kind === "vite"
+            ? {
+                "package.json": packageJson({
+                  vite: "latest",
+                  react: "latest",
+                }),
+                "src/main.tsx": reactEntrypoint,
+              }
+            : site,
+      );
+      const local = kind === "local";
+      const options = { projectRoot: "/site", yes: true, selfHost: local };
+      const chooseTemplate = vi.fn(() => Promise.resolve("minimal" as const));
+      const loader = vi.fn(() => Promise.resolve("panel"));
+      const helpers = {
+        ...ports,
+        chooseTemplate,
+        loadVanillaBrowserAsset: () =>
+          Promise.resolve({ ...asset, loadStylesheet: loader }),
+      };
+      await initializeProject(helpers, options);
+      const html = local || kind === "cdn";
+      const paths = html
+        ? ["index.html", ".opencookie/snippet.html"]
+        : [
+            kind === "astro"
+              ? "src/opencookie.styles.ts"
+              : "src/opencookie.tsx",
+          ];
+      const panel = paths.map((path) => files.get(path) ?? "");
+      for (const to of ["soft", "default", "panel"]) {
+        for (const [index, path] of paths.entries()) {
+          const original = panel[index] ?? "";
+          expect(original).toContain("panel.css");
+          files.set(
+            path,
+            to === "default"
+              ? original.replace(/^.*panel\.css.*\n?/mu, "")
+              : original.replace("panel.css", to + ".css"),
+          );
+        }
+        if (local) {
+          files.delete("vendor/opencookie/panel.css");
+          if (to !== "default")
+            files.set("vendor/opencookie/" + to + ".css", to);
+        }
+        const before = new Map(files);
+        loader.mockClear();
+        await expect(
+          initializeProject(helpers, {
+            ...options,
+            yes: false,
+            template: "minimal",
+          }),
+        ).resolves.toMatchObject({ status: "unchanged" });
+        expect(ports.writeLine).toHaveBeenLastCalledWith(hint(to));
+        expect(files).toEqual(before);
+        expect(loader).not.toHaveBeenCalledWith("minimal");
+        expect(chooseTemplate).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("preserves an earlier local record listing the old CSS even after it was removed", async () => {
+    const { ports, files } = memoryPorts(site);
+    const helpers = {
+      ...ports,
+      loadVanillaBrowserAsset: () =>
+        Promise.resolve({ ...asset, loadStylesheet }),
+    };
+    const options = { projectRoot: "/site", yes: true, selfHost: true };
+    await initializeProject(helpers, { ...options, template: "default" });
+    const marker = ".opencookie-init.json";
+    const original = files.get(marker) ?? "";
+    files.set(
+      marker,
+      original.replace(
+        '"vendor/opencookie/auto.iife.js"',
+        '"vendor/opencookie/auto.iife.js",\n    "vendor/opencookie/panel.css"',
+      ),
+    );
+    const before = new Map(files);
+    expect(files.get(marker)).toContain("panel.css");
+    await expect(initializeProject(helpers, options)).resolves.toMatchObject({
+      status: "unchanged",
+    });
+    expect(files).toEqual(before);
+  });
+
+  it("loads Astro CSS in the frontmatter of every page", async () => {
+    const { ports, files } = memoryPorts({
+      "package.json": packageJson({ astro: "latest" }),
+      "astro.config.mjs":
+        'import {defineConfig} from "astro/config"; export default defineConfig({})',
+    });
+    await initializeProject(ports, { projectRoot: "/app", yes: true });
+    expect(files.get("astro.config.mjs")).toContain("page-ssr");
+    expect(files.get("src/opencookie.styles.ts")).toContain(
+      "templates/panel.css",
+    );
+    expect(files.get("src/opencookie.start.ts")).not.toContain("templates/");
+  });
+
   // The unstyled output has the 0.4.9 record, snippet and managed block.
   it.each(["default", "panel"] as const)(
     "refuses --self-host on an existing CDN site (%s)",
@@ -1435,7 +1581,8 @@ describe("the init template", () => {
       const local = {
         ...ports,
         chooseTemplate,
-        loadVanillaBrowserAsset: () => Promise.resolve(asset),
+        loadVanillaBrowserAsset: () =>
+          Promise.resolve({ ...asset, loadStylesheet }),
       };
       await initializeProject(local, {
         projectRoot: "/site",
@@ -1467,7 +1614,11 @@ describe("the init template", () => {
         const plan = await planInitialization(ports.fileSystem, "/site", {
           selfHost,
           template,
-          loadVanillaBrowserAsset: () => Promise.resolve(asset),
+          loadVanillaBrowserAsset: () =>
+            Promise.resolve({
+              ...asset,
+              loadStylesheet: () => Promise.resolve(css),
+            }),
         });
         const snippet =
           plan.files.find((file) => file.path === ".opencookie/snippet.html")
@@ -1509,9 +1660,7 @@ describe("the init template", () => {
         { ...options, template: "minimal" },
       );
       expect(chooseTemplate).toHaveBeenCalledOnce();
-      expect(ports.writeLine).toHaveBeenCalledWith(
-        expect.stringContaining("/templates/minimal.css"),
-      );
+      expect(ports.writeLine).toHaveBeenCalledWith(hint(template));
       expect(files).toEqual(before);
     },
   );
@@ -1565,9 +1714,7 @@ describe("the init template", () => {
       yes: false,
       template: "panel",
     });
-    expect(ports.writeLine).toHaveBeenCalledWith(
-      expect.stringContaining("/vendor/opencookie/panel.css"),
-    );
+    expect(ports.writeLine).toHaveBeenCalledWith(hint("default"));
     expect(chooseTemplate).not.toHaveBeenCalled();
     expect(files).toEqual(original);
   });

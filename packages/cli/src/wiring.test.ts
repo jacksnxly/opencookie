@@ -926,12 +926,31 @@ describe("entry review", () => {
       await initializeProject(site.ports, { ...options, template: "soft" });
       expect(site.files).toEqual(before);
       expect(site.ports.writeLine).toHaveBeenCalledWith(
-        expect.stringContaining(
-          `To use soft, replace the template import with import "@opencookie-dev/vanilla/templates/soft.css"; in ${entry}`,
-        ),
+        "Template: panel. To switch, see https://docs.opencookie.dev/recipes/a11y-i18n-theming/#choose-a-window",
       );
     },
   );
+
+  it("names the requested import for a hand-wired provider before the first record", async () => {
+    const source =
+      reactRoot + "\nrender(<OpenCookieRoot><App /></OpenCookieRoot>);";
+    const site = fixtureFor(react, source);
+    const old = fixtureFor(react, source);
+    await initializeProject(old.ports, { ...options, template: "default" });
+    const own = old.files.get("src/opencookie.tsx") ?? "";
+    expect(own).toContain("createOpenCookieBrowserBinding");
+    site.files.set("src/opencookie.tsx", own);
+    await initializeProject(site.ports, { ...options, template: "soft" });
+    expect(site.files.get("src/opencookie.tsx")).toBe(own);
+    expect(site.ports.writeLine).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'import "@opencookie-dev/vanilla/templates/soft.css";',
+      ),
+    );
+    expect(site.ports.writeLine).toHaveBeenCalledWith(
+      expect.stringContaining("src/opencookie.tsx"),
+    );
+  });
 
   it("explains how to style a retained provider without editing it", async () => {
     const source =
@@ -946,9 +965,7 @@ describe("entry review", () => {
     await initializeProject(site.ports, { ...options, template: "soft" });
     expect(site.files).toEqual(before);
     expect(site.ports.writeLine).toHaveBeenCalledWith(
-      expect.stringContaining(
-        'add import "@opencookie-dev/vanilla/templates/soft.css"; in src/opencookie.tsx',
-      ),
+      "Template: default. To switch, see https://docs.opencookie.dev/recipes/a11y-i18n-theming/#choose-a-window",
     );
   });
 
