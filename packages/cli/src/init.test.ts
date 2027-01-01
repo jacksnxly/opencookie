@@ -1745,6 +1745,33 @@ describe("the init template", () => {
     );
   });
 
+  it("resumes a published self-hosted run even before it wrote its snippet", async () => {
+    const script = "vendor/opencookie/auto.iife.js";
+    const original = "published loader";
+    const saved = Object.getOwnPropertyDescriptor(PUBLISHED_LOADERS, "0.1.0");
+    Object.defineProperty(PUBLISHED_LOADERS, "0.1.0", {
+      configurable: true,
+      value: sha384Integrity(original),
+    });
+    try {
+      const { ports, files } = memoryPorts({ ...site, [script]: original });
+      const helpers = {
+        ...ports,
+        loadVanillaBrowserAsset: () =>
+          Promise.resolve({ ...asset, loadStylesheet }),
+      };
+      await initializeProject(helpers, {
+        projectRoot: "/site",
+        yes: true,
+      });
+      expect(files.get("index.html")).not.toContain("panel.css");
+      expect(files.get("index.html")).toContain(sha384Integrity(original));
+      expect(files.get(script)).toBe(original);
+    } finally {
+      if (saved) Object.defineProperty(PUBLISHED_LOADERS, "0.1.0", saved);
+    }
+  });
+
   it("keeps a published loader pin after the CDN snippet write", async () => {
     const { ports, files } = memoryPorts(site);
     const plan = await planInitialization(ports.fileSystem, "/site", {
