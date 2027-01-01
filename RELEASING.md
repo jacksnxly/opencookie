@@ -94,15 +94,14 @@ a changeset in your pull request is all a release needs from you.
   `node scripts/record-released-cdn.mjs <version> --integrity sha384-…`
   with the recorded integrity and merge the change, so the docs show the new
   release's snippet and a later `init` knows its checksum.
-- [ ] The CDN recorder stores the gzip size. In the same change update `apps/site/facts.json`
-  with the release version, date, commit, test counts, and dated public GitHub run links.
+- [ ] After tagging `C` locally for vanilla, run `node scripts/record-site-facts.mjs <run id> --version <vanilla version>` to update `apps/site/facts.json` and set the matching CLI pin in `apps/docs/src/start/install.ts` alongside `apps/docs/released-cdn.json`.
 - [ ] A site made by `npx opencookie@<version> init --yes` works in Chromium,
   Firefox and WebKit: reject keeps optional scripts unrequested, and accept
   loads them.
 
 ## 5. Close
 
-- [ ] Tag `C` once per published package (`<package>@<version>`), push the
+- [ ] Tag `C` for any published package still missing its tag (`<package>@<version>`), push the
   tags, and create the GitHub release from the changelogs.
 - [ ] Set `candidate.frozen` to `true` and rename the record folder to
   `released-candidate-<C>`. Keep it with the tarballs: it is the only record
