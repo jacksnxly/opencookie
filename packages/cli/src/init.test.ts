@@ -1499,7 +1499,9 @@ describe("the init template", () => {
             path,
             to === "default"
               ? original.replace(/^.*panel\.css.*\n?/mu, "")
-              : original.replace("panel.css", to + ".css"),
+              : original
+                  .replace("panel.css", to + ".css")
+                  .replace(sha384Integrity("panel"), sha384Integrity(to)),
           );
         }
         if (local) {
@@ -1715,6 +1717,16 @@ describe("the init template", () => {
       expect(files).toEqual(before);
     },
   );
+
+  it("checks the bytes of a present linked stylesheet", async () => {
+    const { helpers, files, options } = await localPage();
+    files.set("vendor/opencookie/panel.css", "edited");
+    const before = new Map(files);
+    await expect(initializeProject(helpers, options)).rejects.toThrow(
+      /panel\.css.*does not match.*version control.*vanilla/u,
+    );
+    expect(files).toEqual(before);
+  });
 
   it("recovers a linked stylesheet only with the page's checksum", async () => {
     const { helpers, files, options } = await localPage();
