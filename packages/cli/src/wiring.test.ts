@@ -545,7 +545,7 @@ describe.each([
       ).resolves.toMatchObject({ status: "unchanged" });
     });
 
-    it("keeps a hashbang on the first line and refuses what it cannot parse afterwards", async () => {
+    it("keeps a hashbang first and a multiline expression intact", async () => {
       const hashbang = "#!/usr/bin/env node\n";
       const fixture = fixtureFor(hashbang + list(others));
       await initializeProject(fixture.ports, options);
@@ -553,7 +553,12 @@ describe.each([
         hashbang + addedImport + list(`${marked("    ")}\n    ${others}`),
       );
       if (framework === "astro") {
-        await expectConflict(`"text"\n  .trim();\n${list(others)}`);
+        const expression = `"text"\n  .trim();\n${list(others)}`;
+        const real = fixtureFor(expression);
+        await initializeProject(real.ports, options);
+        expect(real.files.get(path)).toContain(
+          addedImport + '"text"\n  .trim();',
+        );
       }
     });
 
