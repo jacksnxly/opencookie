@@ -168,8 +168,8 @@
 .oc-root .oc-exceptions {
   padding: 0.85rem min(1rem, 4vw);
   border: 0;
-  border-radius: max(0px, var(--oc-radius) - min(1.75rem, 6vw));
-  corner-shape: superellipse(1.6);
+  border-radius: min(var(--oc-radius), 1.25rem);
+  corner-shape: superellipse(1.5);
   background: var(--oc-soft);
 }
 .oc-root .oc-purpose strong {
