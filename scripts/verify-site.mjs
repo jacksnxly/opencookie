@@ -1,12 +1,25 @@
 /* global document, getComputedStyle, innerWidth, CSS, window */
 import assert from "node:assert/strict";
-import { mkdir, readFile, readdir, stat } from "node:fs/promises";
+import { mkdir, readFile, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "@playwright/test";
-import { Window } from "happy-dom";
 import { collectInternalLinkIssues } from "./verify-docs-lib.mjs";
+import {
+  inspectHtml,
+  parsePagesHeaders,
+  verifyDropInRecord,
+  verifyInstallCommands,
+  verifyPageHeaders,
+  verifyRobots,
+} from "./site-contracts.mjs";
+import { readPinnedDropIn } from "./site-drop-in-cache.mjs";
+import {
+  focusContrast,
+  verifyPaintedSquares,
+  verifySystemTheme,
+} from "./site-browser-contracts.mjs";
 import { cinemaGlyphs } from "./site-font-cmap.mjs";
 import { serve } from "./verify-docs-look.mjs";
 import * as look from "./verify-docs-look-lib.mjs";
@@ -41,6 +54,11 @@ export function validateFacts(facts, release) {
     "Landing page release version differs from CDN pin",
   );
   assert.ok(integer(release.gzipBytes), "Missing recorded gzip bytes");
+  assert.match(
+    facts.cliVersion ?? "",
+    /^\d+\.\d+\.\d+$/u,
+    "Invalid release CLI version",
+  );
   assert.match(facts.commit, /^[a-f0-9]{40}$/u, "Invalid release commit");
   assert.ok(validDate(facts.date), "Invalid release date");
   for (const [label, evidence] of Object.entries({
@@ -55,22 +73,16 @@ export function validateFacts(facts, release) {
       `Invalid ${label} run link`,
     );
   }
-}
-
-function inspectHtml(html, inspect) {
-  const view = new Window({
-    settings: {
-      disableJavaScriptEvaluation: true,
-      disableJavaScriptFileLoading: true,
-      disableCSSFileLoading: true,
-    },
-  });
-  try {
-    view.document.write(html);
-    return inspect(view.document);
-  } finally {
-    void view.happyDOM.close();
-  }
+  assert.equal(
+    facts.unitTests.run,
+    facts.browserRuns.run,
+    "Unit and browser totals must come from the same GitHub run",
+  );
+  assert.equal(
+    facts.unitTests.date,
+    facts.browserRuns.date,
+    "Unit and browser totals must have the same run date",
+  );
 }
 
 export function verifySquares(html, count) {
@@ -83,26 +95,33 @@ export function verifySquares(html, count) {
     );
     const pattern = svg.querySelector("pattern#unit-square");
     assert.ok(pattern, "Missing unit square tile");
-    assert.equal(
-      pattern.getAttribute("patternUnits"),
-      "userSpaceOnUse",
-      "Unexpected square units",
-    );
-    const tile = Number(pattern.getAttribute("width"));
-    const square = pattern.querySelector("rect");
-    const side = Number(square?.getAttribute("width"));
-    assert.ok(integer(tile) && side > 0 && side < tile, "Invalid square tile");
-    assert.equal(
-      pattern.getAttribute("height"),
-      String(tile),
-      "Square tiles must be square",
-    );
-    assert.equal(
-      square?.getAttribute("height"),
-      String(side),
-      "Marks must be square",
+    const tile = 10;
+    assert.deepEqual(
+      Object.fromEntries(
+        [...pattern.attributes].map(({ name, value }) => [name, value]),
+      ),
+      {
+        id: "unit-square",
+        width: "10",
+        height: "10",
+        patternUnits: "userSpaceOnUse",
+      },
+      "Wrong square tile",
     );
     assert.equal(pattern.children.length, 1, "Each tile must have one square");
+    const square = pattern.firstElementChild;
+    assert.equal(square.localName, "rect", "Each tile must draw one square");
+    assert.deepEqual(
+      Object.fromEntries(
+        [...square.attributes].map(({ name, value }) => [name, value]),
+      ),
+      {
+        width: "7",
+        height: "7",
+        fill: "currentColor",
+      },
+      "Wrong visible square mark",
+    );
     const [x, y, width, height] = svg
       .getAttribute("viewBox")
       .split(/\s+/u)
@@ -202,9 +221,13 @@ export function verifyNumbers(doc, facts, release, { host, geist, licence }) {
     doc.querySelector('[data-fact="release-date"]').getAttribute("datetime"),
     facts.date,
   );
-  assert.match(
-    doc.querySelector('[data-fact="requests"]').closest("a").href,
-    new RegExp(`/blob/${facts.commit}/.+[.]test[.][a-z]+#L\\d+$`, "u"),
+  assert.equal(
+    doc
+      .querySelector('[data-fact="requests"]')
+      .closest("a")
+      .getAttribute("href"),
+    "https://github.com/jacksnxly/opencookie/blob/main/tests/e2e/contracts/own-requests.spec.ts",
+    "Requests evidence must link to the browser contract on main",
   );
   assert.match(
     doc.querySelector('[data-fact="licence"]').closest("a").href,
@@ -456,9 +479,22 @@ async function validateBuild(dist, docsDist) {
     [`${origin}/`],
     "Wrong sitemap routes",
   );
-  assert.ok(
-    robots.includes(`Sitemap: ${origin}/sitemap.xml`),
-    "Missing robots sitemap",
+  const proof = await readFile(
+    join(root, "tests/e2e/contracts/own-requests.spec.ts"),
+    "utf8",
+  );
+  assert.match(
+    proof,
+    /test\(\s*"The drop-in makes no requests of its own"/u,
+    "Missing request-count browser contract",
+  );
+  verifyRobots(robots, origin);
+  const bytes = await readPinnedDropIn(root, release);
+  verifyDropInRecord(release, bytes);
+  console.log(
+    bytes
+      ? "Release gzip size and tokens match the locally available checksum-pinned bytes."
+      : "Pinned drop-in is unavailable locally. Checked the release record shape only.",
   );
   const docsLinks = [];
   let transfer = 0;
@@ -515,21 +551,8 @@ async function validateBuild(dist, docsDist) {
     verifyNumbers(doc, facts, release, { host, geist, licence }),
   );
   const docsHome = await readFile(join(docsDist, "index.html"), "utf8");
-  const docsCommand = inspectHtml(
-    docsHome,
-    (doc) => doc.querySelector("[data-install-command]")?.textContent,
-  );
-  assert.ok(docsCommand);
-  inspectHtml(html, (doc) => {
-    const commands = [...doc.querySelectorAll("[data-install-command]")].map(
-      (code) => code.textContent,
-    );
-    assert.deepEqual(
-      commands,
-      [docsCommand, docsCommand],
-      "Install commands differ from the docs pin",
-    );
-  });
+  verifyInstallCommands(docsHome, facts.cliVersion, 1);
+  verifyInstallCommands(html, facts.cliVersion, 2);
   assert.ok(docsLinks.length >= 10, "Missing framework or section links");
   await verifyDocsLinks(docsLinks, docsDist);
   assert.deepEqual(await collectInternalLinkIssues(dist, origin), []);
@@ -543,19 +566,17 @@ async function validateBuild(dist, docsDist) {
 }
 
 export async function siteHeaders(dist) {
-  const source = await readFile(join(dist, "_headers"), "utf8");
-  const headers = Object.fromEntries(
-    [...source.matchAll(/^ {2}([\w-]+): (.+)$/gmu)].map(([, name, value]) => [
-      name,
-      value,
-    ]),
-  );
-  const csp = headers["Content-Security-Policy"];
-  assert.ok(
-    csp?.includes("default-src 'none'") && !/unsafe-|https?:|\*/u.test(csp),
-    "Missing strict site CSP",
-  );
-  return headers;
+  const [source, shared] = await Promise.all([
+    readFile(join(dist, "_headers"), "utf8"),
+    readFile(join(root, "apps/docs/public/_headers"), "utf8"),
+  ]);
+  const headers = parsePagesHeaders(source);
+  const sharedHeaders = parsePagesHeaders(shared);
+  for (const path of ["/", "/404.html", "/unknown/"]) {
+    const url = new URL(path, origin).href;
+    verifyPageHeaders(headers, url, sharedHeaders(url));
+  }
+  return (path) => headers(new URL(path, origin).href);
 }
 
 async function browserPage(browser, server, engine, width, mode) {
@@ -660,7 +681,28 @@ async function browserPage(browser, server, engine, width, mode) {
     );
     await verifyLookContrast(page);
     errors.push(...(await look.axe(page)));
-    if (engine === "chromium") errors.push(...(await look.tabOrder(page)));
+    if (engine === "chromium") {
+      await verifyPaintedSquares(page);
+      const measured = [];
+      let reachedFooter = false;
+      errors.push(
+        ...(await look.tabOrder(page, async (tabPage) => {
+          const { footer, label, ratio } = await focusContrast(tabPage);
+          reachedFooter ||= footer;
+          measured.push(label);
+          return ratio < 3
+            ? `Focus contrast ${ratio.toFixed(2)}:1 on ${label}`
+            : undefined;
+        })),
+      );
+      assert.ok(reachedFooter, "Keyboard walk missed the footer");
+      for (const label of ["Unit tests", "Browser runs", "Read the guides"]) {
+        assert.ok(
+          measured.some((stop) => stop.includes(label)),
+          `Keyboard walk missed ${label}`,
+        );
+      }
+    }
     await page.evaluate(() => document.activeElement?.blur());
     await page.evaluate(() => window.scrollTo(0, 0));
     const first = await look.stage(page);
@@ -692,11 +734,49 @@ async function browserPage(browser, server, engine, width, mode) {
       ),
       "51%",
     );
+    const rejected = page.locator('[data-state-label="rejected"]');
+    const accepted = page.locator('[data-state-label="accepted"]');
+    const picture = page.locator(".cinema-picture");
+    const checkEnd = async (value) => {
+      assert.equal(await range.inputValue(), String(value));
+      assert.equal(
+        await rejected.isVisible(),
+        value === 100,
+        "Rejected label at seam endpoint",
+      );
+      assert.equal(
+        await accepted.isVisible(),
+        value === 0,
+        "Accepted label at seam endpoint",
+      );
+      assert.match(
+        await picture.getAttribute("aria-label"),
+        value === 0
+          ? /consent accepted.*visible/u
+          : /consent rejected.*asleep/u,
+      );
+    };
+    await range.press("Home");
+    await checkEnd(0);
+    await range.press("End");
+    await checkEnd(100);
     const box = await range.boundingBox();
+    await page.mouse.click(box.x + 1, box.y + box.height / 2);
+    await checkEnd(0);
+    await page.mouse.click(box.x + box.width - 1, box.y + box.height / 2);
+    await checkEnd(100);
     await page.mouse.click(box.x + box.width * 0.7, box.y + box.height / 2);
     assert.ok(
       Number(await range.inputValue()) > 60,
       "Pointer did not move the seam",
+    );
+    assert.ok(
+      (await rejected.isVisible()) && (await accepted.isVisible()),
+      "Both labels must return between the ends",
+    );
+    assert.match(
+      await picture.getAttribute("aria-label"),
+      /rejected side.*accepted side/u,
     );
     await page.goto(server.origin);
     await page.getByRole("button", { name: "Change choice" }).waitFor();
@@ -772,6 +852,7 @@ async function screenshot(browser, server, engine, width, mode, shots) {
     const page = await offline.newPage();
     await page.goto(server.origin);
     await page.locator("noscript .demo-no-script").waitFor();
+    await verifySystemTheme(page, mode);
     await capture(page, "no-js");
   } finally {
     await offline.close();
@@ -781,6 +862,7 @@ async function screenshot(browser, server, engine, width, mode, shots) {
 async function extraBrowserChecks(browser, server) {
   const noJs = await browser.newContext({
     javaScriptEnabled: false,
+    colorScheme: "dark",
     viewport: { width: 390, height: 844 },
   });
   try {
@@ -788,6 +870,7 @@ async function extraBrowserChecks(browser, server) {
     const seen = [];
     page.on("request", (request) => seen.push(request.url()));
     await page.goto(server.origin);
+    await verifySystemTheme(page, "dark");
     const note = page.locator("noscript .demo-no-script");
     await note.waitFor({ timeout: 5000 });
     assert.equal(
@@ -895,10 +978,12 @@ async function main() {
       browser: { type: "string" },
     },
   });
-  await stat(defaultDist);
-  await validateBuild(defaultDist, join(root, "apps/docs/dist"));
+  const [, headers] = await Promise.all([
+    validateBuild(defaultDist, join(root, "apps/docs/dist")),
+    siteHeaders(defaultDist),
+  ]);
   if (values.shots) await mkdir(values.shots, { recursive: true });
-  const server = await serve(defaultDist, await siteHeaders(defaultDist));
+  const server = await serve(defaultDist, headers);
   try {
     const engines = Object.entries({ chromium, firefox, webkit });
     if (values.browser)
@@ -912,16 +997,23 @@ async function main() {
             for (const width of widths) {
               for (const mode of ["light", "dark"]) {
                 try {
-                  await browserPage(browser, server, engine, width, mode);
+                  const checks = [
+                    browserPage(browser, server, engine, width, mode),
+                  ];
                   if (values.shots)
-                    await screenshot(
-                      browser,
-                      server,
-                      engine,
-                      width,
-                      mode,
-                      values.shots,
+                    checks.push(
+                      screenshot(
+                        browser,
+                        server,
+                        engine,
+                        width,
+                        mode,
+                        values.shots,
+                      ),
                     );
+                  const results = await Promise.allSettled(checks);
+                  for (const result of results)
+                    if (result.status === "rejected") throw result.reason;
                 } catch (error) {
                   throw new Error(
                     `${engine} ${width}px ${mode}: ${error.message}`,

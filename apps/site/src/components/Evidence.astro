@@ -30,7 +30,7 @@ const width = columns * tile;
 const height = fullRows * tile;
 const revision = `${repositoryUrl}/blob/${facts.commit}`;
 const published = `https://www.npmjs.com/package/${released.package}/v/${released.version}`;
-const localOnlyTest = `${revision}/scripts/verify-workspace-architecture.test.mjs#L462`;
+const localOnlyTest = `${repositoryUrl}/blob/main/tests/e2e/contracts/own-requests.spec.ts`;
 const fontStyles = `.font-bars{width:${Math.min(100, (host + geist) / gzip * 100)}%;grid-template-columns:${host}fr ${geist}fr}`;
 ---
 

@@ -40,7 +40,10 @@ const types = {
 export async function serve(dist, headers = {}) {
   const root = path.resolve(dist);
   const server = createServer(async (req, res) => {
+    let responseHeaders = {};
     try {
+      responseHeaders =
+        typeof headers === "function" ? headers(req.url) : headers;
       const pathname = decodeURIComponent(
         new URL(req.url, "http://127.0.0.1").pathname,
       );
@@ -55,7 +58,7 @@ export async function serve(dist, headers = {}) {
         const bytes = await readFile(candidate).catch(() => null);
         if (bytes) {
           res.writeHead(200, {
-            ...headers,
+            ...responseHeaders,
             "content-type":
               types[path.extname(candidate)] ?? "application/octet-stream",
           });
@@ -70,7 +73,7 @@ export async function serve(dist, headers = {}) {
       () => null,
     );
     res.writeHead(404, {
-      ...headers,
+      ...responseHeaders,
       "content-type": types[".html"],
       "x-look-404": fallback ? "present" : "absent",
     });

@@ -8,6 +8,7 @@ import {
   collectPageStructureIssues,
 } from "./verify-docs-lib.mjs";
 import { generateApiReference } from "./verify-docs-generate-api.mjs";
+import { verifyInstallCommands } from "./site-contracts.mjs";
 import { readFile } from "node:fs/promises";
 
 const repoRoot = path.resolve(
@@ -58,6 +59,17 @@ const expectedApi = await generateApiReference();
 const currentApi = await readFile(apiFile, "utf8").catch(() => "");
 if (currentApi !== expectedApi) {
   issues.push("Generated API reference does not match package snapshots.");
+}
+try {
+  const [html, facts] = await Promise.all([
+    readFile(path.join(distRoot, "index.html"), "utf8"),
+    readFile(path.join(repoRoot, "apps/site/facts.json"), "utf8").then(
+      JSON.parse,
+    ),
+  ]);
+  verifyInstallCommands(html, facts.cliVersion, 1);
+} catch (error) {
+  issues.push(error.message);
 }
 issues.push(...(await collectInternalLinkIssues(distRoot)));
 issues.push(

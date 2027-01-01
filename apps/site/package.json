@@ -8,7 +8,7 @@
     "check": "astro check",
     "dev": "astro dev",
     "preview": "astro preview",
-    "verify": "node --test ../../scripts/verify-site.test.mjs && pnpm build && node ../../scripts/verify-site.mjs"
+    "verify": "node --test ../../scripts/verify-site.test.mjs ../../scripts/site-review.test.mjs ../../scripts/record-site-facts.test.mjs && pnpm build && node ../../scripts/verify-site.mjs"
   },
   "dependencies": {
     "@opencookie-dev/docs": "workspace:*",

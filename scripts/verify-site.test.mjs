@@ -4,6 +4,7 @@ import { test } from "node:test";
 const run = "https://github.com/jacksnxly/opencookie/actions/runs/52963430030";
 const facts = {
   version: "0.7.3",
+  cliVersion: "0.4.9",
   date: "2026-12-31",
   commit: "127261c489b33a46bc172946b6fe77c94fbac49f",
   unitTests: { count: 5197, run, date: "2026-12-31" },
@@ -87,7 +88,7 @@ test("the built release block cannot silently change a published count", async (
     <time data-fact="release-date" datetime="2026-12-31">31 December 2026</time>
     <a href="${run}"><strong data-fact="unit-tests">5,197</strong><time data-fact="unit-date" datetime="2026-12-31">31 December 2026</time></a>
     <a href="${run}"><strong data-fact="browser-runs">362</strong><time data-fact="browser-date" datetime="2026-12-31">31 December 2026</time></a>
-    <a href="https://github.com/jacksnxly/opencookie/blob/${facts.commit}/scripts/architecture.test.mjs#L462"><strong data-fact="requests">0</strong></a>
+    <a href="https://github.com/jacksnxly/opencookie/blob/main/tests/e2e/contracts/own-requests.spec.ts"><strong data-fact="requests">0</strong></a>
     <strong data-fact="gzip-rounded">45 KB</strong>
     <span data-fact="gzip-bytes">45,358 bytes</span>
     <strong data-fact="gzip-kb">45.4 KB</strong>
@@ -128,13 +129,6 @@ test("docs links fail for missing routes and missing fragments", async () => {
 test("the release recorder measures the checksum-pinned bytes with gzip level 9 and extracts the published tokens", async () => {
   const { measureDropIn } = await import("./record-released-cdn.mjs");
   const { gzipSync } = await import("node:zlib");
-  const { readFile } = await import("node:fs/promises");
-  const pinned = JSON.parse(
-    await readFile(
-      new URL("../apps/docs/released-cdn.json", import.meta.url),
-      "utf8",
-    ),
-  );
   const bytes = Buffer.from(
     Array.from(
       { length: 150 },
@@ -148,16 +142,6 @@ test("the release recorder measures the checksum-pinned bytes with gzip level 9 
     gzipBytes: gzipSync(bytes, { level: 9 }).length,
     tokens: ["--oc-ink", "--oc-paper"],
   });
-  assert.equal(pinned.gzipBytes, 45365);
-  assert.deepEqual(pinned.tokens, [
-    "--oc-accent",
-    "--oc-border",
-    "--oc-ink",
-    "--oc-muted",
-    "--oc-paper",
-    "--oc-radius",
-    "--oc-shadow",
-  ]);
 });
 
 test("landing page typography rejects an unshipped token, an arrow glyph and a missing Fraunces character", async () => {
