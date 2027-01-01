@@ -1,3 +1,4 @@
+import { CliConflictError } from "./conflict.js";
 import type {
   FileSystemPort,
   SupportedFramework,
@@ -141,3 +142,32 @@ export const viteExtensions = [
   ".tsx",
   ".json",
 ] as const;
+
+// Extensionless imports and .js imports of TypeScript can resolve to a sibling.
+export async function checkModuleSiblings(
+  fs: FileSystemPort,
+  files: readonly GeneratedFile[],
+) {
+  const extensions = [
+    ...viteExtensions,
+    ".cjs",
+    ".cts",
+    ".svelte",
+    ".vue",
+    ".astro",
+  ];
+  for (const { path } of files) {
+    const stem = path.replace(/\.(?:tsx?|mjs|svelte)$/u, "");
+    if (stem === path) continue;
+    for (const extension of extensions) {
+      const sibling = stem + extension;
+      if (sibling !== path && (await fs.exists(sibling)))
+        throw new CliConflictError(
+          [sibling],
+          "Move this module aside so imports resolve to " +
+            path +
+            ", then run init again.",
+        );
+    }
+  }
+}
