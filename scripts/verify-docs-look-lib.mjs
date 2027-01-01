@@ -352,7 +352,19 @@ export async function buttons(page) {
 }
 
 export async function motion(page, film) {
-  const issues = await page.evaluate(() => {
+  const issues = [];
+  if (film) {
+    const read = () =>
+      page
+        .locator("canvas")
+        .evaluateAll((nodes) => nodes.map((c) => c.toDataURL()));
+    const first = await read();
+    // Let delayed repaints run while the reduced-motion film is being observed.
+    await page.waitForTimeout(300);
+    if (!first.length || JSON.stringify(first) !== JSON.stringify(await read()))
+      issues.push("motion missing or moving film, canvas");
+  }
+  const cssIssues = await page.evaluate(() => {
     const errors = [];
     for (const a of document.getAnimations()) {
       if (
@@ -380,24 +392,12 @@ export async function motion(page, film) {
     }
     return errors;
   });
-  if (film) {
-    const read = () =>
-      page
-        .locator("canvas")
-        .evaluateAll((nodes) => nodes.map((c) => c.toDataURL()));
-    const first = await read();
-    await idle(page);
-    if (!first.length || JSON.stringify(first) !== JSON.stringify(await read()))
-      issues.push("motion missing or moving film, canvas");
-  }
-  return issues;
+  return [...issues, ...cssIssues];
 }
 
-export async function stage(page) {
-  return page.evaluate(() => {
-    const rect = document
-      .querySelector("[data-stage]")
-      ?.getBoundingClientRect();
+export async function stage(page, selector = "[data-stage]") {
+  return page.evaluate((selector) => {
+    const rect = document.querySelector(selector)?.getBoundingClientRect();
     return (
       rect && {
         height: rect.height,
@@ -406,13 +406,18 @@ export async function stage(page) {
         scrollY,
       }
     );
-  });
+  }, selector);
 }
 
-export async function jump(page, before, compact = false) {
-  const after = await stage(page);
+export async function jump(
+  page,
+  before,
+  compact = false,
+  selector = "[data-stage]",
+) {
+  const after = await stage(page, selector);
   if (!before?.height || !after?.height)
-    return ["jump missing box, [data-stage]"];
+    return ["jump missing box, " + selector];
   const issues = Object.keys(before)
     .filter((key) => !compact || key !== "height")
     .filter(
@@ -426,7 +431,8 @@ export async function jump(page, before, compact = false) {
         before[key] +
         " to " +
         after[key] +
-        ", [data-stage]",
+        ", " +
+        selector,
     );
   if (compact && after.height >= before.height - 1)
     issues.push("the answered stage did not shrink, [data-stage]");
@@ -504,6 +510,61 @@ export async function decisionCopy(page, expected) {
     .count()) === 0
     ? []
     : ["demo count duplicates the decision announcement, .demo-score"];
+}
+
+export async function lateDemoFailures(page, files) {
+  const paths = new Set(files.map(({ path }) => path));
+  if (paths.size !== 4) return ["late demo failures need four demo files"];
+  const pattern = "**/demo/*.js";
+  const failure = Promise.withResolvers();
+  const failLate = async (route) => {
+    await failure.promise;
+    await route.abort("failed");
+  };
+  await page.route(pattern, failLate);
+  try {
+    const early = await captureStageBeforeRuntime(page, async () => {
+      await Promise.all([
+        ...[...paths].map((path) =>
+          page.waitForRequest(
+            (request) => new URL(request.url()).pathname === path,
+          ),
+        ),
+        page.reload({ waitUntil: "domcontentloaded" }),
+      ]);
+    });
+    await idle(page);
+    const before = await stage(page);
+    const video = '[data-demo="video"]';
+    const videoBefore = await stage(page, video);
+    const issues = await decisionCopy(page, "");
+    failure.resolve();
+    await page.waitForFunction(() =>
+      document.querySelector("[data-decision-status]")?.textContent?.trim(),
+    );
+    await idle(page);
+    issues.push(
+      ...(await decisionCopy(page, "You said yes. 4 could not load.")),
+      ...(await returningStage(page, before, early)),
+      ...(await jump(page, before)),
+      ...(await jump(page, videoBefore, false, video)),
+    );
+    const lines = await page
+      .locator("[data-decision-status]")
+      .evaluate((node) => {
+        const text = document.createRange();
+        text.selectNodeContents(node);
+        return text.getClientRects().length;
+      });
+    if (lines !== 1)
+      issues.push(
+        "late demo failure copy should fit one line, [data-decision-status]",
+      );
+    return issues;
+  } finally {
+    failure.resolve();
+    await page.unroute(pattern, failLate);
+  }
 }
 
 export async function watch(page, mode, origin, issues) {
