@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("The drop-in makes no requests of its own", async ({
+test("TEST-OWN-REQUESTS The drop-in makes no requests of its own", async ({
   context,
   page,
   baseURL,
@@ -47,6 +47,11 @@ test("The drop-in makes no requests of its own", async ({
   await expect
     .poll(() => page.evaluate(() => globalThis.__ocAnalyticsLoads ?? 0))
     .toBe(1);
+  await expect(
+    page.getByRole("button", { name: "Privacy choices" }),
+  ).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1_000);
   expect(requests, "only the declared resource loads after accepting").toEqual([
     ...ownFiles,
     ...ownFiles,

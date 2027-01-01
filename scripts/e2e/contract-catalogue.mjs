@@ -33,6 +33,13 @@ export const REQUIRED_E2E_CONTRACTS = Object.freeze([
 /** Playwright tag on the contract tests that exercise a framework binding. */
 export const BINDING_TAG = "@binding";
 
+export const OWN_REQUESTS_CONTRACT = "TEST-OWN-REQUESTS";
+
+export const PLAIN_CDN_E2E_CONTRACTS = Object.freeze([
+  ...REQUIRED_E2E_CONTRACTS,
+  OWN_REQUESTS_CONTRACT,
+]);
+
 /**
  * Contracts proved by the tests tagged BINDING_TAG, the only tests the change
  * tier runs in each framework fixture. plain-cdn, and every fixture in the
@@ -55,3 +62,11 @@ export const BINDING_E2E_CONTRACTS = Object.freeze([
   "TEST-CATALOGUE-NETWORK-COVERAGE",
   "TEST-THEMING-CONTRACT",
 ]);
+
+export function contractsForProject(project) {
+  if (project.metadata.fixtureId === "plain-cdn")
+    return PLAIN_CDN_E2E_CONTRACTS;
+  return project.grep === undefined
+    ? REQUIRED_E2E_CONTRACTS
+    : BINDING_E2E_CONTRACTS;
+}

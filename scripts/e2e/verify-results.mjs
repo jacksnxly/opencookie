@@ -3,8 +3,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
-  BINDING_E2E_CONTRACTS,
-  REQUIRED_E2E_CONTRACTS,
+  contractsForProject,
+  PLAIN_CDN_E2E_CONTRACTS,
 } from "./contract-catalogue.mjs";
 import { createPlaywrightProjects, E2E_TIERS } from "./project-matrix.mjs";
 
@@ -73,7 +73,7 @@ async function requireFile(filePath, label) {
 }
 
 function contractIds(title) {
-  return REQUIRED_E2E_CONTRACTS.filter((contract) => title.includes(contract));
+  return PLAIN_CDN_E2E_CONTRACTS.filter((contract) => title.includes(contract));
 }
 
 function logicalSpecKey(spec, suitePath) {
@@ -103,7 +103,7 @@ function projectPatternExpression(pattern) {
 /**
  * Maps each project the report must prove to the contracts it must run: a
  * project that greps the binding tag owes the binding contracts, every other
- * project owes them all.
+ * project owes the full catalogue for its fixture.
  */
 function selectExpectedProjects(tier, projectPatterns) {
   const tierProjects = createPlaywrightProjects({ tier });
@@ -119,12 +119,7 @@ function selectExpectedProjects(tier, projectPatterns) {
     );
   }
   return new Map(
-    selected.map((project) => [
-      project.name,
-      project.grep === undefined
-        ? REQUIRED_E2E_CONTRACTS
-        : BINDING_E2E_CONTRACTS,
-    ]),
+    selected.map((project) => [project.name, contractsForProject(project)]),
   );
 }
 

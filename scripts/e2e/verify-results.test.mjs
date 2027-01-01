@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
   BINDING_E2E_CONTRACTS,
+  contractsForProject,
+  PLAIN_CDN_E2E_CONTRACTS,
   REQUIRED_E2E_CONTRACTS,
 } from "./contract-catalogue.mjs";
 import { createPlaywrightProjects } from "./project-matrix.mjs";
@@ -17,20 +18,16 @@ const verifierPath = fileURLToPath(
   new URL("./verify-results.mjs", import.meta.url),
 );
 const CHANGE_TIER_EXECUTIONS =
-  6 * REQUIRED_E2E_CONTRACTS.length + 14 * BINDING_E2E_CONTRACTS.length;
+  6 * PLAIN_CDN_E2E_CONTRACTS.length + 14 * BINDING_E2E_CONTRACTS.length;
 
 /** A green report of one tier: every owed contract, `repeats` runs each, no recordings. */
 function tierReport({ repeats = 1, tier = "release" } = {}) {
   const projects = createPlaywrightProjects({ tier });
   let executions = 0;
-  const specs = REQUIRED_E2E_CONTRACTS.map((contract) => ({
+  const specs = PLAIN_CDN_E2E_CONTRACTS.map((contract) => ({
     ok: true,
     tests: projects
-      .filter(
-        (project) =>
-          project.grep === undefined ||
-          BINDING_E2E_CONTRACTS.includes(contract),
-      )
+      .filter((project) => contractsForProject(project).includes(contract))
       .map((project) => {
         executions += repeats;
         return {
@@ -69,7 +66,9 @@ function tierReport({ repeats = 1, tier = "release" } = {}) {
 }
 
 async function validFixture(options) {
-  const root = await mkdtemp(path.join(tmpdir(), "opencookie-e2e-results-"));
+  const cache = new URL("../../.cache/", import.meta.url);
+  await mkdir(cache, { recursive: true });
+  const root = await mkdtemp(new URL("opencookie-e2e-results-", cache));
   const htmlReport = path.join(root, "html-report", "index.html");
   const junitReport = path.join(root, "results.xml");
   await mkdir(path.dirname(htmlReport), { recursive: true });
@@ -107,10 +106,10 @@ describe("Playwright result verifier", () => {
     });
 
     assert.deepEqual(summary, {
-      contracts: REQUIRED_E2E_CONTRACTS.length,
+      contracts: PLAIN_CDN_E2E_CONTRACTS.length,
       projects: 48,
       repeats: 1,
-      tests: 48 * REQUIRED_E2E_CONTRACTS.length,
+      tests: 48 * REQUIRED_E2E_CONTRACTS.length + 6,
       tier: "release",
     });
   });
@@ -126,7 +125,7 @@ describe("Playwright result verifier", () => {
     });
 
     assert.deepEqual(summary, {
-      contracts: REQUIRED_E2E_CONTRACTS.length,
+      contracts: PLAIN_CDN_E2E_CONTRACTS.length,
       projects: 20,
       repeats: 1,
       tests: CHANGE_TIER_EXECUTIONS,
@@ -231,7 +230,7 @@ describe("Playwright result verifier", () => {
       );
     }
     shard.stats.expected =
-      expectedProjects.length * REQUIRED_E2E_CONTRACTS.length;
+      expectedProjects.length * REQUIRED_E2E_CONTRACTS.length + 2;
 
     const summary = await verifyPlaywrightResults(shard, {
       htmlReport: fixture.htmlReport,
@@ -279,6 +278,26 @@ describe("Playwright result verifier", () => {
       }),
       /Missing E2E contracts/u,
     );
+  });
+
+  it("requires the request proof in each plain-CDN project in both tiers", async () => {
+    for (const tier of ["change", "release"]) {
+      const fixture = await validFixture({ tier });
+      const project = "plain-cdn-firefox-mobile";
+      const proof = fixture.report.suites[0].specs.find(
+        ({ title }) => title === "TEST-OWN-REQUESTS",
+      );
+      if (proof) {
+        proof.tests = proof.tests.filter(
+          ({ projectName }) => projectName !== project,
+        );
+        fixture.report.stats.expected--;
+      }
+      await assert.rejects(
+        verifyPlaywrightResults(fixture.report, { ...fixture, tier }),
+        /Missing E2E contracts: plain-cdn-firefox-mobile:TEST-OWN-REQUESTS/u,
+      );
+    }
   });
 
   it("rejects skips, flakes, interruptions, failures, retries, and a run more or fewer than expected", async () => {
@@ -356,7 +375,7 @@ describe("Playwright result verifier", () => {
     assert.equal(change.status, 0, change.stderr);
     assert.equal(
       change.stdout,
-      `G6 result integrity PASS: change tier, 20 projects, ${String(REQUIRED_E2E_CONTRACTS.length)} contracts, 1 repeats, ${String(CHANGE_TIER_EXECUTIONS)} executions.\n`,
+      `G6 result integrity PASS: change tier, 20 projects, ${String(PLAIN_CDN_E2E_CONTRACTS.length)} contracts, 1 repeats, ${String(CHANGE_TIER_EXECUTIONS)} executions.\n`,
     );
 
     const asRelease = spawnSync(
