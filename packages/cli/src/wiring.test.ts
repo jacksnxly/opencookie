@@ -1529,6 +1529,21 @@ describe("entry discovery and manual setup", () => {
   });
 
   it.each([
+    "src/opencookie.js",
+    "opencookie.config.js",
+    "opencookie.policy.mjs",
+  ])("refuses a generated module sibling %s", async (path) => {
+    const fixture = project(reactPath, defaultDom);
+    fixture.files.set(path, "existing");
+    const before = new Map(fixture.files);
+    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+      path,
+    );
+    expect(fixture.files).toEqual(before);
+    expect(fixture.commands).toHaveLength(0);
+  });
+
+  it.each([
     ["src/index.tsx", moduleScript],
     [
       "src/index.tsx",

@@ -28,6 +28,7 @@ import {
   INIT_RECORD_PATH,
   initRecord,
   checkFiles,
+  checkModuleSiblings,
   viteExtensions,
 } from "./init-record.js";
 import { PathOutsideProjectError } from "./project-paths.js";
@@ -3795,6 +3796,7 @@ async function prepareInitialization(
   }
   // Write the choice before shared files so a retry can recover it.
   const generated = [...integration, ...common, ...wiring.files];
+  if (!plain) await checkModuleSiblings(fileSystem, generated);
   const marker = initRecord(
     framework,
     packages,

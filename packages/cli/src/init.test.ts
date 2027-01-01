@@ -1698,6 +1698,24 @@ describe("the init template", () => {
     return { helpers, files, options };
   }
 
+  it.each(["start", "client", "styles"])(
+    "stops before shadowing Astro's %s module",
+    async (name) => {
+      const path = "src/opencookie." + name + ".js";
+      const { ports, files } = memoryPorts({
+        "package.json": packageJson({ astro: "latest" }),
+        "astro.config.mjs":
+          'import { defineConfig } from "astro/config"; export default defineConfig({})',
+        [path]: "existing",
+      });
+      const before = new Map(files);
+      await expect(
+        initializeProject(ports, { projectRoot: "/site", yes: true }),
+      ).rejects.toThrow(path);
+      expect(files).toEqual(before);
+    },
+  );
+
   it("recovers a linked stylesheet only with the page's checksum", async () => {
     const { helpers, files, options } = await localPage();
     const css = "vendor/opencookie/panel.css";
