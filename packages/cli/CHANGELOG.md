@@ -1,5 +1,25 @@
 # opencookie
 
+## 0.5.0
+
+### Minor Changes
+
+- 503b9f9: Choose a look when you run `opencookie init`. Press Enter for the floating panel or use `--template panel|default|soft|minimal`. Fresh unattended setups use panel. Bundlers get one CSS import, plain HTML gets a versioned link with integrity, and self-hosted sites get the CSS file too. Reruns keep the existing setup. When you name another look, init shows the current one and links to the guide on switching.
+- 6a23596: `opencookie init` now adds OpenCookie first in an existing Nuxt modules list or Astro integrations list and preserves your other entries in order.
+- 9ab12b7: Init follows the module script in Vite projects and recognizes hand edits in React, Vue and Next.js.
+- 13cd45e: Init now sets up existing React, Vue and Next.js apps with routers, plugins and providers.
+
+### Patch Changes
+
+- 9b95703: Init gives project-specific retry instructions and flags hand wiring that lacks an imported value reference.
+- 494b3b7: Keep Astro styles on client navigation and respect manual template changes on reruns. An interrupted first run can be finished by running init again, and a missing local stylesheet is restored when its bytes match the page. Custom ports for self-hosted sites must supply the matching stylesheet and `readBytes`.
+- Updated dependencies [4f65323]
+- Updated dependencies [8bf3929]
+- Updated dependencies [43a11af]
+- Updated dependencies [f0926af]
+  - @opencookie-dev/vanilla@0.8.0
+  - @opencookie-dev/core@0.4.4
+
 ## 0.4.9
 
 0.4.8 was not published to npm. This version carries its changes too.
