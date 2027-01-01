@@ -1,4 +1,6 @@
 ---
+import Arrow from "../components/Arrow.astro";
+import "../styles/cinema-type.css";
 import Layout from "../components/Layout.astro";
 import DemoStage from "../../../docs/src/components/DemoStage.astro";
 import { options } from "../../../docs/src/start/options";
@@ -24,7 +26,7 @@ const blockedScript = `<script
 
 const preview = await renderWindowPreview({
   ...options.copy,
-  title: "Your visit. Your choice.",
+  title: "Your visit.\nYour choice.",
   description: "We use optional cookies for trailers, maps and visitor statistics. You choose what wakes up.",
 });
 ---
@@ -43,7 +45,7 @@ const preview = await renderWindowPreview({
       <h2 class="section-title" id="install"><span>One line, and</span> <span>your site<br class="phone-break" /> asks first.</span></h2>
     </div>
     <InstallCommand />
-    <p class="install-note">It finds your framework and adds the window, installing packages when the framework needs them.</p>
+    <p class="install-note">It finds your framework, adds the window and installs what it needs.</p>
     <nav class="framework-wall" aria-label="Framework guides">
       {frameworkRows.map((row) => (
         <div class="framework-row">{row.map(([name, guide]) => <a href={guides + guide + "/"}>{name}</a>)}</div>
@@ -65,7 +67,7 @@ const preview = await renderWindowPreview({
 
   <section aria-labelledby="example">
     <div class="section-heading">
-      <h2 class="section-title" id="example"><span>On a site</span> <span>that isn't ours.</span></h2>
+      <h2 class="section-title" id="example"><span>On a site</span> <span>that isn’t ours.</span></h2>
     </div>
     <Cinema />
   </section>
@@ -87,14 +89,14 @@ const preview = await renderWindowPreview({
       <li><span aria-hidden="true">2</span>Run the line.</li>
       <li><span aria-hidden="true">3</span>Mark what can wait.</li>
     </ol>
-    <p class="switch-note">Set up your policy and collect a fresh choice. OpenCookie has no automatic import for settings or answers from other tools.</p>
+    <p class="switch-note">Your old settings and your visitors’ old answers stay behind. Every visitor starts fresh.</p>
   </section>
 
   <Evidence />
 
   <section class="limits" aria-labelledby="limits">
     <div class="section-heading">
-      <h2 class="section-title" id="limits"><span>What it</span> <span>won't do.</span></h2>
+      <h2 class="section-title" id="limits"><span>What it</span> <span>won’t do.</span></h2>
     </div>
     <ul role="list">
       <li>Give legal advice or a certificate.</li>
@@ -107,6 +109,6 @@ const preview = await renderWindowPreview({
 
   <div class="closing">
     <InstallCommand />
-    <a href={guides}><span>Read the guides</span> <span aria-hidden="true">↗</span></a>
+    <a href={guides}><span>Read the guides</span> <Arrow /></a>
   </div>
 </Layout>

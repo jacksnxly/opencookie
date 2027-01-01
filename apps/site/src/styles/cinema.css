@@ -26,7 +26,6 @@
 }
 
 .cinema-mast strong {
-  font: bold clamp(4rem, 12vw, 10.7rem)/0.88 Georgia, serif;
   letter-spacing: -0.07em;
 }
 
@@ -59,11 +58,10 @@
 }
 
 .cinema-poster > span {
-  max-width: 13ch;
+  max-width: min(13ch, 52%);
 }
 
 .cinema-poster strong {
-  font: bold clamp(1.4rem, 11cqi, 4rem)/1 Georgia, serif;
   letter-spacing: -0.06em;
 }
 
@@ -201,7 +199,7 @@
 }
 
 .cinema-awake .cinema-detail > :nth-child(2) {
-  background: repeating-linear-gradient(90deg, var(--cinema-gold) 0 13%, var(--cinema-wine) 13% 17%);
+  background: repeating-linear-gradient(90deg, var(--cinema-gold) -5% 13%, var(--cinema-wine) 13% 18%);
 }
 
 .cinema-asleep .cinema-detail > :nth-child(-n+2) {
@@ -209,7 +207,7 @@
 }
 
 .cinema-detail > :last-child {
-  background: radial-gradient(circle, var(--cinema-wine) 0 1.5rem, transparent 1.55rem), var(--cinema-gold);
+  background: radial-gradient(circle, var(--cinema-wine) 0 12%, transparent 12.5%), var(--cinema-gold);
 }
 
 .cinema-state {
@@ -246,7 +244,7 @@
   border-radius: 1.375rem;
   background: white;
   color: #101010;
-  font-size: 1.45rem;
+  font-size: 1.25rem;
 }
 
 .cinema-comparison:has(input[hidden]) .cinema-seam > span {

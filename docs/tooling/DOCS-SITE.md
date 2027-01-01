@@ -77,3 +77,23 @@ The docs verification step also builds and verifies the landing page against
 `apps/docs/dist`. After changing the landing page’s preview design, run
 `node scripts/generate-site-preview.mjs` after building the site and commit
 `apps/site/public/preview.png`.
+
+### Matinee type
+
+The landing page ships just the Fraunces glyphs used by the Matinee masthead,
+three film titles, and window title. The supplied source file is byte-identical
+to `files/fraunces-latin-wght-normal.woff2` in
+`@fontsource-variable/fraunces@6.0.3`. Its OFL text is in
+`apps/site/public/fonts/OFL-fraunces.txt`. From the repository root, with the
+source available as `$FRAUNCES_SOURCE`, reproduce the subset with:
+
+```sh
+python3 -m venv .cache/fraunces
+.cache/fraunces/bin/pip install 'fonttools[woff]==4.62.1'
+.cache/fraunces/bin/pyftsubset "${FRAUNCES_SOURCE:?}" \
+  --text='Matinee The last orbit Up another floor Low water Your visit. Your choice.' \
+  --flavor=woff --output-file=apps/site/public/fonts/fraunces-cinema.woff
+```
+
+The page preloads the subset and uses an optional font face so the browser can
+keep the fallback for that visit if the font arrives late.

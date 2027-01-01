@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import { chromium, firefox, webkit } from "@playwright/test";
 import { Window } from "happy-dom";
 import { collectInternalLinkIssues } from "./verify-docs-lib.mjs";
+import { cinemaGlyphs } from "./site-font-cmap.mjs";
 import { serve } from "./verify-docs-look.mjs";
 import * as look from "./verify-docs-look-lib.mjs";
 
@@ -169,7 +170,7 @@ export function verifyNumbers(doc, facts, release, { host, geist, licence }) {
     "gzip-kb": `${kb(release.gzipBytes)} KB`,
     "host-kb": `${kb(host)} KB`,
     "geist-kb": `${kb(geist)} KB`,
-    "fonts-total": `${host / 1000} + ${geist / 1000} = ${(host + geist) / 1000} KB`,
+    "fonts-total": `${format(host)} + ${format(geist)} = ${format(host + geist)} bytes`,
     licence,
   };
   for (const [key, value] of Object.entries(expected)) {
@@ -315,6 +316,120 @@ export function verifyPreview(png) {
   assert.equal(png.readUInt32BE(20), 630, "Wrong preview height");
 }
 
+export function verifyNoArrowGlyphs(doc) {
+  assert.doesNotMatch(
+    doc.body.textContent,
+    /[\u2190-\u21ff]/u,
+    "An arrow glyph remains in the built text",
+  );
+}
+
+export function verifyPageTypography(html, tokens, font) {
+  inspectHtml(html, (doc) => {
+    const shown = [...doc.querySelectorAll(".look-values span code")]
+      .map((code) => code.textContent.trim())
+      .sort();
+    assert.deepEqual(
+      shown,
+      tokens,
+      "Theme tokens differ from the published drop-in",
+    );
+    verifyNoArrowGlyphs(doc);
+    const glyphs = cinemaGlyphs(font);
+    const samples = doc.querySelectorAll(
+      '[data-cinema-type], [data-look="cinema"] .oc-bar-title',
+    );
+    assert.ok(samples.length > 0, "Missing Fraunces titles");
+    for (const sample of samples) {
+      for (const char of sample.textContent.trim().replace(/\s+/gu, " ")) {
+        assert.ok(
+          glyphs.has(char),
+          `Fraunces subset is missing ${char} in “${sample.textContent}”`,
+        );
+      }
+    }
+  });
+}
+
+export function verifyCaptionSizes(captions, width) {
+  const minimum = width >= 768 ? 15 : 14;
+  for (const { label, size } of captions)
+    assert.ok(
+      size >= minimum,
+      `Caption “${label}” is ${size} px, expected at least ${minimum} px`,
+    );
+}
+
+const captionSelector = [
+  ".site-footer",
+  ".site-footer p",
+  ".site-footer a",
+  ".site-header .docs-header a",
+  ".demo-label",
+  ".hero .oc-bar-description",
+  ".hero .oc-btn--dismiss",
+  ".hero .oc-link",
+  ".look-values code",
+  ".looks .oc-bar-description",
+  ".looks .oc-btn:not(.oc-btn--dismiss)",
+  ".looks .oc-link",
+  ".release-note",
+  ".test-head > span",
+  ".browser-runs > span",
+  ".request-columns span",
+  ".request-bottom .with-arrow",
+  ".weight-intro a > span",
+  ".font-total",
+  ".optout-note",
+  ".cinema-mast span",
+  ".cinema-state",
+  ".cinema-poster > span",
+  ".cinema-programme time",
+  ".cinema-programme li > p",
+].join(", ");
+
+async function verifyLookContrast(page) {
+  const contrast = await page.locator(".looks .oc-bar").evaluateAll((bars) => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    const luminance = (color) => {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data).map(
+        (value) => {
+          const srgb = value / 255;
+          return srgb <= 0.04045
+            ? srgb / 12.92
+            : ((srgb + 0.055) / 1.055) ** 2.4;
+        },
+      );
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    return bars.flatMap((bar) =>
+      [
+        ...bar.querySelectorAll(
+          ".oc-bar-title, .oc-bar-description, .oc-btn:not(.oc-btn--dismiss), .oc-link",
+        ),
+      ].map((item) => {
+        const style = getComputedStyle(item);
+        const background = item.matches(".oc-btn")
+          ? style.backgroundColor
+          : getComputedStyle(bar).backgroundColor;
+        const tones = [luminance(style.color), luminance(background)];
+        return {
+          label: item.textContent.trim(),
+          ratio: (Math.max(...tones) + 0.05) / (Math.min(...tones) + 0.05),
+        };
+      }),
+    );
+  });
+  for (const { label, ratio } of contrast)
+    assert.ok(
+      ratio >= 4.5,
+      `Preview text “${label}” contrast is ${ratio.toFixed(2)}:1`,
+    );
+}
+
 async function validateBuild(dist, docsDist) {
   const [facts, release, html, licenceText, sitemap, robots, preview] =
     await Promise.all([
@@ -330,6 +445,11 @@ async function validateBuild(dist, docsDist) {
     ]);
   validateFacts(facts, release);
   verifySquares(html, facts.unitTests.count);
+  verifyPageTypography(
+    html,
+    release.tokens,
+    await readFile(join(dist, "fonts/fraunces-cinema.woff")),
+  );
   verifyPreview(preview);
   assert.deepEqual(
     [...sitemap.matchAll(/<loc>(.*?)<\/loc>/gu)].map((match) => match[1]),
@@ -369,12 +489,13 @@ async function validateBuild(dist, docsDist) {
         "sitemap.xml",
         "_headers",
       ].includes(relative) &&
-      !relative.startsWith("fonts/")
+      !/^fonts\/OFL-[\w-]+[.]txt$/u.test(relative)
     ) {
       transfer += Math.min(gzipSync(bytes).length, bytes.length);
     }
     if (!file.name.endsWith(".html")) continue;
     inspectHtml(bytes.toString("utf8"), (doc) => {
+      verifyNoArrowGlyphs(doc);
       verifyHead(doc, `${origin}/${relative === "index.html" ? "" : relative}`);
       for (const a of doc.querySelectorAll("a[href], area[href]")) {
         const href = a.getAttribute("href");
@@ -510,6 +631,34 @@ async function browserPage(browser, server, engine, width, mode) {
         looks.map((card) => card.y === looks[0].y),
         [true, true, false, false],
       );
+    verifyCaptionSizes(
+      await page.locator(captionSelector).evaluateAll((nodes) =>
+        nodes
+          .filter((node) => node.getClientRects().length > 0)
+          .map((node) => ({
+            label: node.textContent.trim(),
+            size: parseFloat(getComputedStyle(node).fontSize),
+          })),
+      ),
+      width,
+    );
+    const cinemaTitleLines = await page
+      .locator('[data-look="cinema"] .oc-bar-title')
+      .evaluate((title) => {
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        return new Set(
+          [...range.getClientRects()]
+            .filter((rect) => rect.width > 0)
+            .map((rect) => Math.round(rect.top)),
+        ).size;
+      });
+    assert.equal(
+      cinemaTitleLines,
+      2,
+      "The cinema window title must stay on two lines",
+    );
+    await verifyLookContrast(page);
     errors.push(...(await look.axe(page)));
     if (engine === "chromium") errors.push(...(await look.tabOrder(page)));
     await page.evaluate(() => document.activeElement?.blur());

@@ -42,6 +42,15 @@ function read(relative) {
   return readFile(path.join(repositoryRoot, relative), "utf8");
 }
 
+export function measureDropIn(bytes) {
+  return {
+    gzipBytes: gzipSync(bytes, { level: 9 }).length,
+    tokens: [
+      ...new Set(bytes.toString("utf8").match(/--oc-[a-z]+(?:-[a-z]+)*/gu)),
+    ].sort(),
+  };
+}
+
 async function recordReleasedCdn(argv) {
   const { integrity, version } = parseArgs(argv);
   const next = validateCdnIntegrityMetadata({
@@ -115,7 +124,7 @@ async function recordReleasedCdn(argv) {
       });
     }
   }
-  const releasedText = `${JSON.stringify({ ...next, gzipBytes: gzipSync(bytes).length }, null, 2)}\n`;
+  const releasedText = `${JSON.stringify({ ...next, ...measureDropIn(bytes) }, null, 2)}\n`;
   for (const [relative, text] of updates) {
     await writeFile(path.join(repositoryRoot, relative), text);
   }
@@ -128,11 +137,13 @@ async function recordReleasedCdn(argv) {
   );
 }
 
-try {
-  await recordReleasedCdn(process.argv.slice(2));
-} catch (error) {
-  console.error(
-    `[record-released-cdn] ${error instanceof Error ? error.message : String(error)}`,
-  );
-  process.exitCode = 1;
+if (import.meta.main) {
+  try {
+    await recordReleasedCdn(process.argv.slice(2));
+  } catch (error) {
+    console.error(
+      `[record-released-cdn] ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exitCode = 1;
+  }
 }
