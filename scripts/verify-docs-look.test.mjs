@@ -78,7 +78,7 @@ code{font-family:"Geist Mono"}
 .demo-consent,#panel{border-radius:38.4px;corner-shape:superellipse(1.6)}
 @media(max-width:959px){[data-stage]:is([data-returning],[data-answered]){height:110px}}
 
-button,input{width:120px;height:44px;border:1px solid black;border-radius:6px;corner-shape:superellipse(1.6);background:white;color:black}
+button,input{width:120px;height:44px;border:1px solid black;border-radius:17.6px;corner-shape:superellipse(1.5);background:white;color:black}
 :focus-visible{outline:3px solid blue}
 dialog{max-width:80%;border:1px solid}
 a{display:inline-block;padding:6px}
@@ -305,6 +305,29 @@ for (const [name, width, fault, detail, examine] of [
     boxes,
   ],
   [
+    "stretched corner",
+    390,
+    {
+      html: '<p id="barrel" style="border-radius:33px/50%;corner-shape:superellipse(1.3)">Wide</p>',
+    },
+    /stretched corner 33px 50%, #barrel/,
+    boxes,
+  ],
+  [
+    "button corner",
+    390,
+    { css: "#settings{border-radius:8px}" },
+    /button corner 8px superellipse\(1\.5\) should be 17\.6px superellipse\(1\.5\), #settings/,
+    boxes,
+  ],
+  [
+    "button corner shape",
+    390,
+    { css: "#settings{corner-shape:superellipse(1.3)}" },
+    /button corner 17\.6px superellipse\(1\.3\) should be 17\.6px superellipse\(1\.5\), #settings/,
+    boxes,
+  ],
+  [
     "decision line",
     390,
     { js: "$('[data-decision-status]').removeAttribute('role')" },
@@ -338,7 +361,7 @@ for (const [name, width, fault, detail, examine] of [
     "settings buttons",
     390,
     { css: "#panel .oc-btn{border-radius:10.4px}" },
-    /settings buttons 10.4px .* should be the same pill as the answers 6px/,
+    /settings buttons 10.4px .* should have the same corner as the answers 17.6px/,
     async (page) => {
       await page.locator("#settings").click();
       return check.settingsCorner(page);
