@@ -197,7 +197,9 @@
 }
 
 [data-column] .sl-steps > li::before {
-  --corner-shape: var(--shape-pill);
+  --corner-shape: var(--shape-button);
+  --button-height: 1.55rem;
+  border-radius: var(--radius-button);
   color: var(--button-ink);
   background: var(--button);
 }
@@ -276,10 +278,10 @@
 }
 
 [data-column] .expressive-code .copy button {
-  --corner-shape: var(--shape-pill);
-  width: var(--pill-height);
-  height: var(--pill-height);
-  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
+  --corner-shape: var(--shape-button);
+  width: var(--button-height);
+  height: var(--button-height);
+  border-radius: var(--radius-button);
   background: var(--soft);
   opacity: 1;
 }
@@ -342,11 +344,11 @@ mobile-starlight-toc summary {
 }
 
 mobile-starlight-toc .toggle {
-  --corner-shape: var(--shape-pill);
-  --pill-height: 2rem;
-  min-height: var(--pill-height);
+  --corner-shape: var(--shape-button);
+  --button-height: 2rem;
+  min-height: var(--button-height);
   border: 0;
-  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
+  border-radius: var(--radius-button);
   color: var(--ink);
   background: var(--panel);
 }

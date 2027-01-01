@@ -59,10 +59,10 @@ header.header {
 .docs-button,
 .docs-header button[data-open-modal],
 .docs-header starlight-theme-select select {
-  --corner-shape: var(--shape-pill);
-  min-height: var(--pill-height);
+  --corner-shape: var(--shape-button);
+  min-height: var(--button-height);
   border: 0;
-  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
+  border-radius: var(--radius-button);
 }
 
 .docs-button,
@@ -113,7 +113,7 @@ header.header {
 .docs-theme-tooltip {
   position: absolute;
   z-index: 1;
-  inset-block-start: 100%;
+  inset-block-start: calc(100% + 0.5rem);
   inset-inline-start: 50%;
   transform: translateX(-50%);
   visibility: hidden;
@@ -123,6 +123,13 @@ header.header {
   color: var(--ink);
   background: var(--panel);
   font-size: 0.8125rem;
+}
+
+/* Keeps the tooltip open while the pointer crosses the gap. */
+.docs-theme-tooltip::before {
+  content: "";
+  position: absolute;
+  inset: -0.5rem 0 100%;
 }
 
 .docs-theme:is(:hover, :focus-within) .docs-theme-tooltip {
@@ -135,7 +142,7 @@ header.header {
 }
 
 .docs-header starlight-theme-select select {
-  width: var(--pill-height);
+  width: var(--button-height);
   margin: 0;
   padding: 0;
   color: transparent;
@@ -253,11 +260,16 @@ header.header {
   margin-top: 0.4rem;
 }
 
+/* The scrolling side list would cut off an outer ring. */
+.guide-sidebar a:focus-visible {
+  outline-offset: -3px;
+}
+
 .guide-sidebar a {
-  --corner-shape: var(--shape-pill);
-  --pill-height: 2.15rem;
+  --corner-shape: var(--shape-button);
+  --button-height: 2.15rem;
   display: block;
-  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
+  border-radius: var(--radius-button);
   padding: 0.36rem 0.85rem;
   color: var(--ink);
   font-size: 0.9375rem;

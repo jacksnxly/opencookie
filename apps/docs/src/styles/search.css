@@ -26,14 +26,14 @@ site-search .dialog-frame {
 }
 
 site-search [data-close-modal] {
-  --corner-shape: var(--shape-pill);
+  --corner-shape: var(--shape-button);
   top: var(--inset);
-  height: var(--pill-height);
-  min-height: var(--pill-height);
+  height: var(--button-height);
+  min-height: var(--button-height);
   padding-inline: 1rem;
   font: inherit;
   font-size: 0.9375rem;
-  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
+  border-radius: var(--radius-button);
   background: var(--soft);
 }
 
@@ -75,16 +75,19 @@ site-search .search-container,
   flex: none;
   border: 0;
   border-radius: 0;
-  background: transparent;
+  /* Firefox draws an inset shadow's line on the other three sides as well. */
+  background: linear-gradient(var(--field-line), var(--field-line)) bottom /
+    100% var(--field-line-width) no-repeat;
   color: var(--ink);
   font: inherit;
   font-size: 1.5rem;
   letter-spacing: -0.025em;
   padding-inline-start: 2.5rem;
   /* Pagefind measures its clear button and applies that padding inline. */
-  padding-inline-end: var(--pill-height) !important;
+  padding-inline-end: var(--button-height) !important;
   outline: none;
-  box-shadow: inset 0 -1px var(--control-edge);
+  --field-line: var(--control-edge);
+  --field-line-width: 1px;
 }
 
 #starlight__search .pagefind-ui__search-input::placeholder {
@@ -92,7 +95,8 @@ site-search .search-container,
 }
 
 #starlight__search .pagefind-ui__search-input:focus {
-  box-shadow: inset 0 -3px var(--ink);
+  --field-line: var(--ink);
+  --field-line-width: 3px;
 }
 
 #starlight__search input:placeholder-shown + .pagefind-ui__search-clear {
@@ -100,10 +104,11 @@ site-search .search-container,
 }
 
 #starlight__search .pagefind-ui__search-clear {
-  top: calc((var(--field-height) - var(--pill-height)) / 2);
-  width: var(--pill-height);
-  height: var(--pill-height);
-  border-radius: var(--radius-card);
+  top: calc((var(--field-height) - var(--button-height)) / 2);
+  width: var(--button-height);
+  height: var(--button-height);
+  --corner-shape: var(--shape-button);
+  border-radius: var(--radius-button);
   color: var(--ink);
 }
 
@@ -114,6 +119,26 @@ site-search .search-container,
 
 #starlight__search .pagefind-ui__search-clear:hover {
   background: var(--soft);
+}
+
+#starlight__search .pagefind-ui__button {
+  --corner-shape: var(--shape-button);
+  height: var(--button-height);
+  border-radius: var(--radius-button);
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+#starlight__search .pagefind-ui__button:hover {
+  background: color-mix(in srgb, var(--soft) 90%, var(--ink));
+  color: var(--ink);
+}
+
+/* The scrolling list would cut off an outer ring. */
+#starlight__search .pagefind-ui__button:focus-visible {
+  outline-offset: -3px;
 }
 
 #starlight__search .pagefind-ui__drawer,
@@ -307,7 +332,7 @@ site-search .search-container,
   #starlight__search {
     --sl-search-cancel-space: 5rem;
     --row-pad: 0.8rem;
-    --field-height: var(--pill-height);
+    --field-height: var(--button-height);
   }
 
   #starlight__search .pagefind-ui__search-input {

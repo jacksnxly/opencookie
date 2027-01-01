@@ -173,7 +173,7 @@ main:has(.start-page) .docs-footer {
 }
 
 [data-window] .oc-root .oc-bar {
-  --pill-height: 3.3rem;
+  --button-height: 3.3rem;
   padding: 1.6rem;
 }
 
@@ -532,7 +532,7 @@ body:has(.start-page) > [data-oc-reserve] {
 }
 
 .window-look .oc-root {
-  --pill-height: 3.4rem;
+  --button-height: 3.4rem;
   --oc-radius: calc(var(--radius-panel) - var(--look-padding));
   width: 100%;
   max-width: 26rem;
@@ -693,10 +693,6 @@ body:has(.start-page) > [data-oc-reserve] {
 
   .demo-right {
     display: contents;
-  }
-
-  .demo-controls {
-    gap: 0.4rem;
   }
 
   .demo-controls .docs-button {

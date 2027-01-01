@@ -22,9 +22,8 @@
     color-mix(in srgb, var(--oc-muted) 82%, var(--oc-paper))
   );
   --oc-shape: var(--shape-panel, superellipse(1.6));
-  --oc-pill-shape: var(--shape-pill, superellipse(1.3));
-  --oc-pill-radius: var(--radius-pill, 50%);
-  --pill-height: 3.125rem;
+  --oc-button-shape: var(--shape-button, superellipse(1.5));
+  --button-height: 3.125rem;
 }
 
 .oc-root *,
@@ -76,10 +75,10 @@
 }
 
 .oc-root .oc-btn {
-  --oc-corner-shape: var(--oc-pill-shape);
-  min-height: var(--pill-height);
+  --oc-corner-shape: var(--oc-button-shape);
+  min-height: var(--button-height);
   border: 0;
-  border-radius: calc(var(--pill-height) * 0.75) / var(--oc-pill-radius);
+  border-radius: min(calc(var(--button-height) * 0.4), 1.25rem);
   background: var(--oc-soft);
   color: var(--oc-ink);
   font-size: 0.96875rem;
@@ -111,7 +110,7 @@
 .oc-root .oc-btn.oc-btn--dismiss {
   top: 1.15rem;
   right: 1.25rem;
-  min-height: 2rem;
+  --button-height: 2rem;
   padding: 0.2rem 0.6rem;
   background: transparent;
   color: var(--oc-muted);
@@ -196,9 +195,9 @@
 }
 
 .oc-root .oc-launcher {
-  --oc-corner-shape: var(--oc-pill-shape);
+  --oc-corner-shape: var(--oc-button-shape);
   border: 1px solid var(--oc-border);
-  border-radius: calc(var(--pill-height) * 0.75) / var(--oc-pill-radius);
+  border-radius: min(calc(var(--button-height) * 0.4), 1.25rem);
 }
 
 @media (forced-colors: none) {
