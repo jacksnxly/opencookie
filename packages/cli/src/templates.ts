@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
-import type { VanillaBrowserAsset } from "./init.js";
 
 // scripts/rebind-cdn-sri.mjs refreshes these with the drop-in pin.
 const integrity = {
   panel:
-    "sha384-4ffwffJJkvllLN8Asjcm1HlqzP/8M2pc/20jbrpFeEVQPB+ZZaI6kC/NaEgvNofO",
+    "sha384-hvfwZRhtYSYbudooNA8k5JUeJE4/gImMdysvrb19zI84Hux9PL67zrSZyMDGoSHD",
   soft: "sha384-W9xq99HaClY7H0fJhvoGkZWCv/GfnoPa0K/yySl852JA6w7mWtlhC7D3ZepxR1A2",
   minimal:
     "sha384-TLEEZc2ON2JqJuOnOjJt2DsMY1Wa+SeMYRwkroqDiCfZYbilJpQ1WPpRD5GNRgmU",
@@ -12,6 +11,16 @@ const integrity = {
 
 /** The starter look. The default card needs no stylesheet. @public */
 export type Template = "panel" | "default" | "soft" | "minimal";
+
+/** Exact installed browser bytes used by plain HTML self-hosting. @public */
+export interface VanillaBrowserAsset {
+  /** Required for self-hosted templates. Reads CSS beside the bundle. @public */
+  readonly loadStylesheet?: (
+    name: Exclude<Template, "default">,
+  ) => Promise<string>;
+  readonly content: string;
+  readonly integrity: `sha384-${string}`;
+}
 
 export function parseTemplate(value: string | undefined): Template {
   switch (value) {

@@ -1,5 +1,5 @@
 import type { FileSystemPort, SupportedFramework } from "./contracts.js";
-import type { GeneratedFile, InitializationPlan } from "./init.js";
+import type { GeneratedFile, InitializationPlan } from "./contracts.js";
 
 export const INIT_RECORD_PATH = ".opencookie-init.json";
 
