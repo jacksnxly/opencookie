@@ -1,5 +1,24 @@
 # @opencookie-dev/vanilla
 
+## 0.8.0
+
+### Minor Changes
+
+- 4f65323: The new `panel` template puts the first choices in a floating panel and opens settings in the centre of the page. It uses your site's type and follows its light or dark colour scheme. The `soft` and `minimal` stylesheets are byte for byte the same as in 0.7.3.
+
+  To switch, replace your template import with `import "@opencookie-dev/vanilla/templates/panel.css";` after OpenCookie.
+
+### Patch Changes
+
+- 8bf3929: On HTTPS, when a visitor's browser storage is full, OpenCookie may save a full refusal or withdrawal in a cookie named `__Host-opencookie-refusal.<encoded storage key>`, by default `__Host-opencookie-refusal.opencookie.consent`. If the URL names a port, the port follows `refusal`. Include it in your cookie list if you use the default browser storage. The cookie can last up to 400 days, even after a later choice. Local storage takes priority while it holds a choice. If that choice disappears, the refusal applies again. Failed acceptances and partial choices follow the existing save-failure rules.
+
+  The notice after a failed save now says that the next page may not know the choice, in English and both German texts. It is plain text with a small sign instead of a coloured block, and its button says "Try saving again" after a refusal too.
+
+- 43a11af: Production builds with webpack now keep imported OpenCookie template stylesheets.
+- f0926af: The banner's Retry button, and `retryPendingGrant()`, now try once more when they are used while the failing save is still ending. Before, such a press only shared the result of the failed save, so the visitor had to press again. Each press tries at most once more, and nothing is permitted before the choice is stored and read back. A failed `broadcast` is not tried again this way: a repeated choice now reports it, as Retry does, and the next press calls `broadcast` again.
+- Updated dependencies [f0926af]
+  - @opencookie-dev/core@0.4.4
+
 ## 0.7.3
 
 0.7.2 was not published to npm. This version carries its changes too.
