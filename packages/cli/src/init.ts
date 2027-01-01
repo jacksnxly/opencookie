@@ -2962,11 +2962,10 @@ const viteExtensions = [".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"];
 
 async function resolveViteScript(fs: FileSystemPort, path: string) {
   if (await isProjectFile(fs, path)) return path;
-  if (path.endsWith(".js")) {
-    const source = path.slice(0, -3);
-    for (const ext of [".ts", ".tsx"]) {
-      if (await isProjectFile(fs, source + ext)) return source + ext;
-    }
+  // Vite looks for the TypeScript source of a JavaScript URL.
+  const source = path.replace(/\.([cm]?)js(x?)$/u, ".$1ts$2");
+  for (const candidate of [source, path.endsWith(".js") ? source + "x" : ""]) {
+    if (candidate && (await isProjectFile(fs, candidate))) return candidate;
   }
   // Projects can change the lookup order. Require a unique match.
   const matches: string[] = [];

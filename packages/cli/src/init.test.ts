@@ -1740,6 +1740,18 @@ describe("the init template", () => {
     },
   );
 
+  it("follows the strongest pin, as the browser does", async () => {
+    const { helpers, files, options } = await localPage();
+    const pin = sha384Integrity(files.get("vendor/opencookie/panel.css") ?? "");
+    const stronger =
+      "sha512-" + createHash("sha512").update("other").digest("base64");
+    const html = files.get("index.html") ?? "";
+    files.set("index.html", html.replace(pin, pin + " " + stronger));
+    await expect(initializeProject(helpers, options)).rejects.toThrow(
+      "panel.css",
+    );
+  });
+
   it("requires a complete integrity token", async () => {
     const { helpers, files, options } = await localPage();
     const pin = sha384Integrity(files.get("vendor/opencookie/panel.css") ?? "");

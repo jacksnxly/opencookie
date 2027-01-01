@@ -1664,6 +1664,22 @@ describe("entry discovery and manual setup", () => {
     expect(fixture.files).toEqual(before);
   });
 
+  it.each([
+    ["/src/main.jsx", "src/main.tsx"],
+    ["/src/app.mjs", "src/app.mts"],
+  ])("resolves %s to %s", async (src, path) => {
+    const fixture = project(reactPath, defaultDom, tag(src));
+    fixture.files.delete(reactPath);
+    fixture.files.set(path, "createRoot(element).render(app);");
+    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+      path,
+    );
+    if (path !== reactPath) return;
+    fixture.files.set(path, defaultDom);
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get(path)).toContain(reactRoot);
+  });
+
   it("resolves a JavaScript URL to a TypeScript entry before the starter", async () => {
     const fixture = project(reactPath, defaultDom, tag("/src/entry.js"));
     fixture.files.set("src/entry.tsx", defaultDom);
