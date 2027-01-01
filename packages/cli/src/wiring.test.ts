@@ -1248,6 +1248,11 @@ describe("entry discovery and manual setup", () => {
   it.each([
     "const flags = { OpenCookieRoot: false }",
     "const flag = obj.OpenCookieRoot",
+    "switch(mode){default:const OpenCookieRoot=Identity; root.render(<OpenCookieRoot><App/></OpenCookieRoot>)}",
+    "function f(){ if(x){ var OpenCookieRoot = Identity } use(OpenCookieRoot) }",
+    "function f({item:OpenCookieRoot}) {use(OpenCookieRoot)}",
+    "function f(){ for(let OpenCookieRoot of items) use(OpenCookieRoot) }",
+    "const C=class OpenCookieRoot { x=OpenCookieRoot }",
     "type Flag = typeof OpenCookieRoot",
     "OpenCookieRoot: break OpenCookieRoot",
     "try{} catch(OpenCookieRoot){report(OpenCookieRoot)}",
@@ -1270,6 +1275,15 @@ describe("entry discovery and manual setup", () => {
   });
 
   it.each([
+    "function f(){try{read()}catch(OpenCookieRoot){log(OpenCookieRoot)} return <OpenCookieRoot/>}",
+    "function f(){ {let OpenCookieRoot=Other;} return <OpenCookieRoot/>}",
+    "function f(){for(const OpenCookieRoot of items) log(OpenCookieRoot); return <OpenCookieRoot/>}",
+    "function f(){switch(id){case 0:let OpenCookieRoot=Other} return <OpenCookieRoot/>}",
+    "function f(){function OpenCookieRoot(){} } use(OpenCookieRoot)",
+    "function f(){ function g(){ var OpenCookieRoot } return <OpenCookieRoot/>}",
+    "function f(x=OpenCookieRoot){ var OpenCookieRoot; }",
+    "function f(){while(OpenCookieRoot) break;}",
+    "const {x=OpenCookieRoot}=opts",
     "const props={OpenCookieRoot}; use(props)",
     "const props={ [OpenCookieRoot]: true }",
     "function f(){ return <OpenCookieRoot/> }",
@@ -1284,6 +1298,26 @@ describe("entry discovery and manual setup", () => {
     );
   });
 
+  it("accepts a Vue plugin as a default value", async () => {
+    const fixture = project(
+      vuePath,
+      pluginImport +
+        "\n" +
+        appImport +
+        "function boot(plugin = openCookiePlugin) { const app = createApp(Site); app.use(plugin); app.mount(el); void initializeOpenCookie(); } boot();",
+    );
+    await initializeProject(fixture.ports, options);
+    expect(fixture.ports.writeLine).toHaveBeenCalledWith(keptMessage(vuePath));
+  });
+  it("uses the imported provider after a layout catch", async () => {
+    const fixture = project(
+      appPath,
+      layoutRoot +
+        "\nexport default function Layout({children}) {try { readSettings(); } catch (OpenCookieRoot) { console.error(OpenCookieRoot); } return <html><body><OpenCookieRoot>{children}</OpenCookieRoot></body></html>}",
+    );
+    await initializeProject(fixture.ports, options);
+    expect(fixture.ports.writeLine).toHaveBeenCalledWith(keptMessage(appPath));
+  });
   it("rejects a shadowed Vue initialization", async () => {
     const fixture = project(
       vuePath,

@@ -176,7 +176,7 @@ describe("detectFramework", () => {
         }),
         "/app",
       ),
-    ).rejects.toThrow(/both Next/i);
+    ).resolves.toBe("next-app");
 
     await expect(
       detectFramework(

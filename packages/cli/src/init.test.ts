@@ -909,8 +909,8 @@ describe("init recovery instructions", () => {
   const options = { projectRoot: "/app", yes: true };
 
   it.each([
-    ["public/index.html", resolve("/My Site/public")],
-    ["site/index.html", resolve("/My Site", "<folder with index.html>")],
+    ["public/index.html", resolve("/My Site!draft/public")],
+    ["site/index.html", ""],
   ])("points an unsupported site to the HTML in %s", async (page, folder) => {
     const site = memoryPorts({
       "package.json": packageJson({ "react-scripts": "5" }),
@@ -919,10 +919,10 @@ describe("init recovery instructions", () => {
     await expect(
       initializeProject(site.ports, {
         ...options,
-        projectRoot: resolve("/My Site"),
+        projectRoot: resolve("/My Site!draft"),
       }),
     ).rejects.toThrow(
-      `No supported framework was found in ${resolve("/My Site")}. If your site has an HTML page, run init on the folder that holds it: npx opencookie init --self-host --cwd "${folder}"`,
+      `No supported framework was found in ${resolve("/My Site!draft")}. If your site has an HTML page, change to the folder that holds it${folder ? ", for example " + folder : ""} and run: npx opencookie init --self-host`,
     );
     expect(site.commands).toHaveLength(0);
   });
@@ -941,25 +941,31 @@ describe("init recovery instructions", () => {
         [`${pages}/legacy.tsx`]: "",
       };
       if (entry !== "_app.tsx") files[`${pages}/${entry}`] = "";
+      files[`${app}/layout.tsx`] =
+        "export default function Layout({children}) {return <html><body>{children}</body></html>}";
       const project = memoryPorts(files);
-      const message = await initializeProject(project.ports, options).then(
-        () => "",
-        (error: unknown) => (error instanceof Error ? error.message : ""),
-      );
-      expect(message).toContain(
-        `Both Next.js routers were found in ${app}/ and ${pages}/. Init sets up one router. Move ${pages}/ out of the project, run init, move it back, then`,
-      );
+      const writeLine = vi.fn<(line: string) => void>();
+      const retry = () =>
+        initializeProject({ ...project.ports, writeLine }, options);
+      await retry();
+      const message = writeLine.mock.calls.at(-1)?.[0] ?? "";
+      expect(message).toContain(`Pages in ${pages}/ show no window yet`);
+      expect(message).not.toContain("Move ");
       expect(message).toContain(`${pages}/${entry}`);
       expect(message).toContain(
         `import { OpenCookieRoot } from "${provider}/opencookie-provider"`,
       );
-      expect(message).toContain(
-        "Until then the pages there show no window and optional content on them stays blocked.",
+      expect(message).toContain("optional content there stays blocked");
+      expect(project.files.get(`${pages}/legacy.tsx`)).toBe("");
+      expect(project.files.get(`${app}/layout.tsx`)).toContain(
+        "<OpenCookieRoot>",
       );
+      await retry();
+      expect(writeLine).toHaveBeenLastCalledWith(message);
     },
   );
 
-  it("initializes the App Router with pages moved aside and supplies the Pages Router wrapper", async () => {
+  it("initializes the App Router alongside pages and supplies the Pages Router wrapper", async () => {
     const project = memoryPorts({
       "package.json": packageJson({ next: "latest" }),
       "app/layout.tsx":
@@ -968,27 +974,16 @@ describe("init recovery instructions", () => {
       pages: "",
       "pages/legacy.tsx": "export default function Page(){return null}",
     });
-    const failure = await initializeProject(project.ports, options).catch(
-      (error: unknown) => error,
-    );
-    if (!(failure instanceof Error))
-      throw new Error("Expected mixed routers to stop init");
-    expect(failure.message).toContain("create pages/_app.tsx");
-    const app = failure.message.slice(
-      failure.message.indexOf("import { OpenCookieRoot }"),
-      failure.message.lastIndexOf("}") + 1,
+    const writeLine = vi.fn<(line: string) => void>();
+    await initializeProject({ ...project.ports, writeLine }, options);
+    const message = writeLine.mock.calls.at(-1)?.[0] ?? "";
+    expect(message).toContain("create pages/_app.tsx");
+    const app = message.slice(
+      message.indexOf("import { OpenCookieRoot }"),
+      message.lastIndexOf("}") + 1,
     );
     expect(app).toContain(
       "<OpenCookieRoot><Component {...pageProps} /></OpenCookieRoot>",
-    );
-    project.files.set("src/pages/index.tsx", "");
-    project.files.delete("pages");
-    project.files.delete("pages/legacy.tsx");
-    await initializeProject(project.ports, options);
-    project.files.set("pages", "");
-    project.files.set(
-      "pages/legacy.tsx",
-      "export default function Page(){return null}",
     );
     project.files.set("pages/_app.tsx", app);
     expect(project.files.get("pages/_app.tsx")).toContain(
@@ -1013,7 +1008,7 @@ describe("init recovery instructions", () => {
       "Init can't set up React Router framework mode yet.",
     );
     await expect(initializeProject(site.ports, options)).rejects.toThrow(
-      `init --self-host --cwd ${resolve("/app/public")}`,
+      "init --self-host --cwd public.",
     );
     expect(site.commands).toHaveLength(0);
   });
@@ -1024,10 +1019,18 @@ describe("init recovery instructions", () => {
       "public/index.html": "original",
     });
     await expect(
-      initializeProject(site.ports, { ...options, projectRoot: "/My Site" }),
-    ).rejects.toThrow("move public/index.html aside first");
+      initializeProject(site.ports, {
+        ...options,
+        projectRoot: resolve("/My Site!draft"),
+      }),
+    ).rejects.toThrow(
+      `In ${resolve("/My Site")}: move public/index.html aside first`,
+    );
     await expect(
-      initializeProject(site.ports, { ...options, projectRoot: "/My Site" }),
+      initializeProject(site.ports, {
+        ...options,
+        projectRoot: resolve("/My Site!draft"),
+      }),
     ).rejects.toThrow(
       "build before you restore the original public/index.html. Copy build/ and package.json to a clean folder, install dependencies there and run npm start there so the saved page cannot hide the home route.",
     );
@@ -1179,9 +1182,9 @@ it.each([
 );
 
 it.each([
-  ["app", "src/pages", "next-app"],
-  ["pages", "src/app", "next-pages"],
-])("ignores %s's dormant counterpart %s", async (dir, ignored, framework) => {
+  ["app", "src/pages"],
+  ["pages", "src/app"],
+])("refuses split Next.js folders %s and %s", async (dir, ignored) => {
   const project = memoryPorts({
     "package.json": packageJson({ next: "latest" }),
     [dir]: "",
@@ -1191,9 +1194,12 @@ it.each([
     [ignored + "/index.tsx"]: "unchanged",
   });
   if (dir === "pages") project.files.delete("app/layout.tsx");
+  const before = new Map(project.files);
   await expect(
     initializeProject(project.ports, { projectRoot: "/app", yes: true }),
-  ).resolves.toMatchObject({ framework });
+  ).rejects.toThrow("Move both under the same folder");
+  expect(project.commands).toHaveLength(0);
+  expect(project.files).toEqual(before);
   expect(project.files.get(ignored + "/index.tsx")).toBe("unchanged");
 });
 
