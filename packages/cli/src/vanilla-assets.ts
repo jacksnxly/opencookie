@@ -32,20 +32,6 @@ async function installedText(url: URL): Promise<string> {
   return content;
 }
 
-export function installedStylesheet(
-  name: Exclude<Template, "default">,
-  entry?: URL,
-) {
-  // A custom bundle port may supply only JS. Resolve the CSS export directly
-  // in that case, without requiring the installed JS entry to be built.
-  const url = entry
-    ? new URL(`../templates/${name}.css`, entry)
-    : pathToFileURL(
-        requireFromCli.resolve(`@opencookie-dev/vanilla/templates/${name}.css`),
-      );
-  return installedText(url);
-}
-
 export async function loadInstalledVanillaBrowserAsset(
   entrypoint?: string,
 ): Promise<VanillaBrowserAsset> {
@@ -58,6 +44,6 @@ export async function loadInstalledVanillaBrowserAsset(
     integrity:
       `sha384-${createHash("sha384").update(content).digest("base64")}` as const,
     loadStylesheet: (name: Exclude<Template, "default">) =>
-      installedStylesheet(name, entry),
+      installedText(new URL(`../templates/${name}.css`, entry)),
   });
 }

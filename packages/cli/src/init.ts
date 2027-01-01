@@ -49,7 +49,7 @@ export interface CliPorts {
 
 /** Exact installed browser bytes used by plain HTML self-hosting. @public */
 export interface VanillaBrowserAsset {
-  /** Reads a stylesheet from the same package as the bundle. @public */
+  /** Required for self-hosted templates. Reads CSS beside the bundle. @public */
   readonly loadStylesheet?: (
     name: Exclude<Template, "default">,
   ) => Promise<string>;
