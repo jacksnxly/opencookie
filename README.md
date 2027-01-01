@@ -27,7 +27,7 @@ between your visitors and their choice.
 - **Every tab agrees.** A choice made in one tab is adopted in place by the
   site's other open tabs. A tab reloads only when the new choice blocks
   something that may already have run there.
-- **Small.** The drop-in script is about 40 KB gzip, with no network call of
+- **Small.** The drop-in script is about 45 KB gzip, with no network call of
   its own.
 - **Proof of consent.** Each decision can produce a receipt that you store,
   query, export and delete.
