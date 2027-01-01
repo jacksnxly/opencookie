@@ -787,7 +787,14 @@ describe("initializeProject", () => {
   // Every generated file is already on disk, and only the entrypoint edit is
   // left. An install failure must not invent an empty "it then creates" list.
   it("says to finish when an install fails and only an entrypoint edit remains", async () => {
-    const fixture = memoryPorts(reactFixture);
+    const fixture = memoryPorts({
+      ...reactFixture,
+      "package.json": JSON.stringify({
+        packageManager: "npm@11",
+        dependencies: { vite: "8", react: "19" },
+      }),
+    });
+    fixture.files.delete("pnpm-lock.yaml");
     await initializeProject(fixture.ports, { projectRoot: "/app", yes: true });
     fixture.files.set("src/main.tsx", reactEntrypoint);
     fixture.ports.command.run = () =>

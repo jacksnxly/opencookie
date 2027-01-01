@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { parseSync, visitorKeys } from "oxc-parser";
 import { parse, parseFragment } from "parse5";
@@ -3723,30 +3723,6 @@ function dropOneTrailingPeriod(message: string): string {
   return message.endsWith(".") ? message.slice(0, -1) : message;
 }
 
-async function installFiles(
-  fs: FileSystemPort,
-  manager: PackageManager,
-): Promise<Map<string, string | undefined>> {
-  const snapshot = new Map<string, string | undefined>();
-  const paths = [
-    "package.json",
-    ...packageManagerLockfiles
-      .filter(([, name]) => name === manager)
-      .map(([path]) => path),
-  ];
-  for (const path of paths) {
-    try {
-      snapshot.set(
-        path,
-        (await fs.exists(path)) ? await fs.readFile(path) : undefined,
-      );
-    } catch {
-      // An unreadable lockfile should never hide the package manager's error.
-    }
-  }
-  return snapshot;
-}
-
 async function initializeProjectWhileLocked(
   ports: CliPorts,
   options: InitializeProjectOptions,
@@ -3831,7 +3807,6 @@ async function initializeProjectWhileLocked(
 
   if (plan.installCommand !== undefined) {
     const manager = plan.packageManager;
-    const before = await installFiles(ports.fileSystem, manager);
     try {
       await ports.command.run(
         plan.installCommand.command,
@@ -3842,29 +3817,20 @@ async function initializeProjectWhileLocked(
       const original = dropOneTrailingPeriod(
         error instanceof Error ? error.message : String(error),
       );
-      const after = await installFiles(ports.fileSystem, manager);
-      const changed = [...before.keys()].filter(
-        (path) => after.has(path) && after.get(path) !== before.get(path),
+      const files = missing.map(({ path }) => path).sort();
+      const retry = files.length
+        ? `; it then creates ${files.join(", ")}.`
+        : ".";
+      const approval =
+        manager === "pnpm"
+          ? ` If pnpm lists ignored build scripts, run pnpm approve-builds in ${resolve(plan.projectRoot)} first.`
+          : "";
+      throw new Error(
+        `${original}. Init wrote nothing itself; ${manager} may have changed package.json and its lockfile. Fix the install as shown above and run init again${retry}${approval}`,
+        {
+          cause: error,
+        },
       );
-      const writes =
-        changed.length === 0
-          ? "Init wrote nothing."
-          : `Init wrote nothing, but ${manager} changed ${changed.join(" and ")}.`;
-      const remainder =
-        manager === "pnpm" &&
-        /ignored (?:build scripts|builds)|ERR_PNPM_IGNORED_BUILDS|approve-builds/iu.test(
-          original,
-        )
-          ? "Run pnpm approve-builds, then run init again."
-          : missing.length === 0
-            ? "Fix the install and run init again to finish."
-            : `Fix the install and run init again; it then creates ${missing
-                .map((file) => file.path)
-                .sort()
-                .join(", ")}.`;
-      throw new Error(`${original}. ${writes} ${remainder}`, {
-        cause: error,
-      });
     }
   }
   // The record is written last, so it never describes a run that stopped. A
