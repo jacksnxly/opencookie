@@ -714,6 +714,7 @@ export default openCookie({ entrypoint: "/src/opencookie.client.ts" });
 }
 
 interface WiringChanges {
+  readonly manualEntry?: string;
   readonly edits: readonly ExistingFileEdit[];
   readonly files: readonly GeneratedFile[];
   readonly managedPaths?: readonly string[];
@@ -1701,10 +1702,9 @@ function isShadowed(
   parsed: ParsedJavaScript,
   site: SyntaxNode,
   name: string,
-  owner: SyntaxNode = parsed.program,
 ): boolean {
   let current = parsed.parentByNode.get(site);
-  while (current && current !== owner) {
+  while (current && current !== parsed.program) {
     if (
       FUNCTION_NODE_TYPES.has(current.type) &&
       functionBindingNames(parsed, current).has(name)
@@ -1722,52 +1722,6 @@ function isShadowed(
   return false;
 }
 
-function manualVueSetup(parsed: ParsedJavaScript): boolean {
-  const plugins = parsed.nodes.filter(
-    ({ node }) =>
-      methodReceiver(node, "use") &&
-      identifierName(callArguments(node)[0]) === "openCookiePlugin",
-  );
-  const plugin = plugins[0]?.node;
-  if (
-    !plugin ||
-    plugins.length !== 1 ||
-    isShadowed(parsed, plugin, "openCookiePlugin")
-  )
-    return false;
-  const receiver = vueReceiver(methodReceiver(plugin, "use"));
-  const appName = identifierName(receiver);
-  const installed = parsed.nodes.some(({ node }) => {
-    if (node === receiver) return isRootFactory(parsed, node, true);
-    if (
-      !appName ||
-      node.type !== "VariableDeclarator" ||
-      identifierName(childNode(node, "id")) !== appName
-    )
-      return false;
-    const init = vueReceiver(unwrapExpression(childNode(node, "init")));
-    if (!init || !isRootFactory(parsed, init, true)) return false;
-    const declaration = parsed.parentByNode.get(node);
-    const scope = declaration && parsed.parentByNode.get(declaration);
-    return (
-      scope !== undefined &&
-      containsNode(scope, plugin) &&
-      !isShadowed(parsed, plugin, appName, scope)
-    );
-  });
-  if (!installed) return false;
-  const calls = parsed.nodes.filter(
-    ({ node }) =>
-      node.type === "CallExpression" &&
-      identifierName(childNode(node, "callee")) === "initializeOpenCookie" &&
-      callArguments(node).length === 0,
-  );
-  return (
-    calls.length === 1 &&
-    calls.every(({ node }) => !isShadowed(parsed, node, "initializeOpenCookie"))
-  );
-}
-
 function isInitializeCall(node: SyntaxNode | undefined): boolean {
   if (node?.type !== "UnaryExpression" || node["operator"] !== "void")
     return false;
@@ -1779,12 +1733,7 @@ function isInitializeCall(node: SyntaxNode | undefined): boolean {
   );
 }
 
-function isVueWired(
-  path: string,
-  parsed: ParsedJavaScript,
-  manual: boolean,
-): boolean {
-  if (manual) return manualVueSetup(parsed);
+function isVueWired(path: string, parsed: ParsedJavaScript): boolean {
   const { create, statement } = rootCall(path, parsed, true);
   const plugins = parsed.nodes.filter(
     ({ node }) =>
@@ -2859,101 +2808,58 @@ function entryHint(
   return `In ${path}, add this import once: ${line} ${entryInstructions[framework]} Resolve any name conflicts or syntax errors, then run init again.`;
 }
 
-function manualProvider(
-  parsed: ParsedJavaScript,
-  provider: SyntaxNode,
-  framework: EntryFramework,
-  path: string,
+// A hand edit only needs a value import and a reference outside its declaration.
+// The browser check belongs to the site owner, even when the import still has its marker.
+function usesIntegration(
+  tree: ParsedJavaScript,
+  source: string,
+  required: string,
 ): boolean {
-  if (isShadowed(parsed, provider, "OpenCookieRoot")) return false;
-  if (framework === "react-vite") {
-    return parsed.nodes.some(
-      ({ node }) =>
-        methodReceiver(node, "render") !== undefined &&
-        callArguments(node).some(
-          (arg) =>
-            containsNode(arg, provider) &&
-            nearestFunction(arg, parsed) === nearestFunction(provider, parsed),
-        ),
-    );
-  }
-  const fn = defaultExportFunction(path, parsed);
-  if (nearestFunction(provider, parsed) !== fn) return false;
-  const returned = parsed.nodes.some(
-    ({ node }) =>
-      (node.type === "ReturnStatement" &&
-        nearestFunction(node, parsed) === fn &&
-        containsNode(node, provider)) ||
-      (node === fn &&
-        fn.type === "ArrowFunctionExpression" &&
-        childNode(fn, "body")?.type !== "BlockStatement"),
-  );
-  if (!returned) return false;
-  if (framework === "next-pages") return true;
-  return (
-    parsed.nodes.some(
-      ({ node }) =>
-        jsxElementName(node) === "body" && containsNode(node, provider),
-    ) &&
-    parsed.nodes.some(
-      ({ node }) =>
-        containsNode(provider, node) &&
-        isLayoutChild(node, fn) &&
-        parsed.parentByNode.get(node)?.type !== "MemberExpression",
+  return nodeArray(tree.program, "body").some((statement) => {
+    if (
+      statement.type !== "ImportDeclaration" ||
+      statement["importKind"] === "type" ||
+      literalString(childNode(statement, "source")) !== source
     )
-  );
+      return false;
+    return nodeArray(statement, "specifiers").some((specifier) => {
+      const local = identifierName(childNode(specifier, "local"));
+      return (
+        specifier.type === "ImportSpecifier" &&
+        specifier["importKind"] !== "type" &&
+        identifierName(childNode(specifier, "imported")) === required &&
+        local !== undefined &&
+        tree.nodes.some(
+          ({ node, parent }) =>
+            parent?.type !== "ImportSpecifier" &&
+            (identifierName(node) === local || jsxName(node) === local),
+        )
+      );
+    });
+  });
 }
 
+// Recognize the generated placement only to suppress the hand-edit notice.
 function providerWired(
   path: string,
   parsed: ParsedJavaScript,
   framework: EntryFramework,
-  manual: boolean,
 ): boolean {
+  const target =
+    framework === "react-vite"
+      ? renderArgument(path, parsed)
+      : nextTarget(path, parsed, framework === "next-app");
   const provider = uniqueNode(
     path,
     parsed.nodes
       .filter(({ node }) => jsxElementName(node) === "OpenCookieRoot")
       .map(({ node }) => node),
   );
-  if (
-    !hasNoJsxAttributes(provider) ||
-    semanticJsxChildren(provider).length === 0
-  )
-    return false;
-  if (manual) return manualProvider(parsed, provider, framework, path);
-  if (framework === "react-vite")
-    return provider === renderArgument(path, parsed);
-  const layout = framework === "next-app";
-  const fn = defaultExportFunction(path, parsed);
-  if (functionBindingNames(parsed, fn).has("OpenCookieRoot")) return false;
-  const target = uniqueNode(
-    path,
-    parsed.nodes
-      .filter(
-        ({ node }) =>
-          containsNode(provider, node) &&
-          (layout ? isChildrenExpression(node, fn) : isComponentPage(node)),
-      )
-      .map(({ node }) => node),
-  );
-  if (
-    nearestFunction(provider, parsed) !== fn ||
-    !isJsxDescendant(parsed, target, provider)
-  )
-    return false;
-  if (layout)
-    return parsed.nodes.some(
-      ({ node }) =>
-        jsxElementName(node) === "body" &&
-        isJsxDescendant(parsed, provider, node),
-    );
-  return parsed.nodes.some(
-    ({ node }) =>
-      (node.type === "ReturnStatement" &&
-        unwrapExpression(childNode(node, "argument")) === provider) ||
-      (node.type === "ArrowFunctionExpression" &&
-        unwrapExpression(childNode(node, "body")) === provider),
+  return (
+    target.start === provider.start &&
+    target.end === provider.end &&
+    hasNoJsxAttributes(provider) &&
+    semanticJsxChildren(provider).length > 0
   );
 }
 
@@ -2997,22 +2903,53 @@ function wireEntry(
   const hint = entryHint(path, framework, importLine);
   try {
     const parsed = parseJavaScript(path, content);
-    const wired = (tree: ParsedJavaScript, manual: boolean) =>
+    const managed = (tree: ParsedJavaScript) =>
       names.every(
         (name) =>
           hasNamedImport(tree, source, name) &&
           hasExclusiveModuleBinding(tree, name),
       ) &&
-      (vue
-        ? isVueWired(path, tree, manual)
-        : providerWired(path, tree, framework, manual));
-    const marked = validateExistingMarker(
-      path,
-      content,
-      { import: importLine },
-      () => wired(parsed, false),
+      (vue ? isVueWired(path, tree) : providerWired(path, tree, framework));
+    let marked = false;
+    try {
+      marked = validateExistingMarker(
+        path,
+        content,
+        { import: importLine },
+        () => true,
+      );
+    } catch {
+      throw new CliConflictError(
+        [path],
+        "Repair the import marker pair or remove the marker comments before retrying.",
+      );
+    }
+    const missing = names.filter(
+      (name) => !usesIntegration(parsed, source, name),
     );
-    if (marked || wired(parsed, true)) return { edits: [], files: [] };
+    if (!missing.length) {
+      if (marked) {
+        try {
+          if (managed(parsed)) return { edits: [], files: [] };
+        } catch (error) {
+          if (!(error instanceof CliConflictError)) throw error;
+        }
+      }
+      return { edits: [], files: [], manualEntry: path };
+    }
+    if (
+      marked ||
+      parsed.nodes.some(
+        ({ node }) =>
+          node.type === "ImportDeclaration" &&
+          literalString(childNode(node, "source")) === source &&
+          !isTypeOnlyModule(node),
+      )
+    )
+      throw new CliConflictError(
+        [path],
+        `Import and use ${missing.join(" and ")} in the entry.`,
+      );
     assertBindingsAvailable(path, parsed, names);
     for (const { node } of parsed.nodes) {
       const specifier = literalString(childNode(node, "source"));
@@ -3034,15 +2971,19 @@ function wireEntry(
         throw new CliConflictError([path]);
     }
     const transformed = prependJavaScriptIntegration(
+      parsed,
       wrapEntry(path, parsed, framework, content),
       importLine,
     );
-    if (!wired(parseJavaScript(path, transformed), false))
+    if (!managed(parseJavaScript(path, transformed)))
       throw new CliConflictError([path]);
     return { edits: [edit(path, content, transformed)], files: [] };
   } catch (error) {
     if (error instanceof CliConflictError)
-      throw new CliConflictError([path], hint);
+      throw new CliConflictError(
+        [path],
+        [error.hint, hint].filter(Boolean).join(" "),
+      );
     throw error;
   }
 }
@@ -3605,6 +3546,7 @@ function nextStepsFor(
   framework: SupportedFramework,
   files: readonly GeneratedFile[],
   plainAssets?: PlainHtmlAssets,
+  manualEntry?: string,
 ): readonly string[] {
   const integrationPaths = files
     .map((file) => file.path)
@@ -3628,7 +3570,9 @@ function nextStepsFor(
   }
   return [
     `Review ${integrationPaths.join(" and ")}.`,
-    "The generated provider, plugin, or integration is already wired into the detected application entrypoint.",
+    manualEntry
+      ? `Kept your own wiring in ${manualEntry}. Build the site and check that the window appears.`
+      : "The generated provider, plugin, or integration is already wired into the detected application entrypoint.",
     "Replace the starter policy with the services and purposes your application actually uses.",
   ];
 }
@@ -3713,7 +3657,12 @@ export async function planInitialization(
     ...(framework === "plain-html"
       ? {}
       : { installCommand: buildInstallCommand(packageManager, packages) }),
-    nextSteps: nextStepsFor(framework, files, resolvedPlainAssets),
+    nextSteps: nextStepsFor(
+      framework,
+      files,
+      resolvedPlainAssets,
+      wiring.manualEntry,
+    ),
     packages,
     packageManager,
     projectRoot,
@@ -3821,7 +3770,11 @@ async function initializeProjectWhileLocked(
   }
 
   if (conflicts.length > 0) throw new CliConflictError(conflicts.sort());
+  const notice = plan.nextSteps.find((step) =>
+    step.startsWith("Kept your own wiring in "),
+  );
   if (missing.length === 0 && plan.edits.length === 0) {
+    if (notice) ports.writeLine(notice);
     ports.writeLine("OpenCookie is already initialized. No files changed.");
     return { framework: plan.framework, status: "unchanged" };
   }
@@ -3894,6 +3847,7 @@ async function initializeProjectWhileLocked(
   ports.writeLine(
     `OpenCookie initialized for ${frameworkLabels[plan.framework]}.`,
   );
-  for (const nextStep of plan.nextSteps) ports.writeLine(`Next: ${nextStep}`);
+  for (const nextStep of plan.nextSteps)
+    ports.writeLine(nextStep === notice ? nextStep : `Next: ${nextStep}`);
   return { framework: plan.framework, status: "initialized" };
 }

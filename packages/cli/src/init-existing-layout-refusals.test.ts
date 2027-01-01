@@ -52,18 +52,18 @@ function layout(importLine: string, body: string): string {
 const PROVIDER = 'import { OpenCookieRoot } from "./opencookie-provider";';
 
 describe("layouts that only look wired", () => {
-  it("refuses a provider that does not contain the page", async () => {
-    await expect(
-      planInitialization(
-        project(
-          layout(
-            PROVIDER,
-            "<OpenCookieRoot><Header /></OpenCookieRoot>{children}",
-          ),
+  it("leaves a hand edit alone even when the provider misses the page", async () => {
+    const plan = await planInitialization(
+      project(
+        layout(
+          PROVIDER,
+          "<OpenCookieRoot><Header /></OpenCookieRoot>{children}",
         ),
-        "/app",
       ),
-    ).rejects.toThrow(CliConflictError);
+      "/app",
+    );
+    expect(plan.edits).toHaveLength(0);
+    expect(plan.nextSteps.join(" ")).toContain("Kept your own");
   });
 
   it("refuses a provider imported from somewhere else", async () => {

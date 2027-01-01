@@ -1278,8 +1278,6 @@ describe("entry discovery and manual setup", () => {
         "\n" +
         `${appImport}const app=createApp(Site); app.use(openCookiePlugin); app.mount(el); function done(initializeOpenCookie){initializeOpenCookie()}`,
     ],
-    [reactPath, defaultDom.replace("react-dom/client", "./other")],
-    [reactPath, reactRoot + "\n" + defaultDom],
     [
       reactPath,
       reactRoot +
@@ -1310,11 +1308,24 @@ describe("entry discovery and manual setup", () => {
         "\n" +
         readyApp.replace(
           "app.mount",
-          "other.use(openCookiePlugin); initializeOpenCookie(); app.mount",
+          "other.use(openCookiePlugin) || initializeOpenCookie() || app.mount",
         ),
     ],
-  ])("refuses a decoy or shadow in %s for %s", async (path, source) => {
-    const fixture = project(path, source);
+  ])(
+    "keeps a textual use even in a decoy or shadow in %s for %s",
+    async (path, source) => {
+      const fixture = project(path, source);
+      await initializeProject(fixture.ports, options);
+      expect(fixture.files.get(path)).toBe(source);
+      expect(fixture.ports.writeLine).toHaveBeenCalledWith(keptMessage(path));
+    },
+  );
+
+  it("refuses a React DOM name from another module", async () => {
+    const fixture = project(
+      reactPath,
+      defaultDom.replace("react-dom/client", "./other"),
+    );
     await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
       CliConflictError,
     );
@@ -1833,6 +1844,7 @@ createRoot(document.getElementById("root")!).render(<App />);
       mutate: (content: string) =>
         content.replace('from "react-dom/client"', 'from "./decoy-renderer"'),
       name: "React createRoot ownership",
+      handEdit: true,
     },
     {
       entryPath: "app/layout.tsx",
@@ -1853,6 +1865,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           "export default function RootLayout({ children }: { children: ReactNode }) {\n  const OpenCookieRoot = ({ children }: { children: ReactNode }) => <>{children}</>;\n",
         ),
       name: "Next App local provider shadow",
+      handEdit: true,
     },
     {
       entryPath: "pages/_app.tsx",
@@ -1872,6 +1885,7 @@ export default function App({ Component, pageProps }: AppProps) {
           "export default function App({ Component, pageProps }: AppProps) {\n  const OpenCookieRoot = Component;\n",
         ),
       name: "Next Pages local provider shadow",
+      handEdit: true,
     },
     {
       entryPath: "src/routes/+layout.svelte",
@@ -2111,6 +2125,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           )
           .replace(/\n\}\n$/u, "\n});\n"),
       name: "Next App managed function self-binding",
+      handEdit: true,
     },
     {
       entryPath: "pages/_app.tsx",
@@ -2131,6 +2146,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           )
           .replace(/\n\}\n$/u, "\n});\n"),
       name: "Next Pages managed function self-binding",
+      handEdit: true,
     },
     {
       entryPath: "src/routes/+layout.svelte",
@@ -2152,8 +2168,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       name: "Svelte managed module provider binding",
     },
   ])(
-    "rejects $name introduced after the first managed run",
-    async ({ entryPath, files, mutate }) => {
+    "checks $name introduced after the first managed run",
+    async ({ entryPath, files, mutate, handEdit }) => {
       const fixture = fixturePorts(files);
       await expect(
         initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
@@ -2165,9 +2181,18 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       const before = new Map(fixture.files);
       const commandCount = fixture.commands.length;
 
-      await expect(
-        initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
-      ).rejects.toThrow(CliConflictError);
+      if (handEdit) {
+        await initializeProject(fixture.ports, {
+          projectRoot: "/app",
+          yes: true,
+        });
+        expect(fixture.ports.writeLine).toHaveBeenCalledWith(
+          keptMessage(entryPath),
+        );
+      } else
+        await expect(
+          initializeProject(fixture.ports, { projectRoot: "/app", yes: true }),
+        ).rejects.toThrow(CliConflictError);
       expect(fixture.files).toEqual(before);
       expect(fixture.commands).toHaveLength(commandCount);
     },
