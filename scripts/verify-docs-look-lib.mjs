@@ -44,6 +44,9 @@ export async function inspectBoxes(page) {
         const radius = style.getPropertyValue("border-" + corner + "-radius");
         if (!radius.split(" ").every((part) => parseFloat(part) > 0)) continue;
         roundings++;
+        const stretched = `stretched corner ${radius}, ${name()}`;
+        if (new Set(radius.split(" ")).size > 1 && !issues.includes(stretched))
+          issues.push(stretched);
         const shape = style.getPropertyValue("corner-" + corner + "-shape");
         const k = shape.match(/^superellipse\(([\d.]+|infinity)\)$/u)?.[1];
         if (k !== "infinity" && !(Number(k) > 1)) {
@@ -82,6 +85,22 @@ export async function inspectBoxes(page) {
       }
       const box = e.getBoundingClientRect();
       if (box.width && box.height) check(e, style);
+      // The start page's example looks may bring their own corner.
+      if (
+        e.matches("button,select,.docs-button,.toggle") &&
+        !e.closest(".window-look") &&
+        box.height
+      ) {
+        const radius = parseFloat(style.borderTopLeftRadius);
+        const wanted = Math.min(20, box.height * 0.4);
+        if (
+          Math.abs(radius - wanted) > 0.75 ||
+          style.cornerShape !== "superellipse(1.5)"
+        )
+          issues.push(
+            `button corner ${style.borderTopLeftRadius} ${style.cornerShape} should be ${wanted.toFixed(1)}px superellipse(1.5), ${selector(e)}`,
+          );
+      }
       for (const pseudo of ["::before", "::after", "::backdrop"]) {
         if (pseudo === "::backdrop" && !e.matches("dialog[open]")) continue;
         const s = getComputedStyle(e, pseudo);
@@ -210,9 +229,11 @@ export async function playgroundGuide(page) {
       const style = getComputedStyle(current);
       if (
         style.backgroundColor !== expectedColor("--sky") ||
-        style.cornerShape !== "superellipse(1.3)"
+        style.cornerShape !== "superellipse(1.5)"
       )
-        issues.push("active guide link needs the sky pill, .guide-sidebar");
+        issues.push(
+          "active guide link needs the sky marker with the button corner, .guide-sidebar",
+        );
     }
     if (!note) {
       issues.push("missing guide note, .starlight-aside--note");
@@ -500,6 +521,11 @@ export async function invalidStoredChoice(page, initial, early) {
 
 export async function decisionCopy(page, expected) {
   const live = page.locator("[data-decision-status][role=status]");
+  // The line follows the last panel, so a busy machine can read it too early.
+  await live
+    .filter({ hasText: expected })
+    .waitFor({ state: "attached", timeout: 2000 })
+    .catch(() => {});
   if (
     (await live.count()) !== 1 ||
     (await live.textContent())?.trim() !== expected
@@ -923,8 +949,6 @@ export async function settingsCorner(page) {
       return {
         radius: style.borderRadius,
         shape: style.getPropertyValue("corner-shape"),
-        // Pills of different heights share the corner's part of the height.
-        part: parseFloat(style.borderRadius) / element.offsetHeight,
       };
     };
     return {
@@ -947,9 +971,9 @@ export async function settingsCorner(page) {
     issues.push(
       `settings dialog shape ${dialog.shape} should match the card shape ${card.shape}, .oc-panel`,
     );
-  if (save.shape !== answer.shape || Math.abs(save.part - answer.part) > 0.02)
+  if (save.shape !== answer.shape || save.radius !== answer.radius)
     issues.push(
-      `settings buttons ${save.radius} ${save.shape} should be the same pill as the answers ${answer.radius} ${answer.shape}, .oc-panel .oc-btn`,
+      `settings buttons ${save.radius} ${save.shape} should have the same corner as the answers ${answer.radius} ${answer.shape}, .oc-panel .oc-btn`,
     );
   return issues;
 }
