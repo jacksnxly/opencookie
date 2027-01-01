@@ -14,6 +14,7 @@ import {
   type CliPorts,
   type FileSystemPort,
 } from "./index.js";
+import { PUBLISHED_LOADERS } from "./published-loaders.js";
 
 function packageJson(dependencies: Readonly<Record<string, string>>): string {
   return JSON.stringify({ dependencies });
@@ -1534,8 +1535,8 @@ describe("the init template", () => {
     const path = "src/opencookie.tsx";
     files.set(
       path,
-      '// import "@opencookie-dev/vanilla/templates/soft.css";\\n' +
-        files.get(path),
+      '// import "@opencookie-dev/vanilla/templates/soft.css";\n' +
+        (files.get(path) ?? ""),
     );
     await initializeProject(ports, { ...options, template: "minimal" });
     expect(ports.writeLine).toHaveBeenLastCalledWith(hint("panel"));
@@ -1600,7 +1601,7 @@ describe("the init template", () => {
         'import {defineConfig} from "astro/config"; export default defineConfig({})',
     });
     const options = { projectRoot: "/site", yes: true };
-    const plan = await planInitialization(ports.fileSystem, "/site", options);
+    const plan = await planInitialization(ports.fileSystem, "/site");
     const original =
       plan.files.find((f) => f.path === "src/opencookie.start.ts")?.content ??
       "";
@@ -1615,6 +1616,8 @@ describe("the init template", () => {
     const { ports, files } = memoryPorts({
       "package.json": packageJson({ "@sveltejs/kit": "latest" }),
       "svelte.config.js": "export default {}",
+      "src/routes/+layout.svelte":
+        '<script lang="ts">let { children } = $props();</script>\n{@render children()}',
     });
     const options = { projectRoot: "/site", yes: true };
     await initializeProject(ports, options);
@@ -1651,9 +1654,9 @@ describe("the init template", () => {
       "astro.config.mjs":
         'import {defineConfig} from "astro/config"; export default defineConfig({integrations:[// ' +
         call +
-        "\nexample(\`" +
+        "\nexample(`" +
         call +
-        "\`)]})",
+        "`)]})",
     });
     await initializeProject(project.ports, { projectRoot: "/site", yes: true });
     expect(project.files.get("astro.config.mjs")).toContain("page-ssr");
@@ -1729,6 +1732,36 @@ describe("the init template", () => {
     expect(helpers.writeLine).toHaveBeenCalledWith(
       expect.stringMatching(/auto\.iife\.js.*integrity/u),
     );
+  });
+
+  it("identifies an absent loader even on an earlier page", async () => {
+    const { helpers, files, options } = await localPage();
+    files.set(
+      "index.html",
+      (files.get("index.html") ?? "").replace(/^<script defer.*$/mu, ""),
+    );
+    await expect(initializeProject(helpers, options)).rejects.toThrow(
+      /one loader.*snippet/u,
+    );
+  });
+
+  it("keeps a published loader pin after the CDN snippet write", async () => {
+    const { ports, files } = memoryPorts(site);
+    const plan = await planInitialization(ports.fileSystem, "/site", {
+      template: "default",
+    });
+    const snippet =
+      plan.files.find((f) => f.path === ".opencookie/snippet.html")?.content ??
+      "";
+    const version = "0.1.0";
+    const checksum = PUBLISHED_LOADERS[version] ?? "";
+    expect(checksum).toMatch(/^sha384-/u);
+    const saved = snippet
+      .replace(/vanilla@[\d.]+/u, "vanilla@" + version)
+      .replace(/sha384-[A-Za-z\d+/]{64}/u, checksum);
+    files.set(".opencookie/snippet.html", saved);
+    await initializeProject(ports, { projectRoot: "/site", yes: true });
+    expect(files.get("index.html")).toContain(saved.trim());
   });
 
   it("names the missing starter in a recorded HTML page", async () => {
