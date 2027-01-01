@@ -12,7 +12,7 @@
   "scripts": {
     "api:check": "node scripts/run-api-extractor.mjs",
     "api:update": "node scripts/run-api-extractor.mjs --local",
-    "arch:imports": "depcruise --config .dependency-cruiser.mjs --output-type err packages apps/site",
+    "arch:imports": "depcruise --config .dependency-cruiser.mjs --output-type err packages apps/site && node scripts/verify-site-architecture.mjs",
     "arch:manifests": "node scripts/verify-workspace-architecture.mjs",
     "build": "pnpm -r --if-present run build",
     "build:packages": "pnpm --filter \"./packages/**\" --if-present run build",
