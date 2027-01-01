@@ -1,0 +1,51 @@
+---
+import "../styles/cinema.css";
+
+const films = [
+  { id: "orbit", title: "The last orbit", note: "A journey in circles", time: "18:15" },
+  { id: "stairs", title: "Up another floor", note: "Somewhere above the city", time: "20:00" },
+  { id: "tide", title: "Low water", note: "A film in three tides", time: "21:45" },
+];
+---
+
+<figure class="cinema">
+  <figcaption class="cinema-mast">
+    <div><strong>Matinee</strong><span>Independent cinema</span></div>
+    <div><span class="example-label">Example site</span><span>Tonight’s programme</span></div>
+  </figcaption>
+  <ul class="cinema-programme" role="list">
+    {films.map(({ id, title, note, time }) => (
+      <li>
+        <div class="cinema-poster" data-film={id}>
+          <span>{note}</span>
+          <strong>{title}</strong>
+        </div>
+        <p><time>{time}</time><span>{title}</span></p>
+      </li>
+    ))}
+  </ul>
+  <div class="cinema-comparison" data-comparison>
+    <div class="cinema-picture" role="img" aria-label="Example cinema. On the rejected side the trailer, map and statistics are asleep. On the accepted side they are visible.">
+      {[true, false].map((awake) => (
+        <div class:list={["cinema-resources", awake ? "cinema-awake" : "cinema-asleep"]} aria-hidden="true">
+          <div class="cinema-trailer">
+            {awake ? (
+              <div class="trailer-art"><i></i><i></i><i></i><i></i></div>
+            ) : (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m8 5 11 7-11 7Z" /></svg>
+            )}
+          </div>
+          <div class="cinema-detail"><div></div><div></div><div></div></div>
+        </div>
+      ))}
+    </div>
+    <span class="cinema-state" aria-hidden="true">Rejected</span>
+    <span class="cinema-state" aria-hidden="true">Accepted</span>
+    <span class="cinema-seam" aria-hidden="true"><span>↔</span></span>
+    <input type="range" min="0" max="100" step="1" value="50" aria-label="Compare rejected and accepted consent on the example site" hidden />
+  </div>
+</figure>
+
+<script>
+  import "../cinema";
+</script>

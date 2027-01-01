@@ -6,6 +6,7 @@
 // Usage: node scripts/record-released-cdn.mjs <version> --integrity sha384-…
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -114,7 +115,7 @@ async function recordReleasedCdn(argv) {
       });
     }
   }
-  const releasedText = `${JSON.stringify(next, null, 2)}\n`;
+  const releasedText = `${JSON.stringify({ ...next, gzipBytes: gzipSync(bytes).length }, null, 2)}\n`;
   for (const [relative, text] of updates) {
     await writeFile(path.join(repositoryRoot, relative), text);
   }

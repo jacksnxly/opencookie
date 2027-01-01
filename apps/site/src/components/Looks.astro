@@ -1,0 +1,28 @@
+---
+import "../styles/looks.css";
+
+interface Props {
+  markup: string;
+}
+
+const { markup } = Astro.props;
+const looks = [
+  ["cobalt", "Cobalt blue window with white choice buttons."],
+  ["lime", "Lime window with dark green choice buttons."],
+  ["rose", "Pink window with plum choice buttons."],
+  ["cinema", "Cream window with burgundy choice buttons on a burgundy panel."],
+];
+const values = ["paper", "ink", "muted", "accent", "accent-ink", "soft", "radius"];
+---
+
+<div class="looks">
+  {looks.map(([look, alt]) => (
+    <div class="window-look" data-look={look} role="img" aria-label={alt}>
+      <div class="oc-root" inert aria-hidden="true" set:html={markup} />
+    </div>
+  ))}
+</div>
+<a class="look-values" href="https://docs.opencookie.dev/recipes/a11y-i18n-theming/#colour-tokens">
+  <code>.oc-root</code>
+  <span>{values.map((name) => <code>--oc-{name}</code>)}</span>
+</a>
