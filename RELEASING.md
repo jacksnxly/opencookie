@@ -97,7 +97,8 @@ a changeset in your pull request is all a release needs from you.
 - [ ] After tagging `C` locally for vanilla, run `node scripts/record-site-facts.mjs <run id> --version <vanilla version>` to update `apps/site/facts.json` and set the matching CLI pin in `apps/docs/src/start/install.ts` alongside `apps/docs/released-cdn.json`.
 - [ ] A site made by `npx opencookie@<version> init --yes` works in Chromium,
   Firefox and WebKit: reject keeps optional scripts unrequested, and accept
-  loads them.
+  loads them. On plain HTML without `--self-host`, check that the panel appears
+  with its stylesheet loaded from the CDN.
 
 ## 5. Close
 
