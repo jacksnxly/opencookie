@@ -3632,6 +3632,12 @@ async function writtenIntegration(
       script: url,
       pin: script?.get("integrity") ?? "",
       integrity: attrs?.get("integrity") ?? "",
+      demo: nodes.some(
+        (node) =>
+          isStarter(node) &&
+          assetPath(markupAttributes(node).get("data-src") ?? "") ===
+            "/opencookie-demo.js",
+      ),
       block: block.trim(),
       snippet: recorded.size ? "" : html,
     };

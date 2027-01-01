@@ -47,6 +47,7 @@ export async function linkedAssets(
     integrity: string;
     template: Template;
     block: string;
+    demo: boolean;
   },
 ): Promise<PlainHtmlAssets> {
   const files: GeneratedFile[] = [];
@@ -70,6 +71,8 @@ export async function linkedAssets(
       );
     await verify(scriptPath, page.pin, restore);
   }
+  if (page.demo && !(await fs.exists("opencookie-demo.js")))
+    files.push({ path: "opencookie-demo.js", content: demoScriptAsset });
   const name = page.template;
   const css = "vendor/opencookie/" + name + ".css";
   if (name !== "default" && assetPath(page.href) === "/" + css) {

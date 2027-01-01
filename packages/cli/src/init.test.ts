@@ -1780,6 +1780,27 @@ describe("the init template", () => {
     },
   );
 
+  it("leaves a replaced demo URL alone", async () => {
+    const { helpers, files, options } = await localPage();
+    files.set(
+      "index.html",
+      (files.get("index.html") ?? "").replace("/opencookie-demo.js", "/own.js"),
+    );
+    files.delete("opencookie-demo.js");
+    const before = new Map(files);
+    await initializeProject(helpers, options);
+    expect(files).toEqual(before);
+  });
+
+  it("restores a missing demo on a recorded local page", async () => {
+    const { helpers, files, options } = await localPage();
+    const path = "opencookie-demo.js";
+    const before = new Map(files);
+    files.delete(path);
+    await initializeProject(helpers, options);
+    expect(files).toEqual(before);
+  });
+
   it("recovers a linked stylesheet only with the page's checksum", async () => {
     const { helpers, files, options } = await localPage();
     const css = "vendor/opencookie/panel.css";
