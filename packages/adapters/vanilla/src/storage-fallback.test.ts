@@ -1,6 +1,7 @@
 import type { PolicyDefinition } from "@opencookie-dev/core";
 import { describe, expect, it, vi } from "vitest";
 
+import { defaultBrowserStorage } from "./product-composition.js";
 import {
   active,
   earlierChoice,
@@ -169,22 +170,58 @@ describe.each(ENTRIES)("%s with default browser storage", (entry) => {
     );
   });
 
-  it("removes the fallback cookie when a later choice is saved to localStorage", async () => {
+  it("keeps a second tab's withdrawal during a successful local write", async () => {
     const shared = site();
-    shared.cookies.set(
-      FALLBACK,
-      encodeURIComponent(await earlierChoice(entry, "rejectAll")),
-    );
-    const page = openPage(shared);
-    const started = await start(entry, page, shared);
-
-    await started.client.acceptAll();
-
-    expect(shared.local.get(STORAGE_KEY)).toContain('"method":"accept-all"');
-    expect(shared.cookies.has(FALLBACK)).toBe(false);
+    const first = defaultBrowserStorage(openPage(shared).document);
+    const second = defaultBrowserStorage(openPage(shared).document);
+    const grant = await earlierChoice(entry, "acceptAll");
+    const withdrawn = site();
+    withdrawn.local.set(STORAGE_KEY, grant);
+    const tab = await start(entry, openPage(withdrawn), withdrawn);
+    await tab.client.withdrawConsent();
+    const refusal = withdrawn.local.get(STORAGE_KEY) ?? "";
+    expect(refusal).toContain('"withdrawal"');
+    first.getItem(STORAGE_KEY);
+    shared.storage.setItem.mockImplementationOnce((key, value) => {
+      shared.local.set(key, value);
+      shared.storage.getItem.mockImplementationOnce(() => {
+        shared.browser.full = true;
+        second.getItem(key);
+        second.setItem(key, refusal);
+        expect(second.getItem(key)).toBe(refusal);
+        return value;
+      });
+    });
+    first.setItem(STORAGE_KEY, grant);
+    // With no cleanup read the other tab runs on the store's readback.
+    first.getItem(STORAGE_KEY);
+    const next = openPage(shared);
+    const restored = await start(entry, next, shared, { listed: true });
+    expect(active(next)).toEqual([]);
+    expect(restored.client.getSnapshot().record?.method).toBe("withdrawal");
   });
 
-  it("removes a fallback refusal when a withdrawal is saved to localStorage", async () => {
+  it("prefers a later local grant until the browser drops local storage", async () => {
+    const shared = site();
+    const started = await start(entry, openPage(shared), shared);
+    shared.browser.full = true;
+    await started.client.rejectAll();
+    shared.browser.full = false;
+    await started.client.acceptAll();
+    started.destroy();
+    expect(shared.cookies.has(FALLBACK)).toBe(true);
+    const next = openPage(shared);
+    const restored = await start(entry, next, shared);
+    expect(active(next)).toEqual(["analytics-script"]);
+    restored.destroy();
+    shared.local.clear();
+    const last = openPage(shared);
+    const fallback = await start(entry, last, shared, { listed: true });
+    expect(active(last)).toEqual([]);
+    expect(fallback.client.getSnapshot().record?.method).toBe("reject-all");
+  });
+
+  it("keeps a fallback refusal when a withdrawal is saved to localStorage", async () => {
     const shared = site();
     const grant = await earlierChoice(entry, "acceptAll");
     shared.local.set(STORAGE_KEY, grant);
@@ -199,7 +236,7 @@ describe.each(ENTRIES)("%s with default browser storage", (entry) => {
     await started.client.withdrawConsent();
 
     expect(shared.local.get(STORAGE_KEY)).toContain('"method":"withdrawal"');
-    expect(shared.cookies.has(FALLBACK)).toBe(false);
+    expect(shared.cookies.has(FALLBACK)).toBe(true);
     expect(started.client.getSnapshot().runtime.permittedPurposeIds).toEqual(
       [],
     );

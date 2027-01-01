@@ -54,7 +54,7 @@ One thing differs on a page whose start could not read the store: a withdrawal t
 
 ## What the visitor sees
 
-On HTTPS, if a write to the default Web Storage throws, OpenCookie may save a full refusal or withdrawal in a cookie of the same host. Each port uses its own cookie name, and the cookie can only refuse: one that allows a purpose is ignored. The refusal counts as saved once OpenCookie reads it back. The browser may keep the cookie for up to 400 days. A failed acceptance or a choice that allows any purpose follows the same failure rules as before.
+On HTTPS, if a write to the default Web Storage throws, OpenCookie may save a full refusal or withdrawal in a cookie of the same host. Each port uses its own cookie name, and the cookie can only refuse: one that allows a purpose is ignored. The refusal counts as saved once OpenCookie reads it back. The browser may keep the cookie for up to 400 days. A later choice in local storage takes priority. If the browser drops that choice while the cookie remains, the refusal applies again. A failed acceptance or a choice that allows any purpose follows the same failure rules as before.
 
 - The banner does not open while the default applies. The launcher, or your own element with `data-oc-open-preferences`, still opens the settings.
 - The settings show the profile's purposes switched on, which is what runs, and offer Reject all.

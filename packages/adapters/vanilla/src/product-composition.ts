@@ -138,6 +138,7 @@ export function defaultBrowserStorage(
         );
       }
       try {
+        // Local choices take priority. Clearing here could erase another tab’s newer refusal.
         storage().setItem(key, value);
       } catch (error) {
         if (!secure || grants(value)) throw error;
@@ -149,9 +150,7 @@ export function defaultBrowserStorage(
         if (readCookie(key) !== encoded || storage().getItem(key) !== previous)
           throw error;
         storage().removeItem(key);
-        return;
       }
-      if (storage().getItem(key) === value) clearCookie(key);
     },
     peek: (key: string) => {
       try {
