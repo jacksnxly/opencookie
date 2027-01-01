@@ -3613,6 +3613,11 @@ function nextStepsFor(
   if (framework === "plain-html") {
     return plainAssets?.selfHosted === true
       ? [
+          ...(plainAssets.files.some((file) => file.path.endsWith(".css"))
+            ? [
+                "Keep the stylesheet link together with both scripts when moving the snippet into a layout.",
+              ]
+            : []),
           "The installed browser bundle was copied to vendor/opencookie and wired as an integrity-bound same-origin script.",
           "Customize the data-oc-* attributes in index.html and .opencookie/snippet.html if the starter purpose does not match your site.",
         ]
@@ -3803,7 +3808,6 @@ async function prepareInitialization(
       ? {}
       : { installCommand: buildInstallCommand(packageManager, packages) }),
     nextSteps,
-
     packages,
     packageManager,
     projectRoot,
@@ -3931,8 +3935,6 @@ async function initializeProjectWhileLocked(
   if (missing.length === 0 && plan.edits.length === 0) {
     if (notice) ports.writeLine(notice);
     ports.writeLine("OpenCookie is already initialized. No files changed.");
-    for (const step of plan.nextSteps)
-      if (step.startsWith("Pages in ")) ports.writeLine(`Next: ${step}`);
     if (options.template !== undefined) {
       const requested = parseTemplate(options.template);
       const line = assets
@@ -3940,12 +3942,20 @@ async function initializeProjectWhileLocked(
             .link
         : templateImport(requested);
       const target = assets ? "index.html" : entry;
+      const replace = template !== "default";
+      const what = assets ? "stylesheet link" : "template import";
+      if (assets?.selfHosted && line && requested !== template)
+        ports.writeLine(
+          `Copy templates/${requested}.css from the installed vanilla package to vendor/opencookie/ first.`,
+        );
       ports.writeLine(
         line
-          ? `To use ${requested}, add ${line} in ${target}.`
+          ? `To use ${requested}, ${replace ? `replace the ${what} with` : "add"} ${line} in ${target}.`
           : `For default, remove the template import or link in ${target}.`,
       );
     }
+    for (const step of plan.nextSteps)
+      if (step.startsWith("Pages in ")) ports.writeLine(`Next: ${step}`);
     return { framework: plan.framework, status: "unchanged" };
   }
 
@@ -4022,12 +4032,12 @@ async function initializeProjectWhileLocked(
   ports.writeLine(
     `OpenCookie initialized for ${frameworkLabels[plan.framework]}.`,
   );
-  for (const nextStep of plan.nextSteps)
-    ports.writeLine(nextStep === notice ? nextStep : `Next: ${nextStep}`);
   const target = assets ? "index.html and .opencookie/snippet.html" : entry;
   const change = assets ? "stylesheet link" : "CSS import";
   ports.writeLine(
     `Template: ${template}. To switch, ${template === "default" ? "add" : "replace"} the ${change} in ${target}.`,
   );
+  for (const nextStep of plan.nextSteps)
+    ports.writeLine(nextStep === notice ? nextStep : `Next: ${nextStep}`);
   return { framework: plan.framework, status: "initialized" };
 }
