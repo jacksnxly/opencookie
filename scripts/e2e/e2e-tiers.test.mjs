@@ -10,6 +10,8 @@ import ts from "typescript";
 import {
   BINDING_E2E_CONTRACTS,
   BINDING_TAG,
+  contractsForProject,
+  PLAIN_CDN_E2E_CONTRACTS,
   REQUIRED_E2E_CONTRACTS,
 } from "./contract-catalogue.mjs";
 import {
@@ -105,14 +107,10 @@ async function reportFiles() {
 function tierReport(tier, omitted = () => false) {
   const projects = createPlaywrightProjects({ tier });
   let executions = 0;
-  const specs = REQUIRED_E2E_CONTRACTS.map((contract) => ({
+  const specs = PLAIN_CDN_E2E_CONTRACTS.map((contract) => ({
     ok: true,
     tests: projects
-      .filter(
-        (project) =>
-          project.grep === undefined ||
-          BINDING_E2E_CONTRACTS.includes(contract),
-      )
+      .filter((project) => contractsForProject(project).includes(contract))
       .filter((project) => !omitted(project.name, contract))
       .map((project) => {
         executions += 1;
