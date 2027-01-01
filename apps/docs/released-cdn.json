@@ -4,5 +4,14 @@
   "integrity": "sha384-niRraVN9KSqGRb7d/Rzm97zCjIxBtPCSbRCy/Sefy1dxnHb3fkJQ2Imd3qFGTqZ8",
   "package": "@opencookie-dev/vanilla",
   "version": "0.7.3",
-  "gzipBytes": 45435
+  "gzipBytes": 45365,
+  "tokens": [
+    "--oc-accent",
+    "--oc-border",
+    "--oc-ink",
+    "--oc-muted",
+    "--oc-paper",
+    "--oc-radius",
+    "--oc-shadow"
+  ]
 }

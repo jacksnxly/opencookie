@@ -1,0 +1,21 @@
+/* Fraunces subset for the Matinee masthead, posters and window title. */
+@font-face {
+  font-family: Fraunces;
+  src: url("/fonts/fraunces-cinema.woff") format("woff");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: optional;
+}
+
+.cinema-mast strong {
+  font: 650 clamp(4rem, 12vw, 10.7rem)/0.88 Fraunces, Georgia, serif;
+}
+
+.cinema-poster strong {
+  font: 650 clamp(1.4rem, 11cqi, 4rem)/1 Fraunces, Georgia, serif;
+}
+
+.looks [data-look="cinema"] .oc-bar-title {
+  font-family: Fraunces, Georgia, serif;
+  font-weight: 550;
+}

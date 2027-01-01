@@ -142,7 +142,7 @@
   padding: 1rem;
   border-radius: var(--radius-card);
   background: var(--page);
-  font-size: clamp(0.9rem, 1.3vw, 1.15rem);
+  font-size: clamp(max(0.9rem, var(--caption-size)), 1.3vw, 1.15rem);
 }
 
 .optout-note {

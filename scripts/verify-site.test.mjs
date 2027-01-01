@@ -92,7 +92,7 @@ test("the built release block cannot silently change a published count", async (
     <span data-fact="gzip-bytes">45,358 bytes</span>
     <strong data-fact="gzip-kb">45.4 KB</strong>
     <span data-fact="host-kb">19.7 KB</span><span data-fact="geist-kb">23.4 KB</span>
-    <span data-fact="fonts-total">19.672 + 23.364 = 43.036 KB</span>
+    <span data-fact="fonts-total">19,672 + 23,364 = 43,036 bytes</span>
     <a href="https://github.com/jacksnxly/opencookie/blob/main/LICENSE"><strong data-fact="licence">MIT</strong></a>
   `;
   const sources = { host: 19672, geist: 23364, licence: "MIT" };
@@ -123,4 +123,84 @@ test("docs links fail for missing routes and missing fragments", async () => {
   } finally {
     await rm(dist, { recursive: true, force: true });
   }
+});
+
+test("the release recorder measures the checksum-pinned bytes with gzip level 9 and extracts the published tokens", async () => {
+  const { measureDropIn } = await import("./record-released-cdn.mjs");
+  const { gzipSync } = await import("node:zlib");
+  const { readFile } = await import("node:fs/promises");
+  const pinned = JSON.parse(
+    await readFile(
+      new URL("../apps/docs/released-cdn.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const bytes = Buffer.from(
+    Array.from(
+      { length: 150 },
+      (_, index) =>
+        `var name${index}= ".oc-root{--oc-paper:#fff;color:var(--oc-ink)} .oc-bar{background:var(--oc-paper)}";`,
+    ).join(""),
+    "utf8",
+  );
+  assert.notEqual(gzipSync(bytes).length, gzipSync(bytes, { level: 9 }).length);
+  assert.deepEqual(measureDropIn(bytes), {
+    gzipBytes: gzipSync(bytes, { level: 9 }).length,
+    tokens: ["--oc-ink", "--oc-paper"],
+  });
+  assert.equal(pinned.gzipBytes, 45365);
+  assert.deepEqual(pinned.tokens, [
+    "--oc-accent",
+    "--oc-border",
+    "--oc-ink",
+    "--oc-muted",
+    "--oc-paper",
+    "--oc-radius",
+    "--oc-shadow",
+  ]);
+});
+
+test("landing page typography rejects an unshipped token, an arrow glyph and a missing Fraunces character", async () => {
+  const { verifyPageTypography } = await import("./verify-site.mjs");
+  const { readFile } = await import("node:fs/promises");
+  const font = await readFile(
+    new URL("../apps/site/public/fonts/fraunces-cinema.woff", import.meta.url),
+  );
+  const html =
+    '<a class="look-values"><code>.oc-root</code><span><code>--oc-ink</code></span></a><strong data-cinema-type>Matinee</strong>';
+  assert.doesNotThrow(() => verifyPageTypography(html, ["--oc-ink"], font));
+  assert.throws(
+    () =>
+      verifyPageTypography(
+        html.replace("--oc-ink", "--oc-soft"),
+        ["--oc-ink"],
+        font,
+      ),
+    /tokens/u,
+  );
+  assert.throws(
+    () =>
+      verifyPageTypography(html + "<a>More &#x2197;</a>", ["--oc-ink"], font),
+    /arrow/u,
+  );
+  assert.throws(
+    () =>
+      verifyPageTypography(
+        html.replace("Matinee", "Matinee Ω"),
+        ["--oc-ink"],
+        font,
+      ),
+    /Fraunces.*Ω/u,
+  );
+});
+
+test("caption checks reject undersized desktop and phone text", async () => {
+  const { verifyCaptionSizes } = await import("./verify-site.mjs");
+  const captions = [{ label: "Privacy notice", size: 14 }];
+  assert.doesNotThrow(() => verifyCaptionSizes(captions, 390));
+  assert.throws(() => verifyCaptionSizes(captions, 768), /15 px/u);
+  assert.throws(
+    () => verifyCaptionSizes([{ label: "Privacy notice", size: 13 }], 390),
+    /14 px/u,
+  );
 });

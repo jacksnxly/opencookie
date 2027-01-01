@@ -1,4 +1,5 @@
 :root {
+  --caption-size: 0.875rem;
   --content-edge: clamp(1.25rem, 3vw, 2.7rem);
 }
 
@@ -100,4 +101,30 @@ html:not([data-theme]) :is(.docs-theme, .docs-menu-theme, [data-copy-command]) {
     justify-self: end;
     margin-inline: 0;
   }
+}
+
+@media (width >= 48rem) {
+  :root {
+    --caption-size: 0.9375rem;
+  }
+}
+
+.site-footer.docs-footer,
+.site-header .docs-theme-tooltip,
+.look-values span,
+.hero [data-window] .oc-root :is(.oc-btn--dismiss, .oc-link),
+.hero :is(.demo-no-script, .reset-status) {
+  font-size: var(--caption-size);
+}
+
+.site-arrow {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.115em;
+}
+
+.with-arrow {
+  white-space: nowrap;
 }

@@ -2,6 +2,7 @@
 import { statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import Arrow from "./Arrow.astro";
 import facts from "../../facts.json";
 import released from "../../../docs/released-cdn.json";
 import { repositoryUrl } from "../site";
@@ -42,7 +43,7 @@ const fontStyles = `.font-bars{width:${Math.min(100, (host + geist) / gzip * 100
   <a class="test-field" href={facts.unitTests.run}>
     <div class="test-head">
       <strong data-fact="unit-tests">{format(facts.unitTests.count)}</strong>
-      <span>Unit tests<br />One square is one test.<br /><time data-fact="unit-date" datetime={facts.unitTests.date}>{date(facts.unitTests.date)}</time> ↗</span>
+      <span>Unit tests<br />One square is one test.<br /><span class="with-arrow"><time data-fact="unit-date" datetime={facts.unitTests.date}>{date(facts.unitTests.date)}</time> <Arrow /></span></span>
     </div>
     <svg class="test-squares" viewBox={`0 0 ${width} ${height + (remainder ? tile : 0)}`} role="img" aria-label={`${format(facts.unitTests.count)} squares, one per unit test`}>
       <defs>
@@ -56,18 +57,18 @@ const fontStyles = `.font-bars{width:${Math.min(100, (host + geist) / gzip * 100
   </a>
   <a class="browser-runs" href={facts.browserRuns.run}>
     <strong data-fact="browser-runs">{format(facts.browserRuns.count)}</strong>
-    <span>Browser runs<br />Chromium, Firefox and WebKit<br /><time data-fact="browser-date" datetime={facts.browserRuns.date}>{date(facts.browserRuns.date)}</time> ↗</span>
+    <span>Browser runs<br />Chromium, Firefox and WebKit<br /><span class="with-arrow"><time data-fact="browser-date" datetime={facts.browserRuns.date}>{date(facts.browserRuns.date)}</time> <Arrow /></span></span>
   </a>
   <a class="request-proof" href={localOnlyTest}>
     <h3><span>Requests</span> <span>of its own</span></h3>
     <div class="request-columns" aria-hidden="true"><span>Name</span><span>Type</span><span>Size</span></div>
-    <div class="request-bottom"><span aria-hidden="true">↗</span><strong data-fact="requests">0</strong></div>
+    <div class="request-bottom"><span class="with-arrow">See the test <Arrow /></span><strong data-fact="requests">0</strong></div>
   </a>
   <div class="weight-proof">
     <div class="weight-intro">
       <a href={published}>
         <strong data-fact="gzip-rounded">{Math.round(gzip / 1000)} KB</strong>
-        <span>Compressed, one file.<br /><span data-fact="gzip-bytes">{format(gzip)} bytes</span> ↗</span>
+        <span>Compressed, one file.<br /><span class="with-arrow"><span data-fact="gzip-bytes">{format(gzip)} bytes</span> <Arrow /></span></span>
       </a>
       <p>About as heavy as the two typefaces you are reading.</p>
     </div>
@@ -76,10 +77,10 @@ const fontStyles = `.font-bars{width:${Math.min(100, (host + geist) / gzip * 100
       <span>Host Grotesk<br /><span data-fact="host-kb">{kb(host)} KB</span></span>
       <span>Geist Mono<br /><span data-fact="geist-kb">{kb(geist)} KB</span></span>
     </div>
-    <p class="font-total" data-fact="fonts-total">{host / 1000} + {geist / 1000} = {(host + geist) / 1000} KB</p>
+    <p class="font-total" data-fact="fonts-total">{format(host)} + {format(geist)} = {format(host + geist)} bytes</p>
   </div>
   <a class="licence-proof" href={`${revision}/LICENSE`}>
     <strong data-fact="licence">MIT</strong>
-    <span>Licence. No price per page, domain or session. ↗</span>
+    <span>Licence. No price per page, domain or <span class="with-arrow">session. <Arrow /></span></span>
   </a>
 </section>

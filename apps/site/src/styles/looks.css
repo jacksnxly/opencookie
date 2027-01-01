@@ -4,64 +4,56 @@
 }
 
 .window-look {
+  --oc-border: transparent;
+  --oc-shadow: none;
   display: grid;
   min-height: clamp(24rem, 46vw, 41rem);
   align-items: center;
   padding: clamp(0.55rem, 1.4vw, 1.25rem);
-  background: var(--look-backdrop, var(--oc-paper));
+  background: var(--oc-paper);
 }
 
 .window-look[data-look="cobalt"] {
-  --look-backdrop: #153cb8;
-}
-.window-look[data-look="lime"] {
-  --look-backdrop: #e1f36c;
-}
-.window-look[data-look="rose"] {
-  --look-backdrop: #f8bdd0;
-}
-.window-look[data-look="cinema"] {
-  --look-backdrop: #a3203f;
-}
-
-[data-look="cobalt"] .oc-root {
-  --oc-paper: var(--look-backdrop);
+  --oc-paper: #153cb8;
   --oc-ink: #fff;
   --oc-muted: #e3eaff;
   --oc-accent: #fff;
-  --oc-accent-ink: #153cb8;
-  --oc-soft: #294dbd;
   --oc-radius: 2rem;
 }
 
-[data-look="lime"] .oc-root {
-  --oc-paper: var(--look-backdrop);
+.window-look[data-look="lime"] {
+  --oc-paper: #e1f36c;
   --oc-ink: #202e1a;
   --oc-muted: #394824;
   --oc-accent: #202e1a;
-  --oc-accent-ink: #e1f36c;
-  --oc-soft: #c9df57;
   --oc-radius: 0;
 }
 
-[data-look="rose"] .oc-root {
-  --oc-paper: var(--look-backdrop);
+.window-look[data-look="rose"] {
+  --oc-paper: #f8bdd0;
   --oc-ink: #4a142c;
   --oc-muted: #59253b;
   --oc-accent: #4a142c;
-  --oc-accent-ink: #fff3f6;
-  --oc-soft: #eda8bf;
   --oc-radius: 2rem;
 }
 
-[data-look="cinema"] .oc-root {
+.window-look[data-look="cinema"] {
   --oc-paper: #fff7ed;
   --oc-ink: #351722;
   --oc-muted: #704755;
   --oc-accent: #a3203f;
-  --oc-accent-ink: #fff7ed;
-  --oc-soft: #f5e6db;
   --oc-radius: 0;
+  background: var(--oc-accent);
+}
+
+.looks .oc-root {
+  --oc-paper: inherit;
+  --oc-ink: inherit;
+  --oc-muted: inherit;
+  --oc-accent: inherit;
+  --oc-border: inherit;
+  --oc-radius: inherit;
+  --oc-shadow: inherit;
 }
 
 .looks .oc-root .oc-bar {
@@ -70,23 +62,20 @@
   width: 100%;
   margin: 0;
   padding: clamp(0.625rem, 1.1vw, 1rem);
-  border: 0;
-  box-shadow: none;
+  border-color: var(--oc-border);
+  box-shadow: var(--oc-shadow);
   background: var(--oc-paper);
 }
 
 .looks .oc-root .oc-bar-title {
-  max-width: 9ch;
+  max-width: none;
+  white-space: pre-line;
   padding: 0;
   font-size: clamp(1.25rem, 2.4vw, 2.25rem);
 }
 
-[data-look="cinema"] .oc-bar-title {
-  font-family: Georgia, serif;
-}
-
 .looks .oc-root .oc-bar-description {
-  font-size: max(0.875rem, 1.13vw);
+  font-size: max(var(--caption-size), 1.13vw);
   line-height: 1.4;
 }
 
@@ -100,7 +89,17 @@
   min-height: 44px;
   padding: 0.35rem;
   border-radius: var(--oc-radius);
-  font-size: 0.875rem;
+  font-size: var(--caption-size);
+}
+
+.looks .oc-root .oc-btn--choice {
+  background: var(--oc-accent);
+  color: var(--oc-paper);
+}
+
+.looks .oc-root .oc-btn--quiet {
+  background: color-mix(in srgb, var(--oc-ink) 9%, var(--oc-paper));
+  color: var(--oc-ink);
 }
 
 .looks .oc-root .oc-btn--dismiss,
@@ -115,7 +114,7 @@
 }
 
 .looks .oc-root .oc-link {
-  font-size: 0.875rem;
+  font-size: var(--caption-size);
 }
 
 .look-values {
@@ -132,6 +131,7 @@
 
 .look-values > code {
   font-size: 1.4rem;
+  white-space: nowrap;
 }
 
 .look-values span {
