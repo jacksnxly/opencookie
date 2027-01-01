@@ -15,7 +15,7 @@ import { describe, it } from "node:test";
 
 import ts from "typescript";
 
-import { DX_CASES } from "./dx-catalogue.mjs";
+import { DX_CASES, PACKED_INITIALIZER } from "./dx-catalogue.mjs";
 import {
   isSameSchemefulWebSocketOrigin,
   PACKED_CATEGORY_ID,
@@ -736,12 +736,19 @@ describe("packed initializer DX lifecycle", () => {
     assert.equal(manifest.scripts["e2e:dx"], "node scripts/e2e/run-dx.mjs");
   });
 
-  it("selects the self-hosted initializer only for the plain consumer", () => {
+  it("selects the self-hosted initializer only for the plain consumer", async () => {
+    const { version } = JSON.parse(
+      await readFile(
+        new URL("../../packages/cli/package.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    assert.equal(PACKED_INITIALIZER, `opencookie@${version}`);
     const registry = "http://127.0.0.1:4873/";
     assert.deepEqual(packedInitializerArguments(DX_CASES[0], registry), [
       "--yes",
       `--registry=${registry}`,
-      "opencookie@0.4.9",
+      PACKED_INITIALIZER,
       "init",
       "--yes",
       "--self-host",
@@ -749,7 +756,7 @@ describe("packed initializer DX lifecycle", () => {
     assert.deepEqual(packedInitializerArguments(DX_CASES[1], registry), [
       "--yes",
       `--registry=${registry}`,
-      "opencookie@0.4.9",
+      PACKED_INITIALIZER,
       "init",
       "--yes",
     ]);
