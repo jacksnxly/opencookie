@@ -91,7 +91,7 @@ ${fault.css ?? ""}
 <main id="main"><div data-title-panel><h1>Guide</h1></div>
 <div data-column><p>Text <code>code</code></p></div>
 <div data-stage class="demo-consent">
-<div id="choices"><button id="no">Reject all</button><button id="yes">Accept all</button></div>
+<div id="choices" class="oc-bar"><button id="no" class="oc-btn">Reject all</button><button id="yes" class="oc-btn">Accept all</button></div>
 <button id="settings">Settings</button>
 <button data-oc-action="dismiss">Close</button>
 <button hidden data-oc-open-preferences>Choose</button>
@@ -102,7 +102,7 @@ ${demos.map((name) => '<div data-demo="' + name + '" data-state="asleep"></div>'
 ${fault.html ?? ""}</main>
 <dialog id="search" aria-label="Search"><input type="text" aria-label="Search"><a hidden href="/nuxt/">Nuxt</a></dialog>
 <dialog data-menu aria-label="Menu"><nav>${["Guides", "Recipes", "Reference", "GitHub", "Nuxt"].map((name) => '<a href="/">' + name + "</a>").join("")}</nav></dialog>
-<dialog id="panel" class="oc-panel" aria-label="Settings"><p class="oc-meta" hidden>Privacy choices</p><fieldset><legend>Privacy choices</legend></fieldset><button data-oc-action="withdraw">Withdraw</button></dialog>
+<dialog id="panel" class="oc-panel" aria-label="Settings"><p class="oc-meta" hidden>Privacy choices</p><fieldset><legend>Privacy choices</legend></fieldset><button class="oc-btn" data-oc-action="withdraw">Withdraw</button></dialog>
 <script>
 const prior=JSON.parse(localStorage.getItem('opencookie.start-page') || 'null');
 if(prior?.schemaVersion===1 || (${Boolean(fault.invalidHint)} && prior))
@@ -304,6 +304,16 @@ for (const [name, width, fault, detail, examine] of [
     390,
     { css: "#panel{corner-shape:superellipse(1.3)}" },
     /settings dialog shape superellipse\(1\.3\) should match the card shape superellipse\(1\.6\)/,
+    async (page) => {
+      await page.locator("#settings").click();
+      return check.settingsCorner(page);
+    },
+  ],
+  [
+    "settings buttons",
+    390,
+    { css: "#panel .oc-btn{border-radius:10.4px}" },
+    /settings buttons 10.4px .* should be the same pill as the answers 6px/,
     async (page) => {
       await page.locator("#settings").click();
       return check.settingsCorner(page);

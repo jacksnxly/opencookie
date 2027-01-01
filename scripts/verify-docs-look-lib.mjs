@@ -854,7 +854,7 @@ export async function settingsCopy(page) {
 }
 
 export async function settingsCorner(page) {
-  const { card, dialog } = await page.evaluate(() => {
+  const { card, dialog, save, answer } = await page.evaluate(() => {
     const corner = (selector) => {
       const element = document.querySelector(selector);
       if (!element) return null;
@@ -862,15 +862,21 @@ export async function settingsCorner(page) {
       return {
         radius: style.borderRadius,
         shape: style.getPropertyValue("corner-shape"),
+        // Pills of different heights share the corner's part of the height.
+        part: parseFloat(style.borderRadius) / element.offsetHeight,
       };
     };
     return {
       card: corner(".demo-consent"),
       dialog: corner(".oc-panel[open]"),
+      save: corner(".oc-panel[open] .oc-btn"),
+      answer: corner(".oc-bar .oc-btn:not(.oc-btn--dismiss)"),
     };
   });
-  if (!card || !dialog)
-    return ["settings corner needs both the dialog and .demo-consent card"];
+  if (!card || !dialog || !save || !answer)
+    return [
+      "settings corner needs the dialog, the .demo-consent card and the buttons of both",
+    ];
   const issues = [];
   if (dialog.radius !== card.radius)
     issues.push(
@@ -879,6 +885,10 @@ export async function settingsCorner(page) {
   if (dialog.shape !== card.shape)
     issues.push(
       `settings dialog shape ${dialog.shape} should match the card shape ${card.shape}, .oc-panel`,
+    );
+  if (save.shape !== answer.shape || Math.abs(save.part - answer.part) > 0.02)
+    issues.push(
+      `settings buttons ${save.radius} ${save.shape} should be the same pill as the answers ${answer.radius} ${answer.shape}, .oc-panel .oc-btn`,
     );
   return issues;
 }

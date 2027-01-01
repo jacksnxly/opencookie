@@ -17,7 +17,10 @@
   --oc-shadow: none;
   --oc-card-radius: var(--radius-card, 1.4rem);
   --oc-small-radius: var(--radius-small, 0.5rem);
-  --oc-off: var(--switch-off, color-mix(in srgb, var(--oc-muted) 82%, var(--oc-paper)));
+  --oc-off: var(
+    --switch-off,
+    color-mix(in srgb, var(--oc-muted) 82%, var(--oc-paper))
+  );
   --oc-shape: var(--shape-panel, superellipse(1.6));
   --oc-pill-shape: var(--shape-pill, superellipse(1.3));
   --oc-pill-radius: var(--radius-pill, 50%);
@@ -142,8 +145,7 @@
   background: var(--oc-dialog);
 }
 
-.oc-root .oc-panel :is(.oc-purpose, .oc-btn) {
-  --oc-corner-shape: var(--oc-shape);
+.oc-root .oc-panel .oc-purpose {
   border-radius: calc(var(--oc-radius) - var(--oc-panel-padding));
 }
 
