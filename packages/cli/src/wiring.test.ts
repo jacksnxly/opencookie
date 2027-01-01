@@ -887,6 +887,71 @@ describe("entry review", () => {
       [path]: source,
     });
   const options = { projectRoot: "/app", yes: true };
+  it.each([
+    [
+      react,
+      reactRoot + "\nrender(<OpenCookieRoot><App /></OpenCookieRoot>);",
+      "src/opencookie.tsx",
+    ],
+    [
+      vue,
+      pluginImport + "\nregister(openCookiePlugin); initializeOpenCookie();",
+      "src/opencookie.ts",
+    ],
+    [
+      app,
+      layoutRoot +
+        "\n" +
+        propsLayout.replace("{props.children}", wrap("{props.children}")),
+      "app/opencookie-provider.tsx",
+    ],
+    [
+      pages,
+      pagesRoot +
+        "\n" +
+        pagesWithLayout.replace(layoutCall, wrap(`{${layoutCall}}`)),
+      "opencookie-provider.tsx",
+    ],
+  ])(
+    "keeps %s and loads its template through the imported module",
+    async (path, source, entry) => {
+      const site = fixtureFor(path, source);
+      await initializeProject(site.ports, options);
+      expect(site.files.get(path)).toBe(source);
+      expect(site.files.get(entry)).toContain(
+        'import "@opencookie-dev/vanilla/templates/panel.css";',
+      );
+      expect(site.ports.writeLine).toHaveBeenCalledWith(keptMessage(path));
+      const before = new Map(site.files);
+      await initializeProject(site.ports, { ...options, template: "soft" });
+      expect(site.files).toEqual(before);
+      expect(site.ports.writeLine).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `To use soft, replace the template import with import "@opencookie-dev/vanilla/templates/soft.css"; in ${entry}`,
+        ),
+      );
+    },
+  );
+
+  it("explains how to style a retained provider without editing it", async () => {
+    const source =
+      reactRoot + "\nrender(<OpenCookieRoot><App /></OpenCookieRoot>);";
+    const site = fixtureFor(react, source);
+    await initializeProject(site.ports, options);
+    site.files.set(
+      "src/opencookie.tsx",
+      'export { OpenCookieRoot } from "./custom";',
+    );
+    const before = new Map(site.files);
+    await initializeProject(site.ports, { ...options, template: "soft" });
+    expect(site.files).toEqual(before);
+    expect(site.ports.writeLine).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'add import "@opencookie-dev/vanilla/templates/soft.css"; in src/opencookie.tsx',
+      ),
+    );
+  });
+
   const marker = (line: string) =>
     `// opencookie:init:import\n${line}\n// /opencookie:init:import\n`;
   const assertion = "const Root = <Component>App;";
