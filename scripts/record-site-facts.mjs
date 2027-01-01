@@ -8,14 +8,15 @@ const root = resolve(import.meta.dirname, "..");
 const exec = promisify(execFile);
 const repo = "jacksnxly/opencookie";
 
-function oneCount(log, regex, label) {
-  const counts = [...log.matchAll(regex)];
+function soleCount(log, regex, failure, label) {
+  assert.ok(!failure.test(log), `The verify job has a failed ${label}`);
+  const counts = new Set([...log.matchAll(regex)].map((match) => match[1]));
   assert.equal(
-    counts.length,
+    counts.size,
     1,
-    `Expected one ${label} total in the verify job`,
+    `Expected one distinct ${label} total in the verify job`,
   );
-  const count = Number(counts[0][1].replaceAll(",", ""));
+  const count = Number([...counts][0].replaceAll(",", ""));
   assert.ok(Number.isSafeInteger(count) && count > 0, `Invalid ${label} total`);
   return count;
 }
@@ -23,14 +24,16 @@ function oneCount(log, regex, label) {
 export function parseVerifyLog(raw) {
   const log = stripVTControlCharacters(raw);
   return {
-    unitTests: oneCount(
+    unitTests: soleCount(
       log,
       /\bTests\s+([\d,]+) passed \(\1\)\s*$/gmu,
+      /\bTests\s+[\d,]+ failed/u,
       "unit test",
     ),
-    browserRuns: oneCount(
+    browserRuns: soleCount(
       log,
       /\bG6 result integrity PASS: change tier,[^\n]*?, ([\d,]+) executions\.\s*$/gmu,
+      /\bG6 result integrity FAIL/u,
       "browser execution",
     ),
   };
@@ -89,16 +92,7 @@ async function record([runId, option, version, ...extra]) {
   assert.equal(jobs.length, 1, "Expected one verify job");
   assert.equal(jobs[0].conclusion, "success", "The verify job did not succeed");
   const counts = parseVerifyLog(
-    await gh(
-      "run",
-      "view",
-      runId,
-      "--repo",
-      repo,
-      "--job",
-      String(jobs[0].databaseId),
-      "--log",
-    ),
+    await gh("api", `repos/${repo}/actions/jobs/${jobs[0].databaseId}/logs`),
   );
   const runDate = new Date(run.createdAt).toISOString().slice(0, 10);
   const evidence = (count) => ({ count, date: runDate, run: run.url });
