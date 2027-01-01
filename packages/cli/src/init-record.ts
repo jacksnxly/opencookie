@@ -160,6 +160,28 @@ function precedingExtensions(
   return [];
 }
 
+// The filesystem port also reports directories as existing. Only a file
+// can satisfy a module import. Propagate access and confinement failures.
+export async function isProjectFile(
+  fs: FileSystemPort,
+  path: string,
+): Promise<boolean> {
+  if (!(await fs.exists(path))) return false;
+  try {
+    await fs.readFile(path);
+    return true;
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "EISDIR"
+    )
+      return false;
+    throw error;
+  }
+}
+
 export async function checkModuleSiblings(
   fs: FileSystemPort,
   framework: SupportedFramework,
@@ -168,7 +190,7 @@ export async function checkModuleSiblings(
   for (const { path } of files) {
     for (const extension of precedingExtensions(framework, path)) {
       const sibling = path.slice(0, path.lastIndexOf(".")) + extension;
-      if (await fs.exists(sibling))
+      if (await isProjectFile(fs, sibling))
         throw new CliConflictError(
           [sibling],
           "Move this module aside so imports resolve to " +
