@@ -37,14 +37,7 @@ card or `minimal` for a flat bottom sheet. Use `--template soft` or
 `--template=soft` to skip the menu. With `--yes` or with input or output
 redirected, the choice is `panel` unless you specify a template.
 
-On a bundled site, change the CSS import in the generated integration file,
-for example `import "@opencookie-dev/vanilla/templates/soft.css";`. On plain
-HTML, change the stylesheet link and its integrity in `index.html` and
-`.opencookie/snippet.html`. The CDN stylesheet follows the script version.
-With `--self-host`, copy the matching CSS into `vendor/opencookie/`.
-Choose `default` by removing the import or link. Running init again preserves
-the existing look. Use an explicit `--template` on a rerun to print the line
-to add.
+Running init again keeps the installed look. [Choose a window](https://docs.opencookie.dev/recipes/a11y-i18n-theming/#choose-a-window) explains how to switch.
 
 ## Supported projects
 
