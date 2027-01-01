@@ -931,6 +931,17 @@ describe("entry review", () => {
     },
   );
 
+  it("ignores an unrelated import path containing the provider name", async () => {
+    const project = fixtureFor(
+      react,
+      'import "./opencookie-provider-demo.css";\n' +
+        renderImport +
+        "createRoot(el).render(<App />);",
+    );
+    await initializeProject(project.ports, options);
+    expect(project.files.get(react)).toContain("<OpenCookieRoot>");
+  });
+
   it("replaces a hand-wired template rather than stacking imports", async () => {
     const site = fixtureFor(
       react,

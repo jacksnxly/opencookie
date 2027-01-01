@@ -822,8 +822,18 @@ describe("initializeProject", () => {
         selfHost: true,
         yes: true,
       }),
-    ).rejects.toThrow(CliConflictError);
+    ).resolves.toMatchObject({ status: "unchanged" });
     expect(fixture.files).toEqual(afterFirstRun);
+    fixture.files.set("vendor/opencookie/auto.iife.js", "damaged");
+    const damaged = new Map(fixture.files);
+    await expect(
+      initializeProject(ports, {
+        projectRoot: "/site",
+        selfHost: true,
+        yes: true,
+      }),
+    ).rejects.toThrow(CliConflictError);
+    expect(fixture.files).toEqual(damaged);
   });
 
   it("refuses any conflicting generated file before installing or writing", async () => {
