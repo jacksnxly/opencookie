@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 export const DX_BUDGET_MS = 60_000;
 
 function command(commandName, args) {
@@ -271,11 +273,24 @@ export function parseDxSelection(args) {
   return Object.freeze([definition]);
 }
 
+/** The release the guides name. It follows the publish, not the version bump. */
+const PUBLISHED_INITIALIZER = "opencookie@0.4.9";
+
+/** The release packed from this tree, which the disposable registry serves. */
+export const PACKED_INITIALIZER = `opencookie@${
+  JSON.parse(
+    readFileSync(
+      new URL("../../packages/cli/package.json", import.meta.url),
+      "utf8",
+    ),
+  ).version
+}`;
+
 function initInvocation(definition, { registryUrl } = {}) {
   return command("npx", [
     "--yes",
     ...(registryUrl === undefined ? [] : [`--registry=${registryUrl}`]),
-    "opencookie@0.4.9",
+    registryUrl === undefined ? PUBLISHED_INITIALIZER : PACKED_INITIALIZER,
     "init",
     "--yes",
     ...(definition.id === "plain-cdn" ? ["--self-host"] : []),
