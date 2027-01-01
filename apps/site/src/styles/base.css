@@ -32,7 +32,8 @@ a {
   outline-offset: 3px;
 }
 
-.docs-button:focus-visible {
+.docs-button:focus-visible,
+.docs-theme-select select:focus-visible {
   outline-color: var(--ink);
 }
 

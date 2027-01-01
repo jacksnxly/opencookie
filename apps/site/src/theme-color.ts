@@ -1,12 +1,12 @@
-const themeColor = document.querySelector('meta[name="theme-color"]');
-const sync = () =>
-  themeColor?.setAttribute(
-    "content",
-    getComputedStyle(document.documentElement)
-      .getPropertyValue("--page")
-      .trim(),
-  );
-new MutationObserver(sync).observe(document.documentElement, {
+const colors = document.querySelectorAll<HTMLMetaElement>(
+  'meta[name="theme-color"]',
+);
+const root = document.documentElement;
+const sync = () => {
+  const color = getComputedStyle(root).getPropertyValue("--page").trim();
+  for (const meta of colors) meta.content = color;
+};
+new MutationObserver(sync).observe(root, {
   attributes: true,
   attributeFilter: ["data-theme"],
 });

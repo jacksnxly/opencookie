@@ -238,3 +238,7 @@
     text-align: start;
   }
 }
+
+:is(.test-field, .browser-runs):focus-visible {
+  outline-offset: -5px;
+}
