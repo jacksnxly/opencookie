@@ -53,6 +53,7 @@ function memoryPorts(initial: Readonly<Record<string, string>>): {
   const fileSystem: FileSystemPort = {
     exists: (path) => Promise.resolve(files.has(path)),
     mkdir: () => Promise.resolve(),
+    readBytes: (path) => Promise.resolve(Buffer.from(files.get(path) ?? "")),
     readFile: (path) => {
       const value = files.get(path);
       if (value === undefined) throw new Error(`Missing test file: ${path}`);
@@ -1606,7 +1607,15 @@ describe("the init template", () => {
       plan.files.find((f) => f.path === "src/opencookie.start.ts")?.content ??
       "";
     files.set("src/opencookie.client.ts", original);
-    await initializeProject(ports, options);
+    await initializeProject(ports, { ...options, template: "soft" });
+    expect(ports.writeLine).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "https://docs.opencookie.dev/recipes/a11y-i18n-theming/#choose-a-window",
+      ),
+    );
+    expect(ports.writeLine).not.toHaveBeenCalledWith(
+      expect.stringContaining("add import"),
+    );
     expect(files.get("src/opencookie.client.ts")).toEqual(original);
     expect(files.has(".opencookie-init.json")).toBe(true);
     expect(files.get("astro.config.mjs")).not.toContain("opencookie.styles.js");
@@ -1713,24 +1722,78 @@ describe("the init template", () => {
     expect(files.get(css)).toEqual(expected);
   });
 
-  it("leaves a subdirectory page with older local bytes intact and explains the update", async () => {
+  it.each(["/shop/vendor/", "https://assets.example/vendor/"])(
+    "never reads or repairs root assets for %s",
+    async (prefix) => {
+      const { helpers, files, options } = await localPage();
+      files.set(
+        "index.html",
+        (files.get("index.html") ?? "").replaceAll("/vendor/", prefix),
+      );
+      files.delete("vendor/opencookie/panel.css");
+      files.delete("vendor/opencookie/auto.iife.js");
+      const before = new Map(files);
+      await expect(
+        initializeProject(
+          {
+            ...helpers,
+            loadVanillaBrowserAsset: () =>
+              Promise.reject(Error("unexpected installed asset")),
+          },
+          options,
+        ),
+      ).resolves.toMatchObject({ status: "unchanged" });
+      expect(files).toEqual(before);
+    },
+  );
+
+  it("restores a cache-busted root stylesheet and recognizes a loader fragment", async () => {
     const { helpers, files, options } = await localPage();
-    const html = files.get("index.html") ?? "";
-    const old = "earlier";
-    files.set("vendor/opencookie/auto.iife.js", old);
+    const css = "vendor/opencookie/panel.css",
+      expected = files.get(css);
+    files.delete(css);
     files.set(
       "index.html",
-      html
-        .replaceAll("/vendor/", "/shop/vendor/")
-        .replace(asset.integrity, sha384Integrity(old)),
+      (files.get("index.html") ?? "")
+        .replace("panel.css", "panel.css?v=1#one")
+        .replace("auto.iife.js", "auto.iife.js#old"),
     );
-    const before = new Map(files);
-    await expect(initializeProject(helpers, options)).resolves.toMatchObject({
-      status: "unchanged",
-    });
-    expect(files).toEqual(before);
+    await initializeProject(helpers, options);
+    expect(files.get(css)).toBe(expected);
+  });
+
+  it.each([undefined, "truncated"])(
+    "requires the pinned loader without offering a replacement pin (%s)",
+    async (content) => {
+      const { helpers, files, options } = await localPage();
+      const path = "vendor/opencookie/auto.iife.js";
+      if (content === undefined) files.delete(path);
+      else files.set(path, content);
+      const before = new Map(files);
+      await expect(initializeProject(helpers, options)).rejects.toThrow(
+        content === undefined
+          ? /missing .*auto\.iife.*version control.*dist\/auto.*vanilla/iu
+          : /auto\.iife.*does not match.*version control.*dist\/auto.*vanilla/iu,
+      );
+      expect(files).toEqual(before);
+    },
+  );
+
+  it("accepts a pinned older local loader without advice", async () => {
+    const { helpers, files, options } = await localPage();
+    files.set("vendor/opencookie/auto.iife.js", "old");
+    files.set(
+      "index.html",
+      (files.get("index.html") ?? "").replace(
+        asset.integrity,
+        sha384Integrity("old"),
+      ),
+    );
+    vi.mocked(helpers.writeLine).mockClear();
+    await initializeProject(helpers, options);
+    expect(helpers.writeLine).toHaveBeenCalledTimes(1);
     expect(helpers.writeLine).toHaveBeenCalledWith(
-      expect.stringMatching(/auto\.iife\.js.*integrity/u),
+      expect.stringContaining("already initialized"),
     );
   });
 
@@ -1745,31 +1808,21 @@ describe("the init template", () => {
     );
   });
 
-  it("resumes a published self-hosted run even before it wrote its snippet", async () => {
-    const script = "vendor/opencookie/auto.iife.js";
-    const original = "published loader";
-    const saved = Object.getOwnPropertyDescriptor(PUBLISHED_LOADERS, "0.1.0");
-    Object.defineProperty(PUBLISHED_LOADERS, "0.1.0", {
-      configurable: true,
-      value: sha384Integrity(original),
-    });
-    try {
-      const { ports, files } = memoryPorts({ ...site, [script]: original });
-      const helpers = {
-        ...ports,
-        loadVanillaBrowserAsset: () =>
-          Promise.resolve({ ...asset, loadStylesheet }),
-      };
-      await initializeProject(helpers, {
-        projectRoot: "/site",
-        yes: true,
-      });
-      expect(files.get("index.html")).not.toContain("panel.css");
-      expect(files.get("index.html")).toContain(sha384Integrity(original));
-      expect(files.get(script)).toBe(original);
-    } finally {
-      if (saved) Object.defineProperty(PUBLISHED_LOADERS, "0.1.0", saved);
-    }
+  it("starts on the CDN without inspecting an unrelated vendor tree", async () => {
+    const { ports, files } = memoryPorts(site);
+    const exists = ports.fileSystem.exists;
+    const guarded = {
+      ...ports,
+      fileSystem: {
+        ...ports.fileSystem,
+        exists: (path: string) => {
+          if (path.startsWith("vendor/")) throw Error("vendor probed");
+          return exists(path);
+        },
+      },
+    };
+    await initializeProject(guarded, { projectRoot: "/site", yes: true });
+    expect(files.get("index.html")).toContain("/templates/panel.css");
   });
 
   it("keeps a published loader pin after the CDN snippet write", async () => {
@@ -1861,6 +1914,11 @@ describe("the init template", () => {
       ).rejects.toThrow(/index\.html/u);
       expect(ports.writeLine).not.toHaveBeenCalledWith(
         expect.stringContaining("already initialized"),
+      );
+      await expect(
+        initializeProject(ports, { ...options, selfHost: true }),
+      ).rejects.toThrow(
+        /remove.*markers.*snippet.*init.*--self-host.*changes/iu,
       );
       expect(files).toEqual(before);
     },
