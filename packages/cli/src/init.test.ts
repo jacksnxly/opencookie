@@ -1497,6 +1497,7 @@ describe("the init template", () => {
         }
         const before = new Map(files);
         loader.mockClear();
+        vi.mocked(ports.writeLine).mockClear();
         await expect(
           initializeProject(helpers, {
             ...options,
@@ -1504,9 +1505,10 @@ describe("the init template", () => {
             template: "minimal",
           }),
         ).resolves.toMatchObject({ status: "unchanged" });
+        expect(ports.writeLine).toHaveBeenCalledTimes(1);
         expect(ports.writeLine).toHaveBeenLastCalledWith(hint(to));
         expect(files).toEqual(before);
-        expect(loader).not.toHaveBeenCalledWith("minimal");
+        expect(loader).not.toHaveBeenCalled();
         expect(chooseTemplate).not.toHaveBeenCalled();
       }
     },
