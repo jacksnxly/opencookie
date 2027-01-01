@@ -2,4 +2,4 @@
 "opencookie": minor
 ---
 
-Init follows the module script in Vite projects, including extensionless entries, and recognizes hand edits in React, Vue and Next.js. Init stops before writing if a named entry is missing or a sibling module could shadow a generated file.
+Init follows the local application module in Vite projects, including extensionless entries. It skips external scripts and public assets, and names missing local scripts before writing. It flags sibling modules that take priority over generated imports under the default build settings and recognizes hand edits in React, Vue and Next.js.

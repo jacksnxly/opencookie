@@ -1517,11 +1517,30 @@ describe("entry discovery and manual setup", () => {
     "src/App.tsx": "export default () => null;",
     ...files,
   });
+  const svelte = {
+    "package.json": manifest({
+      vite: "8.0.0",
+      "@sveltejs/kit": "2.0.0",
+      svelte: "5.0.0",
+    }),
+    "src/routes/+layout.ts": "export const prerender = true;",
+    "src/routes/+page.svelte": "hi",
+  };
   const samples: [string, Record<string, string>][] = [
     ["plain react", react("")],
     ["external module", react(tag("https://cdn.example.com/a.js"))],
     ["protocol-relative module", react(tag("//cdn.example.com/a.js"))],
     ["public module", react(tag("/boot.js"), { "public/boot.js": "1" })],
+    ["react opencookie.json", react("", { "src/opencookie.json": "{}" })],
+    ["svelte +layout.ts only", svelte],
+    [
+      "svelte both",
+      {
+        ...svelte,
+        "src/routes/+layout.svelte":
+          "<script>let { children } = $props();</script>\n{@render children()}\n",
+      },
+    ],
     [
       "public subfolder",
       react(tag("/assets/boot.js?rev=2#init"), {
@@ -1557,7 +1576,7 @@ describe("entry discovery and manual setup", () => {
     async (_name, files) => {
       const fixture = fixturePorts(files);
       await initializeProject(fixture.ports, options);
-      const entry = reactPath;
+      const entry = files[reactPath] ? reactPath : "src/routes/+layout.svelte";
       expect(fixture.files.get(entry)).toContain("OpenCookie");
       for (const [path, content] of Object.entries(files)) {
         if (path !== entry) expect(fixture.files.get(path)).toBe(content);
@@ -1643,19 +1662,112 @@ describe("entry discovery and manual setup", () => {
     expect(fixture.files.get(reactPath)).toBe(defaultDom);
   });
 
+  const siblingCases: [string, string][] = [];
+  function shadows(name: string, stem: string, extensions: string[]) {
+    for (const extension of extensions)
+      siblingCases.push([name, stem + "." + extension]);
+  }
+  for (const name of ["React with Vite", "Vue with Vite"])
+    shadows(name, "src/opencookie", ["js"]);
+  for (const name of [
+    "React with Vite",
+    "Vue with Vite",
+    "SvelteKit",
+    "Astro",
+    "Nuxt 3",
+  ]) {
+    shadows(name, "opencookie.config", ["js"]);
+    shadows(name, "opencookie.policy", ["js"]);
+  }
+  shadows("Astro", "src/opencookie.start", ["mjs", "js", "mts"]);
+  shadows("Astro", "src/opencookie.styles", ["js"]);
+  shadows("Nuxt 3", "opencookie-store", ["mjs", "js", "cjs", "mts"]);
+  for (const name of ["Next.js App Router", "Next.js Pages Router"]) {
+    shadows(name, "opencookie.policy", ["tsx"]);
+    shadows(name, "opencookie.config", ["tsx"]);
+  }
+  it.each(siblingCases)(
+    "rejects an earlier resolution in %s at %s before writing",
+    async (name, path) => {
+      const sample = wiringCases.find((c) => c.name === name);
+      const fixture = fixturePorts({ ...sample?.files, [path]: "existing" });
+      const before = new Map(fixture.files);
+      await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+        path,
+      );
+      expect(fixture.files).toEqual(before);
+      expect(fixture.commands).toHaveLength(0);
+    },
+  );
+
   it.each([
-    "src/opencookie.js",
-    "opencookie.config.js",
-    "opencookie.policy.mjs",
-  ])("refuses a generated module sibling %s", async (path) => {
-    const fixture = project(reactPath, defaultDom);
-    fixture.files.set(path, "existing");
-    const before = new Map(fixture.files);
-    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
-      path,
-    );
-    expect(fixture.files).toEqual(before);
-    expect(fixture.commands).toHaveLength(0);
+    [
+      "React with Vite",
+      [
+        "src/opencookie.mjs",
+        "src/opencookie.jsx",
+        "src/opencookie.json",
+        "src/opencookie.astro",
+        "opencookie.config.mjs",
+        "opencookie.policy.mts",
+      ],
+    ],
+    [
+      "Vue with Vite",
+      ["src/opencookie.vue", "src/opencookie.tsx", "src/opencookie.cts"],
+    ],
+    [
+      "Next.js App Router",
+      [
+        "app/opencookie-provider.js",
+        "app/opencookie-provider.ts",
+        "opencookie.config.js",
+        "opencookie.policy.mjs",
+      ],
+    ],
+    [
+      "Next.js Pages Router",
+      [
+        "opencookie-provider.ts",
+        "opencookie-provider.jsx",
+        "opencookie.config.jsx",
+        "opencookie.policy.js",
+      ],
+    ],
+    [
+      "Nuxt 3",
+      [
+        "opencookie-store.tsx",
+        "opencookie-store.cts",
+        "opencookie-store.vue",
+        "opencookie-store.json",
+      ],
+    ],
+    [
+      "SvelteKit",
+      [
+        "src/lib/OpenCookieProvider.ts",
+        "src/routes/+layout.js",
+        "opencookie.config.svelte",
+      ],
+    ],
+    [
+      "Astro",
+      [
+        "src/opencookie.styles.mjs",
+        "src/opencookie.client.js",
+        "src/opencookie.start.tsx",
+        "src/opencookie.start.vue",
+      ],
+    ],
+  ] as const)("allows harmless siblings for %s", async (name, paths) => {
+    const sample = wiringCases.find((c) => c.name === name);
+    const fixture = fixturePorts(sample?.files ?? {});
+    for (const path of paths) fixture.files.set(path, "existing");
+    await expect(
+      initializeProject(fixture.ports, options),
+    ).resolves.toMatchObject({ status: "initialized" });
+    for (const path of paths) expect(fixture.files.get(path)).toBe("existing");
   });
 
   it.each([

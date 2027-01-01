@@ -1703,7 +1703,7 @@ describe("the init template", () => {
     return { helpers, files, options };
   }
 
-  it.each(["start", "client", "styles"])(
+  it.each(["start", "styles"])(
     "stops before shadowing Astro's %s module",
     async (name) => {
       const path = "src/opencookie." + name + ".js";

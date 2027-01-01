@@ -3903,7 +3903,7 @@ async function prepareInitialization(
   }
   // Write the choice before shared files so a retry can recover it.
   const generated = [...integration, ...common, ...wiring.files];
-  if (!plain) await checkModuleSiblings(fileSystem, generated);
+  if (!plain) await checkModuleSiblings(fileSystem, framework, generated);
   const marker = initRecord(
     framework,
     packages,

@@ -132,36 +132,43 @@ export async function checkFiles(
   return { missing, conflicts };
 }
 
-// Vite's default resolve.extensions, in lookup order.
-export const viteExtensions = [
-  ".mjs",
-  ".js",
-  ".mts",
-  ".ts",
-  ".jsx",
-  ".tsx",
-  ".json",
-] as const;
+// A .js specifier takes the exact file before trying .ts or .tsx.
+// Extensionless specifiers have a different search order in each build.
+function precedingExtensions(
+  framework: SupportedFramework,
+  path: string,
+): readonly string[] {
+  if (framework === "next-app" || framework === "next-pages") {
+    // The default production resolver tries .tsx before .ts and JavaScript.
+    return path === "opencookie.config.ts" || path === "opencookie.policy.ts"
+      ? [".tsx"]
+      : [];
+  }
+  if (framework === "nuxt" && path === "opencookie-store.ts")
+    return [".mjs", ".js", ".cjs", ".mts"];
+  if (framework === "astro") {
+    if (path === "src/opencookie.start.ts") return [".mjs", ".js", ".mts"];
+    if (path === "src/opencookie.styles.ts") return [".js"];
+  }
+  if (
+    path === "opencookie.config.ts" ||
+    path === "opencookie.policy.ts" ||
+    path === "src/opencookie.ts" ||
+    path === "src/opencookie.tsx"
+  )
+    return [".js"];
+  return [];
+}
 
-// Extensionless imports and .js imports of TypeScript can resolve to a sibling.
 export async function checkModuleSiblings(
   fs: FileSystemPort,
+  framework: SupportedFramework,
   files: readonly GeneratedFile[],
 ) {
-  const extensions = [
-    ...viteExtensions,
-    ".cjs",
-    ".cts",
-    ".svelte",
-    ".vue",
-    ".astro",
-  ];
   for (const { path } of files) {
-    const stem = path.replace(/\.(?:tsx?|mjs|svelte)$/u, "");
-    if (stem === path) continue;
-    for (const extension of extensions) {
-      const sibling = stem + extension;
-      if (sibling !== path && (await fs.exists(sibling)))
+    for (const extension of precedingExtensions(framework, path)) {
+      const sibling = path.slice(0, path.lastIndexOf(".")) + extension;
+      if (await fs.exists(sibling))
         throw new CliConflictError(
           [sibling],
           "Move this module aside so imports resolve to " +
