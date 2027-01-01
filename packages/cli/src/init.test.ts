@@ -1024,7 +1024,7 @@ describe("init recovery instructions", () => {
         projectRoot: resolve("/My Site!draft"),
       }),
     ).rejects.toThrow(
-      `In ${resolve("/My Site")}: move public/index.html aside first`,
+      `In ${resolve("/My Site!draft")}: move public/index.html aside first`,
     );
     await expect(
       initializeProject(site.ports, {
