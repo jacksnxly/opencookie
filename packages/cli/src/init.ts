@@ -2764,7 +2764,8 @@ function prependJavaScriptIntegration(
   content: string,
   importLine: string,
 ): string {
-  const initialIndex = content.startsWith("\uFEFF") ? 1 : 0;
+  const initialIndex =
+    /^\uFEFF?(?:#![^\r\n]*\r?\n)?/u.exec(content)?.[0].length ?? 0;
   let insertionIndex = initialIndex;
   const skipTrivia = (start: number): number => {
     let cursor = start;
@@ -3105,30 +3106,52 @@ function insertConfigItem(
   return spliceNode(content, { start, end: start }, block + suffix);
 }
 
+/** A type import is erased, so it never adds the integration. */
+function isTypeOnlyModule(node: SyntaxNode): boolean {
+  if (node["importKind"] === "type" || node["exportKind"] === "type")
+    return true;
+  const specifiers = nodeArray(node, "specifiers");
+  return (
+    specifiers.length > 0 &&
+    specifiers.every(
+      (specifier) =>
+        specifier["importKind"] === "type" ||
+        specifier["exportKind"] === "type",
+    )
+  );
+}
+
+/**
+ * Refuses a config that may already register the adapter. Before init adds its
+ * entry, any mention of the package counts, since a variable can carry it into
+ * the list. In a wired config, only the list and real imports count.
+ */
 function assertNoOtherIntegration(
   path: string,
   parsed: ParsedJavaScript,
   adapter: string,
   list: SyntaxNode | undefined,
-  ownedEntry: SyntaxNode | undefined,
-  ownedImport: SourceRange | undefined,
+  owned: readonly SourceRange[] | undefined,
 ): void {
+  const ignored = [
+    ...(owned ?? []),
+    ...parsed.nodes.flatMap(({ node }) =>
+      childNode(node, "source") && isTypeOnlyModule(node) ? [node] : [],
+    ),
+  ];
   for (const { node } of parsed.nodes) {
-    if (ownedEntry && rangeContains(ownedEntry, node.start, node.end)) continue;
-    if (ownedImport && rangeContains(ownedImport, node.start, node.end))
+    if (ignored.some((range) => rangeContains(range, node.start, node.end)))
       continue;
+    const inList =
+      list !== undefined && rangeContains(list, node.start, node.end);
     if (
       staticString(childNode(node, "source")) === adapter ||
       (node.type === "CallExpression" &&
         identifierName(childNode(node, "callee")) === "require" &&
-        staticString(callArguments(node)[0]) === adapter)
-    ) {
-      throw new CliConflictError([path]);
-    }
-    if (!list || !rangeContains(list, node.start, node.end)) continue;
-    if (
-      staticString(node) === adapter ||
-      (adapter === "@opencookie-dev/astro" &&
+        staticString(callArguments(node)[0]) === adapter) ||
+      ((owned === undefined || inList) && staticString(node) === adapter) ||
+      (inList &&
+        adapter === "@opencookie-dev/astro" &&
         node.type === "CallExpression" &&
         identifierName(childNode(node, "callee")) === "openCookie")
     ) {
@@ -3168,7 +3191,6 @@ function configListWiring(
     property &&
     (property["computed"] ||
       property["shorthand"] ||
-      identifierName(childNode(property, "key")) !== key ||
       list?.type !== "ArrayExpression")
   ) {
     throw new CliConflictError([path]);
@@ -3199,14 +3221,11 @@ function configListWiring(
         source.slice(owned.start, owned.end) !== item
       )
         return false;
-      assertNoOtherIntegration(
-        path,
-        parsed,
-        adapter,
-        list,
-        first,
-        ranges.get("import"),
-      );
+      const importRange = ranges.get("import");
+      assertNoOtherIntegration(path, parsed, adapter, list, [
+        owned,
+        ...(importRange ? [importRange] : []),
+      ]);
       return (
         !astro ||
         (hasDefaultImport(parsed, adapter, "openCookie") &&
@@ -3221,7 +3240,7 @@ function configListWiring(
     };
   }
   if (astro) assertBindingsAvailable(path, parsed, ["openCookie"]);
-  assertNoOtherIntegration(path, parsed, adapter, list, undefined, undefined);
+  assertNoOtherIntegration(path, parsed, adapter, list, undefined);
   const transformed =
     list === undefined
       ? insertConfigItem(content, object, generatedProperty)
@@ -3229,6 +3248,8 @@ function configListWiring(
   const result = astro
     ? prependJavaScriptIntegration(transformed, importLine)
     : transformed;
+  // The import is placed by text, so prove the result before it is written.
+  parseJavaScript(path, result);
   return { edits: [edit(path, content, result)], files: [] };
 }
 
