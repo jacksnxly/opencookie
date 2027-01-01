@@ -58,6 +58,7 @@ export const PLAIN_CDN_ONLY_SPECS = Object.freeze([
   "**/host-prefix.spec.ts",
   "**/ads-data-redaction.spec.ts",
   "**/gtag-stub.spec.ts",
+  "**/own-requests.spec.ts",
 ]);
 
 /** Produces the exact 8 by 3 by 2 Playwright project matrix. */
