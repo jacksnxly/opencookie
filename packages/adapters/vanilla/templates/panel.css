@@ -11,6 +11,7 @@
   --oc-paper: #fff;
   --oc-muted: #62625f;
   --oc-accent: var(--oc-ink);
+  --oc-action: var(--oc-accent);
   --oc-radius: 2.4rem;
   --oc-border: color-mix(in srgb, var(--oc-ink) 18%, transparent);
   --oc-shadow: 0 12px 40px -12px rgb(0 0 0 / 24%);
@@ -24,6 +25,9 @@
     --oc-ink-pair: #101010, #f8f8f6;
     --oc-paper-pair: #fff, #191919;
     --oc-muted-pair: #62625f, #bdbdb9;
+    /* A site's single light-page accent can be too dim on dark paper. */
+    --oc-action-pair: var(--oc-accent), color-mix(in srgb, var(--oc-accent) 45%, var(--oc-ink));
+    --oc-action: light-dark(var(--oc-action-pair));
     --oc-ink: light-dark(var(--oc-ink-pair));
     --oc-paper: light-dark(var(--oc-paper-pair));
     --oc-muted: light-dark(var(--oc-muted-pair));
@@ -106,7 +110,7 @@
   min-height: var(--oc-button-height);
   min-width: 44px;
   max-width: 100%;
-  border: 0;
+  border: 1px solid var(--oc-muted);
   border-radius: min(var(--oc-radius), var(--oc-button-height) * 0.4, 1.25rem);
   corner-shape: superellipse(1.5);
   background: var(--oc-soft);
@@ -119,7 +123,8 @@
 }
 .oc-root .oc-btn--choice,
 .oc-root .oc-btn--save {
-  background: var(--oc-accent);
+  background: var(--oc-action);
+  border-color: var(--oc-action);
   color: var(--oc-paper);
 }
 .oc-root .oc-btn--quiet {
@@ -181,7 +186,8 @@
 }
 /* A failed save leaves the launcher available below the notice. */
 .oc-root .oc-notice {
-  max-height: max(45dvh, 100dvh - 7rem);
+  max-height: calc(100dvh - 6rem);
+  overflow: auto;
 }
 .oc-root .oc-alert::before {
   flex-basis: max(24px, 1.5rem);
@@ -214,7 +220,7 @@
   }
   .oc-root .oc-purpose input:indeterminate,
   .oc-root .oc-purpose input:checked {
-    background: var(--oc-accent);
+    background: var(--oc-action);
   }
   .oc-root .oc-purpose input:checked::before {
     left: 22px;
@@ -265,4 +271,77 @@
   .oc-root .oc-bar-links {
     grid-row: 4;
   }
+}
+
+.oc-root .oc-bar,
+.oc-root .oc-panel,
+.oc-root .oc-notice,
+.oc-root .oc-launcher {
+  border-color: var(--oc-muted);
+  scroll-padding: 8px;
+  max-width: calc(100% - 1rem);
+}
+.oc-root .oc-panel {
+  max-height: calc(100dvh - 1rem);
+}
+.oc-root .oc-purpose > *,
+.oc-root .oc-panel > *,
+.oc-root .oc-alert > * {
+  min-width: 0;
+}
+.oc-root .oc-purpose,
+.oc-root .oc-purposes legend,
+.oc-root .oc-alert {
+  overflow-wrap: anywhere;
+}
+.oc-root .oc-purpose {
+  flex-wrap: wrap;
+}
+.oc-root .oc-purpose > span {
+  flex: 1 1 6rem;
+}
+.oc-root .oc-btn {
+  box-sizing: border-box;
+  text-align: center;
+  cursor: pointer;
+  font-family: inherit;
+  line-height: 1.25;
+}
+.oc-root .oc-btn:focus-visible,
+.oc-root .oc-purpose input:focus-visible,
+.oc-root .oc-link:focus-visible,
+.oc-root .oc-title:focus-visible {
+  outline: 3px solid var(--oc-ink);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--oc-paper);
+}
+.oc-root .oc-purpose input:enabled {
+  cursor: pointer;
+}
+.oc-root .oc-purpose input:disabled {
+  opacity: 1;
+}
+@media (forced-colors: active) {
+  .oc-root .oc-btn:focus-visible,
+  .oc-root .oc-purpose input:focus-visible,
+  .oc-root .oc-link:focus-visible {
+    outline-color: Highlight;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .oc-root * {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Frame the launcher against the page as well as against its own surface. */
+.oc-root .oc-launcher {
+  box-shadow: 0 0 0 2px var(--oc-paper), var(--oc-shadow);
+}
+.oc-root .oc-launcher:focus-visible {
+  outline-offset: -6px;
+}
+.oc-root .oc-btn:focus-visible {
+  scroll-margin: 8px;
 }
