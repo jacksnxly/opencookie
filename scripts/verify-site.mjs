@@ -724,23 +724,57 @@ async function browserPage(browser, server, engine, width, mode) {
 async function screenshot(browser, server, engine, width, mode, shots) {
   // WebKit's screenshot helper temporarily injects a stylesheet. Keep it
   // separate from the page that verifies the deployed security policy.
+  const viewport = { width, height: width < 600 ? 844 : 960 };
+  const options = { viewport, colorScheme: mode, reducedMotion: "reduce" };
   const context = await browser.newContext({
-    viewport: { width, height: width < 600 ? 844 : 960 },
-    colorScheme: mode,
-    reducedMotion: "reduce",
+    ...options,
     bypassCSP: engine === "webkit",
   });
+  const capture = async (page, state = "", fullPage = true) => {
+    // A JavaScript-disabled page does not run animation-frame callbacks.
+    if (state !== "no-js") await look.idle(page);
+    const suffix = state ? `-${state}` : "";
+    await page.screenshot({
+      path: join(shots, `site-${engine}-${width}-${mode}${suffix}.png`),
+      fullPage,
+    });
+  };
   try {
     const page = await context.newPage();
     await page.goto(server.origin);
     await look.choice(page, false).waitFor();
-    await look.idle(page);
-    await page.screenshot({
-      path: join(shots, `site-${engine}-${width}-${mode}.png`),
-      fullPage: true,
-    });
+    await capture(page);
+    if (engine !== "chromium" || ![390, 1440].includes(width)) return;
+    if (width === 390) {
+      await page.getByRole("button", { name: "Menu", exact: true }).click();
+      await page.getByRole("dialog", { name: "Menu" }).waitFor();
+      await capture(page, "menu", false);
+      await page.keyboard.press("Escape");
+    }
+    await look.choice(page, true).click();
+    await page.getByText("You said yes. All four are awake.").waitFor();
+    await capture(page, "accepted");
+    await page.getByRole("button", { name: "Start over" }).click();
+    await look.choice(page, false).click();
+    await page.getByText("You said no. Nothing was loaded.").waitFor();
+    await capture(page, "rejected");
+    const missing = await page.goto(server.origin + "/unknown/");
+    assert.equal(missing.status(), 404);
+    await capture(page, "404");
   } finally {
     await context.close();
+  }
+  const offline = await browser.newContext({
+    ...options,
+    javaScriptEnabled: false,
+  });
+  try {
+    const page = await offline.newPage();
+    await page.goto(server.origin);
+    await page.locator("noscript .demo-no-script").waitFor();
+    await capture(page, "no-js");
+  } finally {
+    await offline.close();
   }
 }
 
@@ -869,41 +903,55 @@ async function main() {
     const engines = Object.entries({ chromium, firefox, webkit });
     if (values.browser)
       assert.ok(engines.some(([name]) => name === values.browser));
-    for (const [engine, type] of engines) {
-      if (values.browser && values.browser !== engine) continue;
-      const browser = await type.launch();
-      try {
-        for (const width of widths) {
-          for (const mode of ["light", "dark"]) {
-            try {
-              await browserPage(browser, server, engine, width, mode);
-              if (values.shots && [390, 768, 1440, 1920].includes(width)) {
-                await screenshot(
-                  browser,
-                  server,
-                  engine,
-                  width,
-                  mode,
-                  values.shots,
-                );
+    const results = await Promise.allSettled(
+      engines
+        .filter(([name]) => !values.browser || values.browser === name)
+        .map(async ([engine, type]) => {
+          const browser = await type.launch();
+          try {
+            for (const width of widths) {
+              for (const mode of ["light", "dark"]) {
+                try {
+                  await browserPage(browser, server, engine, width, mode);
+                  if (values.shots)
+                    await screenshot(
+                      browser,
+                      server,
+                      engine,
+                      width,
+                      mode,
+                      values.shots,
+                    );
+                } catch (error) {
+                  throw new Error(
+                    `${engine} ${width}px ${mode}: ${error.message}`,
+                    { cause: error },
+                  );
+                }
               }
-            } catch (error) {
-              throw new Error(
-                `${engine} ${width}px ${mode}: ${error.message}`,
-                { cause: error },
-              );
             }
+            if (engine === "chromium")
+              await extraBrowserChecks(browser, server);
+            console.log(`Site browser check passed in ${engine}.`);
+          } finally {
+            await browser.close();
           }
-        }
-        if (engine === "chromium") await extraBrowserChecks(browser, server);
-        console.log(`Site browser check passed in ${engine}.`);
-      } finally {
-        await browser.close();
-      }
-    }
+        }),
+    );
+    const failures = results
+      .filter((result) => result.status === "rejected")
+      .map((result) => result.reason);
+    if (failures.length)
+      throw new AggregateError(failures, "Site browser checks failed");
   } finally {
     server.close();
   }
 }
 
-if (import.meta.main) await main();
+if (import.meta.main) {
+  const started = performance.now();
+  await main();
+  console.log(
+    `Site verification completed in ${((performance.now() - started) / 1000).toFixed(1)} seconds.`,
+  );
+}
