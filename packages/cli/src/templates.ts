@@ -5,7 +5,7 @@ import type { VanillaBrowserAsset } from "./init.js";
 // scripts/rebind-cdn-sri.mjs refreshes these with the drop-in pin.
 const integrity = {
   panel:
-    "sha384-jOdvfmNVEjoH7/TfDcCUNcFIBQKsdX/+GQsk8ii9+ouF7DkjN6kxnjRZblAVmqBf",
+    "sha384-G5Yp8Lyw0YpeJM7kirv3NLTTEH8wcsC1S+rJTsrSuo/st4K/bef/xyBBUjnLQguh",
   soft: "sha384-W9xq99HaClY7H0fJhvoGkZWCv/GfnoPa0K/yySl852JA6w7mWtlhC7D3ZepxR1A2",
   minimal:
     "sha384-TLEEZc2ON2JqJuOnOjJt2DsMY1Wa+SeMYRwkroqDiCfZYbilJpQ1WPpRD5GNRgmU",
