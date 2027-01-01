@@ -843,6 +843,253 @@ describe.each<ExistingEntry>([
   },
 );
 
+const clientImport = 'import ReactDOM from "react-dom/client";\n';
+const reactRoot = 'import { OpenCookieRoot } from "./opencookie.js";';
+const layoutRoot = 'import { OpenCookieRoot } from "./opencookie-provider";';
+const pagesRoot = 'import { OpenCookieRoot } from "../opencookie-provider";';
+const pluginImport =
+  'import { initializeOpenCookie, openCookiePlugin } from "./opencookie.js";';
+const moduleScript = '<script type="module" src="/src/index.tsx"></script>';
+const layoutCall = "getLayout(<Component {...pageProps} />)";
+const layoutFunction =
+  "export default function App({ Component, pageProps }) { const getLayout = Component.getLayout ?? ((page) => page);";
+const pagesWithLayout = `${layoutFunction} return ${layoutCall}; }`;
+const readyApp = `${appImport}const app = createApp(App).use(router);\nrouter.isReady().then(() => app.mount("#app"));`;
+const propsLayout =
+  'export default async function Layout(props: { children: React.ReactNode }) { return <html lang="en"><body>{props.children}</body></html>; }';
+const defaultDom = `${clientImport}ReactDOM.createRoot(el).render(<React.StrictMode><App /></React.StrictMode>);`;
+const starDom = `import * as ReactDOM from "react-dom/client";\nconst root = ReactDOM.createRoot(el); root.render(<App />);`;
+
+describe("entry discovery and manual setup", () => {
+  const options = { projectRoot: "/app", yes: true };
+  const reactPath = "src/main.tsx";
+  const vuePath = "src/main.ts";
+  const appPath = "app/layout.tsx";
+  const pagesPath = "pages/_app.tsx";
+  const project = (path: string, source: string, html?: string) => {
+    const dependencies: Record<string, string> = path.startsWith("src/")
+      ? { vite: "latest", [path.endsWith(".ts") ? "vue" : "react"]: "latest" }
+      : { next: "latest", react: "latest" };
+    return fixturePorts({
+      "package.json": manifest(dependencies),
+      "pnpm-lock.yaml": "",
+      ...(path === appPath ? { "app/page.tsx": "" } : {}),
+      ...(html === undefined ? {} : { "index.html": html }),
+      [path]: source,
+    });
+  };
+
+  it.each([
+    [
+      "react-dom-default",
+      reactPath,
+      defaultDom,
+      "<React.StrictMode><App /></React.StrictMode>",
+    ],
+    ["react-dom-star", reactPath, starDom, "<App />"],
+    [
+      "react-if",
+      reactPath,
+      `${renderImport}if (!el) throw Error(); createRoot(el).render(<App />);`,
+      "<App />",
+    ],
+    [
+      "renamed import",
+      reactPath,
+      'import { createRoot as makeRoot } from "react-dom/client"; makeRoot(el).render(<App />);',
+      "<App />",
+    ],
+    ["next-app-props", appPath, propsLayout, "{props.children}"],
+    [
+      "next-app-async",
+      appPath,
+      "export default async function Layout({ children }) { const lang = await getLocale(); return <html lang={lang}><body>{children}</body></html>; }",
+      "{children}",
+    ],
+  ])("wires %s once", async (_name, path, source, target) => {
+    const fixture = project(path, source);
+    await initializeProject(fixture.ports, options);
+    const wrapper = wrap(path === appPath ? target : `\n    ${target}\n  `);
+    expect(fixture.files.get(path)).toBe(
+      `// opencookie:init:import\n${path === appPath ? layoutRoot : reactRoot}\n// /opencookie:init:import\n${source.replace(target, wrapper)}`,
+    );
+    const before = new Map(fixture.files);
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files).toEqual(before);
+    expect(fixture.commands).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "next-pages-layout",
+      pagesPath,
+      pagesWithLayout,
+      pagesRoot,
+      "{getLayout(",
+      `${layoutFunction} return ${wrap(`{${layoutCall}}`)}; }`,
+    ],
+    [
+      "vue-ready",
+      vuePath,
+      readyApp,
+      pluginImport,
+      "callback",
+      `${appImport}const app = createApp(App).use(openCookiePlugin).use(router);\nrouter.isReady().then(() => {app.mount("#app"); void initializeOpenCookie();});`,
+    ],
+    [
+      "react-index",
+      "src/index.tsx",
+      `${renderImport}createRoot(el).render(<App />);`,
+      reactRoot,
+      "src/main.jsx",
+      `${renderImport}createRoot(el).render(${wrap("<App />")});`,
+    ],
+    [
+      "custom layout",
+      appPath,
+      propsLayout.replace("props.children", "props.children ?? null"),
+      layoutRoot,
+      "<body>",
+      propsLayout.replace("{props.children}", wrap("{props.children ?? null}")),
+    ],
+  ])(
+    "refuses %s, then accepts the hand edit from the hint twice",
+    async (_name, path, source, line, detail, manual) => {
+      const fixture = project(path, source);
+      const snapshot = new Map(fixture.files);
+      const attempt = initializeProject(fixture.ports, options);
+      await expect(attempt).rejects.toThrow(detail);
+      expect(fixture.files).toEqual(snapshot);
+      expect(fixture.commands).toHaveLength(0);
+      if (path === "src/index.tsx") {
+        await expect(attempt).rejects.toThrow(/entry file.*not found/iu);
+        await expect(attempt).rejects.not.toThrow("overwrite");
+        fixture.files.set("index.html", moduleScript);
+      } else await expect(attempt).rejects.toThrow(line);
+      const wired = line + "\n" + manual;
+      fixture.files.set(path, wired);
+      for (const status of ["initialized", "unchanged"]) {
+        expect((await initializeProject(fixture.ports, options)).status).toBe(
+          status,
+        );
+        expect(fixture.files.get(path)).toBe(wired);
+      }
+      expect(fixture.commands).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [reactPath, reactRoot, defaultDom.replace("<App />", wrap("<App />"))],
+    [reactPath, reactRoot, starDom.replace("<App />", wrap("<App />"))],
+    [
+      appPath,
+      layoutRoot,
+      propsLayout.replace("{props.children}", wrap("{props.children}")),
+    ],
+    [
+      pagesPath,
+      pagesRoot,
+      pagesWithLayout.replace(layoutCall, wrap(`{${layoutCall}}`)),
+    ],
+    [
+      pagesPath,
+      pagesRoot,
+      `export default () => <Shell>${wrap("<Page />")}</Shell>`,
+    ],
+    [reactPath, reactRoot, `root.render(<Shell>${wrap("<App />")}</Shell>);`],
+    [
+      vuePath,
+      pluginImport,
+      `${appImport}const app=createApp(Site); app.use(store); app.use(openCookiePlugin); app.mount(el); initializeOpenCookie();`,
+    ],
+  ])(
+    "recognizes a manual import and wrapper in %s with %s and %s",
+    async (path, line, source) => {
+      const wired = line + "\n" + source;
+      const fixture = project(path, wired);
+      await initializeProject(fixture.ports, options);
+      expect(fixture.files.get(path)).toBe(wired);
+    },
+  );
+
+  it.each([
+    [reactPath, defaultDom.replace("react-dom/client", "./other")],
+    [reactPath, reactRoot + "\n" + defaultDom],
+    [
+      reactPath,
+      reactRoot +
+        "\n" +
+        "const example=<OpenCookieRoot><App /></OpenCookieRoot>; root.render(<App />);",
+    ],
+    [
+      appPath,
+      layoutRoot +
+        "\n" +
+        propsLayout +
+        "\nfunction Example(){return <body><OpenCookieRoot>{children}</OpenCookieRoot></body>}",
+    ],
+    [
+      pagesPath,
+      pagesRoot +
+        "\n" +
+        pagesWithLayout
+          .replace(
+            "const getLayout",
+            "const OpenCookieRoot = Other; const getLayout",
+          )
+          .replace(layoutCall, wrap(`{${layoutCall}}`)),
+    ],
+    [
+      vuePath,
+      pluginImport +
+        "\n" +
+        readyApp.replace(
+          "app.mount",
+          "other.use(openCookiePlugin); initializeOpenCookie(); app.mount",
+        ),
+    ],
+  ])("refuses a decoy or shadow in %s for %s", async (path, source) => {
+    const fixture = project(path, source);
+    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+      CliConflictError,
+    );
+    expect(fixture.commands).toHaveLength(0);
+  });
+
+  it.each([
+    ["src/index.tsx", moduleScript],
+    [
+      "src/index.tsx",
+      '<script src="./src/index.tsx?v=3" type=module></script>',
+    ],
+    ["src/main.tsx", '<script type="module" src="/src/missing.tsx"></script>'],
+    ["src/main.tsx", '<script type="module" src="/../outside.tsx"></script>'],
+  ])("chooses %s from %s", async (entry, html) => {
+    const source = `${renderImport}createRoot(el).render(<App />)`;
+    const fixture = project(reactPath, source, html);
+    fixture.files.set("src/index.tsx", source);
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get(entry)).toContain(wrap("\n    <App />\n  "));
+    expect(fixture.files.get("index.html")).toBe(html);
+  });
+
+  it("points a nested Vue entry at src without editing a different app", async () => {
+    const path = "src/site/start.ts";
+    const fixture = project(
+      path,
+      `${appImport}createApp(Site).mount(el)`,
+      '<script type="module" src="/src/site/start.ts"></script>',
+    );
+    fixture.files.set(vuePath, `${appImport}createApp(Other).mount(el)`);
+    const snapshot = new Map(fixture.files);
+    const attempt = initializeProject(fixture.ports, options);
+    await expect(attempt).rejects.toThrow(path);
+    await expect(attempt).rejects.toThrow("src/");
+    expect(fixture.files).toEqual(snapshot);
+    expect(fixture.commands).toHaveLength(0);
+  });
+});
+
 describe("autonomous framework wiring", () => {
   /** The checksum npm and jsDelivr give for the 0.1.0 loader. */
   const LOADER_0_1_0 =
@@ -1672,7 +1919,7 @@ function Example({ children }: { children: ReactNode }) {
   return <body>{children}</body>;
 }
 export default function RootLayout(props: { children: ReactNode }) {
-  return <html><body>{props.children}</body></html>;
+  return <html><body>{other.children}</body></html>;
 }
 void Example;
 `,
@@ -1717,7 +1964,7 @@ void example;
 
 export default function RootLayout(props: { children: ReactNode }) {
   const {children} = props;
-  return <html><body>{props.children}</body></html>;
+  return <html><body>{other.children}</body></html>;
 }
 `,
         "app/page.tsx":
@@ -1735,7 +1982,7 @@ export default function RootLayout(props: { children: ReactNode }) {
 const example = "<body>{children}</body>";
 
 export default function RootLayout(props: { children: ReactNode }) {
-  return <html><body>{props.children}</body></html>;
+  return <html><body>{other.children}</body></html>;
 }
 
 void example;
@@ -1756,7 +2003,7 @@ const quotePattern = /"/;
 const example = "<body>{children}</body>";
 
 export default function RootLayout(props: { children: ReactNode }) {
-  return <html><body>{props.children}</body></html>;
+  return <html><body>{other.children}</body></html>;
 }
 
 void quotePattern;
@@ -1778,7 +2025,7 @@ if (globalThis.name) /"/.test(globalThis.name);
 const example = "<body>{children}</body>";
 
 export default function RootLayout(props: { children: ReactNode }) {
-  return <html><body>{props.children}</body></html>;
+  return <html><body>{other.children}</body></html>;
 }
 
 void example;
@@ -2053,7 +2300,7 @@ createRoot(document.getElementById("root")!).render(<App />, onRendered);
     return <html><body>{children}</body></html>;
   }
   void Example;
-  return <html><body>{props.children}</body></html>;
+  return <html><body>{other.children}</body></html>;
 }
 `,
         "app/page.tsx":
