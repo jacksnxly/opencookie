@@ -36,3 +36,8 @@ export type SupportedFramework =
   | "react-vite"
   | "sveltekit"
   | "vue-vite";
+
+/** The disk adapter can check every path component before an entry edit. */
+export interface EntryFileSystem extends FileSystemPort {
+  readonly hasEntryLink?: (path: string) => Promise<boolean>;
+}

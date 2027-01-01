@@ -5,6 +5,7 @@ import { parseSync, visitorKeys } from "oxc-parser";
 import { parse, parseFragment } from "parse5";
 
 import type {
+  EntryFileSystem,
   FileSystemPort,
   PackageManager,
   SupportedFramework,
@@ -3662,6 +3663,14 @@ export async function planInitialization(
     fileSystem,
     resolvedPlainAssets,
   );
+  const entries: EntryFileSystem = fileSystem;
+  for (const { path } of wiring.edits) {
+    if (await entries.hasEntryLink?.(path))
+      throw new CliConflictError(
+        [path],
+        `Replace the symbolic link in ${path} with an ordinary file or directory, adjust the relative imports, then run init again.`,
+      );
+  }
   const generated = [...common, ...integration, ...wiring.files];
   const generatedPaths = [
     ...new Set([
