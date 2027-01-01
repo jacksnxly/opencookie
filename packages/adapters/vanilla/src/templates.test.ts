@@ -71,6 +71,13 @@ describe("the template kit", () => {
     }
   });
 
+  it("supplies visible button boundaries, focus, and a scrollable failure notice", () => {
+    const css = template("panel");
+    expect(css).toContain(".oc-root .oc-btn:focus-visible");
+    expect(css).toMatch(/\.oc-root \.oc-notice \{[^}]*max-height:/u);
+    expect(css).toMatch(/\.oc-root \.oc-btn \{[^}]*border: 1px solid/u);
+  });
+
   it("pairs every panel radius with a superellipse, including pseudo-elements", () => {
     const css = template("panel");
     expect(css).toContain("border-radius:");
