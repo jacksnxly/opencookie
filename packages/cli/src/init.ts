@@ -241,9 +241,9 @@ function demoScriptAssetPath(framework: SupportedFramework): string {
 }
 
 const currentLoaderIntegrity =
-  "sha384-hnBJvzi3Ay4MUnHpQuNcCh2aJhN8yxY4aO7+5dvlZW/5LMpDQW0ov2cAOatx6tjU";
+  "sha384-SeTAY5ZpQt/m8ioqivsLNFW9sJSwARV7RZhTCgV9ltVhS0pVGbfO0BF2RPk0ghni";
 const plainCdnBootstrapScript =
-  '<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.3/dist/auto.iife.js" integrity="sha384-hnBJvzi3Ay4MUnHpQuNcCh2aJhN8yxY4aO7+5dvlZW/5LMpDQW0ov2cAOatx6tjU" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>';
+  '<script defer src="https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.3/dist/auto.iife.js" integrity="sha384-SeTAY5ZpQt/m8ioqivsLNFW9sJSwARV7RZhTCgV9ltVhS0pVGbfO0BF2RPk0ghni" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>';
 
 // A published 0.4.9 run could stop after the snippet, before the page edit.
 // Keep only a complete generated starter with a known published loader pin.
