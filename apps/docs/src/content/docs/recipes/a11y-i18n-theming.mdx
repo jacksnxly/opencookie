@@ -133,11 +133,6 @@ Override semantic `--oc-*` CSS custom properties at the `.oc-root` boundary. Col
 
 Three more tokens sit on the same zero-specificity rule. `--oc-radius` is the card corner (12px). `--oc-border` is a 1px hairline mixed from `--oc-ink`. `--oc-shadow` is one blurred drop shadow mixed from `--oc-ink`.
 
-The four examples on the OpenCookie site use these seven published tokens:
-`--oc-paper`, `--oc-ink`, `--oc-muted`, `--oc-accent`, `--oc-border`,
-`--oc-radius`, and `--oc-shadow`. Their stylesheet uses the paper colour for
-choice-button text and mixes ink and paper for the Settings button.
-
 A site can name links for the banner, such as the privacy notice and the imprint, with `links` on `bootstrapOpenCookie`, `mountOpenCookie`, or the browser binding's `mount()`. Each entry is `{ href, label }`. They render in that order inside `<nav class="oc-bar-links">`, one `<a class="oc-link">` each. There is no row when the list is empty. An address is accepted only when, trimmed, it is a site path (`/privacy`, not `//other.example`), a fragment (`#privacy`), or an absolute `http:` or `https:` URL. Anything else, a blank label, or an address that contains a backslash or a control character, is refused before the banner mounts. The drop-in does not read links from attributes.
 
 Purpose choices stay `<input type="checkbox">`, with the same name, value, role and labelling. The default draws each one as a switch: a track and a knob, accent when checked, a distinct indeterminate state for a category, and dimmed when a restriction disables it. Under `forced-colors: active` it falls back to the native checkbox. A category row (`.oc-purpose.oc-category`) has no border and a bold label. A category whose only purpose uses the same label is not repeated as a heading; the purpose row stands for it.

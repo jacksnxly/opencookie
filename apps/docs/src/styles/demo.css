@@ -502,4 +502,17 @@ body:has([data-stage]) > [data-oc-reserve] {
   .demo-pair .demo-name {
     grid-area: name;
   }
+
+  /* Below the two label lines, over the low end of the chart. */
+  .demo-visit {
+    top: 3.9rem;
+    right: auto;
+    left: var(--panel-padding);
+  }
+}
+
+@media (width < 23rem) {
+  [data-demo="marketing"] [data-draw] strong {
+    font-size: 1.15rem;
+  }
 }
