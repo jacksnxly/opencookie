@@ -406,6 +406,21 @@ describe.each([
       );
     });
 
+    it("ignores the package name in unrelated settings", async () => {
+      const setting = `vite: { ssr: { noExternal: ["@opencookie-dev/${framework}"] } },`;
+      for (const source of [
+        config(`${key}: [${others}],\n  ${setting}`),
+        config(setting),
+      ]) {
+        const fixture = fixtureFor(source);
+        await initializeProject(fixture.ports, options);
+        expect(fixture.files.get(path)).toContain(entry);
+        await expect(
+          initializeProject(fixture.ports, options),
+        ).resolves.toMatchObject({ status: "unchanged" });
+      }
+    });
+
     it("accepts a quoted property name", async () => {
       const fixture = fixtureFor(config(`"${key}": [${others}],`));
       await initializeProject(fixture.ports, options);
