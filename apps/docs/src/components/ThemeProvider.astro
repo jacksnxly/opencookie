@@ -6,6 +6,7 @@
     } catch {
       // The system preference also applies when storage is unavailable.
     }
+    document.documentElement.dataset.themePreference = saved === "light" || saved === "dark" ? saved : "auto";
     document.documentElement.dataset.theme = saved === "light" || saved === "dark"
       ? saved
       : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";

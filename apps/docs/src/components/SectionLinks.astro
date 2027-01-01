@@ -1,6 +1,8 @@
 ---
 import { repositoryUrl } from "../site";
 
+const { origin = "" } = Astro.props;
+
 const links = [
   ["Guides", "/getting-started/"],
   ["Recipes", "/recipes/pre-consent-blocking/"],
@@ -10,5 +12,5 @@ const links = [
 ---
 
 <ul class="docs-section-links" role="list">
-  {links.map(([label, href]) => <li><a href={href}>{label}</a></li>)}
+  {links.map(([label, href]) => <li><a href={href.startsWith("/") ? origin + href : href}>{label}</a></li>)}
 </ul>

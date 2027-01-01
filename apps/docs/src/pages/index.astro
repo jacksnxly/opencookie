@@ -1,15 +1,13 @@
 ---
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
-import { CONSENT_RECORD_SCHEMA_VERSION } from "@opencookie-dev/core";
-import DemoPanel from "../components/DemoPanel.astro";
-import { demonstrations, options, storageKey } from "../start/options";
+import DemoStage from "../components/DemoStage.astro";
+import { installCommand } from "../start/install";
 import { renderWindowPreview } from "../start/window-preview";
 import "../styles/window.css";
 import "../styles/start.css";
 
 const title = "Asleep until yes.";
 const description = "OpenCookie is an open-source cookie window that really blocks. Try it: this page's own video, map, statistics and ad wait for your answer.";
-const command = "npx opencookie@0.4.9 init";
 const frameworks = [
   ["HTML", "plain-html"],
   ["React", "react-vite"],
@@ -31,10 +29,7 @@ const files = [
   [".opencookie/snippet.html", "The same block, to copy into other pages"],
   [".opencookie-init.json", "A record of the installation"],
 ];
-const [preview, reserve] = await Promise.all([
-  renderWindowPreview(),
-  renderWindowPreview(options.copy),
-]);
+const preview = await renderWindowPreview();
 ---
 
 <StarlightPage hasSidebar={false} frontmatter={{ title, description, tableOfContents: false, prev: false, next: false }}>
@@ -44,56 +39,7 @@ const [preview, reserve] = await Promise.all([
         <h1 id="_top">{title}</h1>
         <p>{description}</p>
       </div>
-      <div data-stage>
-        <script define:vars={{ storageKey, schemaVersion: CONSENT_RECORD_SCHEMA_VERSION }}>
-          try {
-            // This hint only reserves the compact layout. The window reads and validates the answer.
-            const stored = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-            const expiresAt = stored?.record?.expiresAt;
-            if (
-              stored?.schemaVersion === schemaVersion &&
-              !Object.hasOwn(stored, "pendingGrant") &&
-              Number.isSafeInteger(expiresAt) &&
-              expiresAt > Date.now()
-            )
-              document.currentScript.parentElement.setAttribute("data-returning", "");
-          } catch {
-            // Malformed or unavailable storage gets the first-visit layout.
-          }
-        </script>
-        <div class="demo-consent">
-          <div class="demo-label demo-essential">
-            <span>Your site</span>
-            <span class="demo-status">always on</span>
-          </div>
-          <noscript><p class="demo-no-script">Needs JavaScript. Nothing was loaded.</p></noscript>
-          <div class="demo-choice">
-            <p class="demo-score"><span data-count="0">0</span><small>of 4 awake</small></p>
-            <div data-window>
-              <div class="oc-root demo-window-reserve" inert aria-hidden="true" set:html={reserve} />
-            </div>
-            <div class="demo-done">
-              <p>Change your mind at any time.</p>
-              <p class="demo-decision" role="status" data-decision-status></p>
-              <div class="demo-controls">
-                <button class="docs-button" type="button" data-oc-open-preferences>
-                  <span data-choose-label>Choose</span><span data-change-label>Change choice</span>
-                </button>
-                <button class="docs-button start-secondary" type="button" data-start-over>Start over</button>
-              </div>
-              <p class="reset-status" role="status" data-reset-status></p>
-            </div>
-          </div>
-        </div>
-        <DemoPanel demo="video" />
-        <div class="demo-right">
-          <DemoPanel demo="map" />
-          <div class="demo-pair">
-            <DemoPanel demo="statistics" />
-            <DemoPanel demo="marketing" />
-          </div>
-        </div>
-      </div>
+      <DemoStage />
     </section>
 
     <section class="start-section" aria-labelledby="install-title">
@@ -101,8 +47,8 @@ const [preview, reserve] = await Promise.all([
         <h2 id="install-title">One command to install.</h2>
         <p>It finds your framework and adds the window. Run it again on a complete installation and no files change.</p>
       </div>
-      <div class="install-command">
-        <code data-install-command>{command}</code>
+      <div class="install-command" data-command-block>
+        <code data-install-command>{installCommand}</code>
         <button class="docs-button" data-copy-command type="button">Copy</button>
         <span class="sr-only" role="status" data-copy-status></span>
       </div>
@@ -120,7 +66,7 @@ const [preview, reserve] = await Promise.all([
         {looks.map(([look, name, alt]) => (
           <figure>
             <div class="window-look" data-look={look} role="img" aria-label={alt}>
-              <div class="oc-root" inert aria-hidden="true" set:html={preview} />
+              <div class="oc-root" inert aria-hidden="true" set:html={preview.markup} />
             </div>
             <figcaption>{name}</figcaption>
           </figure>
@@ -138,11 +84,4 @@ const [preview, reserve] = await Promise.all([
       </ul>
     </section>
   </div>
-
-  {Object.entries(demonstrations).map(([id, demo]) => (
-    <script is:inline type="text/plain" data-src={`/demo/${demo.file}`} data-oc-resource={`${id}-file`} data-oc-category={id}></script>
-  ))}
 </StarlightPage>
-<script>
-  import "../start/client";
-</script>

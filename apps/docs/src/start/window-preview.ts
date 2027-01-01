@@ -33,7 +33,10 @@ export async function renderWindowPreview(copy = sampleCopy) {
         element.removeAttribute("id");
         element.removeAttribute("data-oc-action");
       }
-      return bar.outerHTML;
+      const style = window.document.querySelector("style[data-opencookie]");
+      if (!style?.textContent)
+        throw new Error("The runtime did not render preview styles.");
+      return { markup: bar.outerHTML, css: style.textContent };
     } finally {
       mounted.destroy();
     }
