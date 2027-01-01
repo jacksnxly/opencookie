@@ -318,7 +318,6 @@ interface PlainHtmlAssets {
   readonly files: readonly GeneratedFile[];
   readonly markup: string;
   readonly selfHosted: boolean;
-  readonly bundle?: VanillaBrowserAsset;
 }
 
 async function plainHtmlAssets(
@@ -377,7 +376,6 @@ async function plainHtmlAssets(
       .filter(Boolean)
       .join("\n"),
     selfHosted: true,
-    bundle: asset,
   };
 }
 
@@ -3255,6 +3253,11 @@ function assertNoOtherIntegration(
   }
 }
 
+const astroClient = 'openCookie({ entrypoint: "/src/opencookie.client.ts" })';
+// Give every Astro page the same CSS before
+// ClientRouter swaps heads, independently of the once-only browser module.
+const astroGroup = `${astroClient}, { name: "opencookie:styles", hooks: { "astro:config:setup"({ injectScript }) { injectScript("page-ssr", 'import "/src/opencookie.styles.js";'); } } }`;
+
 function configListWiring(
   path: string,
   content: string,
@@ -3263,7 +3266,9 @@ function configListWiring(
   const astro = framework === "astro";
   const key = astro ? "integrations" : "modules";
   const entry = astro
-    ? 'openCookie({ entrypoint: "/src/opencookie.client.ts" })'
+    ? content.includes(astroClient) && !content.includes(astroGroup)
+      ? astroClient
+      : astroGroup
     : '["@opencookie-dev/nuxt", { storeModule: "~~/opencookie-store" }]';
   const generatedProperty = `${key}: [${entry}]`;
   const importLine = 'import openCookie from "@opencookie-dev/astro";';
@@ -3313,7 +3318,8 @@ function configListWiring(
         !owned ||
         !configRange ||
         !rangeContains(configRange, owned.start, owned.end) ||
-        source.slice(owned.start, owned.end) !== item
+        source.slice(owned.start, owned.end) !==
+          (astro && !wholeProperty ? astroClient : item)
       )
         return false;
       const importRange = ranges.get("import");
@@ -3641,19 +3647,17 @@ async function writtenIntegration(
   path: string,
   recorded: ReadonlySet<string>,
 ) {
-  if (!(await fs.exists(path))) {
-    if (recorded.size === 0) return undefined;
-    return {
-      template: "default" as const,
-      local: recorded.has("vendor/opencookie/auto.iife.js"),
-    };
-  }
-  const text = await fs.readFile(path);
+  const text = (await fs.exists(path)) ? await fs.readFile(path) : undefined;
+  if (text === undefined && !recorded.size) return undefined;
   const match =
-    /\/(?:templates|vendor\/opencookie)\/(panel|soft|minimal)\.css/u.exec(text);
+    /\/(?:templates|vendor\/opencookie)\/(panel|soft|minimal)\.css/u.exec(
+      text ?? "",
+    );
   return {
     template: match ? parseTemplate(match[1]) : ("default" as const),
-    local: text.includes('src="/vendor/opencookie/auto.iife.js"'),
+    local:
+      text?.includes('src="/vendor/opencookie/auto.iife.js"') ??
+      recorded.has("vendor/opencookie/auto.iife.js"),
   };
 }
 
@@ -3664,20 +3668,21 @@ function styledIntegration(
 ): readonly GeneratedFile[] {
   const [entry, ...rest] = files;
   const line = templateImport(template);
-  if (!entry || !line) return files;
+  if (!entry) return files;
+  if (framework === "astro")
+    return [
+      { path: "src/opencookie.styles.ts", content: line + "\n" },
+      { ...entry, path: "src/opencookie.start.ts" },
+      { path: entry.path, content: 'void import("./opencookie.start");\n' },
+      ...rest,
+    ];
+  if (!line) return files;
   // Keep the client directive first and stay inside Svelte's script.
   const styled = {
     ...entry,
     content: entry.content.replace(/^( *)import /mu, `$1${line}\n$1import `),
   };
-  if (framework !== "astro") return [styled, ...rest];
-  // Astro's injected page script has no owning page for static CSS.
-  // Vite preloads the stylesheet when it imports the starter chunk.
-  return [
-    { ...styled, path: "src/opencookie.start.ts" },
-    { path: entry.path, content: 'void import("./opencookie.start");\n' },
-    ...rest,
-  ];
+  return [styled, ...rest];
 }
 
 /** Builds an initialization plan without changing the project. @public */
@@ -3709,12 +3714,16 @@ async function prepareInitialization(
   const plain = framework === "plain-html";
   const bundled = plain ? [] : await integrationFiles(framework, fileSystem);
   const entry = bundled[0]?.path ?? ".opencookie/snippet.html";
-  const starter =
-    framework === "astro" &&
-    (await fileSystem.exists("src/opencookie.start.ts"))
-      ? "src/opencookie.start.ts"
-      : entry;
   const recorded = await earlierGeneratedFiles(fileSystem);
+  const styles = "src/opencookie.styles.ts";
+  const oldAstro =
+    framework === "astro" && recorded.has(entry) && !recorded.has(styles);
+  let starter = entry;
+  if (framework === "astro") {
+    if (!oldAstro || (await fileSystem.exists(styles))) starter = styles;
+    else if (recorded.has("src/opencookie.start.ts"))
+      starter = "src/opencookie.start.ts";
+  }
   const previous = await writtenIntegration(fileSystem, starter, recorded);
   if (plain && options.selfHost === true && previous?.local === false) {
     throw new CliConflictError(
@@ -3730,7 +3739,10 @@ async function prepareInitialization(
   if (selected === undefined) return undefined;
   const template = parseTemplate(selected);
   const resolvedPlainAssets = plain
-    ? await plainHtmlAssets({ ...options, selfHost: local }, template)
+    ? await plainHtmlAssets(
+        { ...options, selfHost: local },
+        local && recorded.size ? "default" : template,
+      )
     : undefined;
   const packages = frameworkPackages[framework];
   const common: GeneratedFile[] =
@@ -3752,7 +3764,9 @@ async function prepareInitialization(
         ];
   const integration = plain
     ? await integrationFiles(framework, fileSystem, resolvedPlainAssets)
-    : styledIntegration(bundled, framework, template);
+    : oldAstro
+      ? bundled
+      : styledIntegration(bundled, framework, template);
   const wiring = await wiringChanges(
     framework,
     fileSystem,
@@ -3770,9 +3784,20 @@ async function prepareInitialization(
   }
   // Write the choice before shared files so a retry can recover it.
   const generated = [...integration, ...common, ...wiring.files];
+  // The stylesheet is editable and may be removed. Earlier records that
+  // listed one retain that original path even after a manual switch.
+  const earlierAssets = [...recorded].filter(
+    (path) =>
+      (plain &&
+        /^vendor\/opencookie\/(?:panel|soft|minimal)\.css$/u.test(path)) ||
+      (oldAstro && path === "src/opencookie.start.ts"),
+  );
   const generatedPaths = [
     ...new Set([
-      ...generated.map((file) => file.path),
+      ...generated
+        .map((file) => file.path)
+        .filter((path) => !path.endsWith(".css")),
+      ...earlierAssets,
       ...(wiring.managedPaths ?? []),
     ]),
   ].sort();
@@ -3815,9 +3840,8 @@ async function prepareInitialization(
   return {
     plan,
     template,
-    entry: integration[0]?.path ?? entry,
     recorded,
-    assets: resolvedPlainAssets,
+    retainedEntry: !recorded.size && previous && !plain ? entry : undefined,
   };
 }
 
@@ -3874,7 +3898,7 @@ async function initializeProjectWhileLocked(
     options.yes ? undefined : ports.chooseTemplate,
   );
   if (!prepared) return { status: "cancelled" };
-  const { plan, template, entry, assets } = prepared;
+  const { plan, template } = prepared;
   const missing: GeneratedFile[] = [];
   const conflicts: string[] = [];
   // Files an earlier init created belong to the operator from then on: the
@@ -3933,27 +3957,12 @@ async function initializeProjectWhileLocked(
     step.startsWith("Kept your own wiring in "),
   );
   if (missing.length === 0 && plan.edits.length === 0) {
-    if (notice) ports.writeLine(notice);
-    ports.writeLine("OpenCookie is already initialized. No files changed.");
-    if (options.template !== undefined) {
-      const requested = parseTemplate(options.template);
-      const line = assets
-        ? (await plainStyle(requested, assets.bootstrapSource, assets.bundle))
-            .link
-        : templateImport(requested);
-      const target = assets ? "index.html" : entry;
-      const replace = template !== "default";
-      const what = assets ? "stylesheet link" : "template import";
-      if (assets?.selfHosted && line && requested !== template)
-        ports.writeLine(
-          `Copy templates/${requested}.css from the installed vanilla package to vendor/opencookie/ first.`,
-        );
-      ports.writeLine(
-        line
-          ? `To use ${requested}, ${replace ? `replace the ${what} with` : "add"} ${line} in ${target}.`
-          : `For default, remove the template import or link in ${target}.`,
-      );
-    }
+    if (notice && options.template === undefined) ports.writeLine(notice);
+    ports.writeLine(
+      options.template === undefined
+        ? "OpenCookie is already initialized. No files changed."
+        : `Template: ${template}. To switch, see https://docs.opencookie.dev/recipes/a11y-i18n-theming/#choose-a-window`,
+    );
     for (const step of plan.nextSteps)
       if (step.startsWith("Pages in ")) ports.writeLine(`Next: ${step}`);
     return { framework: plan.framework, status: "unchanged" };
@@ -4032,11 +4041,16 @@ async function initializeProjectWhileLocked(
   ports.writeLine(
     `OpenCookie initialized for ${frameworkLabels[plan.framework]}.`,
   );
-  const target = assets ? "index.html and .opencookie/snippet.html" : entry;
-  const change = assets ? "stylesheet link" : "CSS import";
-  ports.writeLine(
-    `Template: ${template}. To switch, ${template === "default" ? "add" : "replace"} the ${change} in ${target}.`,
-  );
+  const manual = prepared.retainedEntry;
+  const requested = options.template;
+  if (manual && requested && requested !== template) {
+    const line = templateImport(requested);
+    ports.writeLine(
+      line
+        ? `To use ${requested}, add ${line} in ${manual}.`
+        : `For default, remove the template import in ${manual}.`,
+    );
+  } else ports.writeLine(`Template: ${template}.`);
   for (const nextStep of plan.nextSteps)
     ports.writeLine(nextStep === notice ? nextStep : `Next: ${nextStep}`);
   return { framework: plan.framework, status: "initialized" };

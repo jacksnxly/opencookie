@@ -376,7 +376,7 @@ describe.each([
     framework: "astro",
     define: "defineConfig",
     key: "integrations",
-    entry: 'openCookie({ entrypoint: "/src/opencookie.client.ts" })',
+    entry: `openCookie({ entrypoint: "/src/opencookie.client.ts" }), { name: "opencookie:styles", hooks: { "astro:config:setup"({ injectScript }) { injectScript("page-ssr", 'import "/src/opencookie.styles.js";'); } } }`,
     others: "react(), sitemap()",
     imports: 'import { defineConfig } from "astro/config";\n',
     addedImport:

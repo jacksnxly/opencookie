@@ -38,20 +38,19 @@ export async function plainStyle(
 ) {
   if (template === "default") return { files: [], link: "" };
   const path = `vendor/opencookie/${template}.css`;
-  const files = [];
-  let href: string;
-  let checksum: string;
-  if (local) {
-    if (!local.loadStylesheet)
-      throw new Error("Provide loadStylesheet with the browser bundle for self-hosted templates, or choose default.");
-    const content = await local.loadStylesheet(template);
-    files.push({ path, content });
-    href = "/" + path;
-    checksum = `sha384-${createHash("sha384").update(content, "utf8").digest("base64")}`;
-  } else {
-    href = new URL(`../templates/${template}.css`, source).href;
-    checksum = integrity[template];
-  }
+  const content = await local?.loadStylesheet?.(template);
+  if (local && content === undefined)
+    throw new Error(
+      "Provide loadStylesheet for self-hosted templates or choose default.",
+    );
+  const files = content === undefined ? [] : [{ path, content }];
+  const href = local
+    ? "/" + path
+    : new URL(`../templates/${template}.css`, source).href;
+  const checksum =
+    content === undefined
+      ? integrity[template]
+      : `sha384-${createHash("sha384").update(content, "utf8").digest("base64")}`;
   const link = `<link rel="stylesheet" href="${href}" integrity="${checksum}" crossorigin="anonymous">`;
   return { files, link };
 }
