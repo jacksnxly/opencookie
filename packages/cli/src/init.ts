@@ -1721,8 +1721,19 @@ function isShadowed(
     if (
       current.type === "BlockStatement" &&
       nodeArray(current, "body").some((item) =>
-        declarationBindingNames(item).includes(name),
+        valueDeclarationBindingNames(item).includes(name),
       )
+    )
+      return true;
+    if (
+      (current.type === "CatchClause" &&
+        bindingPatternNames(childNode(current, "param")).includes(name)) ||
+      (current.type.startsWith("For") &&
+        declarationBindingNames(
+          childNode(current, "left") ?? childNode(current, "init") ?? current,
+        ).includes(name)) ||
+      (current.type === "ClassExpression" &&
+        identifierName(childNode(current, "id")) === name)
     )
       return true;
     current = parsed.parentByNode.get(current);
@@ -2816,6 +2827,65 @@ function entryHint(
   return `In ${path}, add this import once: ${line} ${entryInstructions[framework]} Resolve any name conflicts or syntax errors, then run init again.`;
 }
 
+// Only value positions can read a binding. Unknown syntax needs a manual check.
+function valueReference(
+  tree: ParsedJavaScript,
+  node: SyntaxNode,
+  parent: SyntaxNode,
+  name: string,
+): boolean {
+  if (jsxName(node) === name) {
+    if (
+      !(parent.type === "JSXOpeningElement" && !/^[a-z]/u.test(name)) &&
+      !(parent.type === "JSXMemberExpression" && parent["object"] === node)
+    )
+      return false;
+  } else {
+    if (identifierName(node) !== name) return false;
+    if (
+      parent.type === "MemberExpression" &&
+      parent["property"] === node &&
+      !parent["computed"]
+    )
+      return false;
+    if (
+      parent.type === "Property" &&
+      parent["key"] === node &&
+      !parent["computed"]
+    )
+      return false;
+    if (parent.type === "VariableDeclarator" && parent["id"] === node)
+      return false;
+    if (
+      !parent.type.endsWith("Expression") &&
+      ![
+        "Property",
+        "VariableDeclarator",
+        "ReturnStatement",
+        "ThrowStatement",
+        "SpreadElement",
+        "TemplateLiteral",
+        "JSXExpressionContainer",
+        "IfStatement",
+        "SwitchStatement",
+        "TSInstantiationExpression",
+      ].includes(parent.type)
+    )
+      return false;
+    if (parent.type.startsWith("TS") && parent["expression"] !== node)
+      return false;
+  }
+  for (
+    let scope: SyntaxNode | undefined = parent;
+    scope;
+    scope = tree.parentByNode.get(scope)
+  ) {
+    if (scope.type.startsWith("TS") && !EXPRESSION_WRAPPERS.has(scope.type))
+      return false;
+  }
+  return !isShadowed(tree, node, name);
+}
+
 // A hand edit only needs a value import and a reference outside its declaration.
 // The browser check belongs to the site owner, even when the import still has its marker.
 function usesIntegration(
@@ -2839,8 +2909,7 @@ function usesIntegration(
         local !== undefined &&
         tree.nodes.some(
           ({ node, parent }) =>
-            parent?.type !== "ImportSpecifier" &&
-            (identifierName(node) === local || jsxName(node) === local),
+            parent !== undefined && valueReference(tree, node, parent, local),
         )
       );
     });
@@ -3638,7 +3707,9 @@ export async function planInitialization(
     resolvedPlainAssets,
   );
   const entries: EntryFileSystem = fileSystem;
-  for (const { path } of wiring.edits) {
+  for (const path of wiring.edits
+    .map((edit) => edit.path)
+    .concat(wiring.manualEntry ?? [])) {
     if (await entries.hasEntryLink?.(path))
       throw new CliConflictError(
         [path],

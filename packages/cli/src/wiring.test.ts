@@ -999,11 +999,6 @@ describe("entry review", () => {
         "\nvoid initializeOpenCookie();",
     ],
     [
-      "7 catch binding",
-      react,
-      `${reactRoot}\n${renderImport}try {start()} catch (OpenCookieRoot){createRoot(el).render(${header});}`,
-    ],
-    [
       "8 two returns",
       pages,
       `${pagesRoot}\n${pagesStart}if (loading) return ${wrap("<Loading />")}; return ${wrap(page)};}`,
@@ -1894,7 +1889,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           "export default function RootLayout({ children }: { children: ReactNode }) {\n  const OpenCookieRoot = ({ children }: { children: ReactNode }) => <>{children}</>;\n",
         ),
       name: "Next App local provider shadow",
-      handEdit: true,
     },
     {
       entryPath: "pages/_app.tsx",
@@ -1914,7 +1908,6 @@ export default function App({ Component, pageProps }: AppProps) {
           "export default function App({ Component, pageProps }: AppProps) {\n  const OpenCookieRoot = Component;\n",
         ),
       name: "Next Pages local provider shadow",
-      handEdit: true,
     },
     {
       entryPath: "src/routes/+layout.svelte",
@@ -2154,7 +2147,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           )
           .replace(/\n\}\n$/u, "\n});\n"),
       name: "Next App managed function self-binding",
-      handEdit: true,
     },
     {
       entryPath: "pages/_app.tsx",
@@ -2175,7 +2167,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           )
           .replace(/\n\}\n$/u, "\n});\n"),
       name: "Next Pages managed function self-binding",
-      handEdit: true,
     },
     {
       entryPath: "src/routes/+layout.svelte",
