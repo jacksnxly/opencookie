@@ -32,6 +32,7 @@ import {
   discoverPublicPackages,
   parsePackResult,
 } from "../verify-packages-workflow.mjs";
+import { PACKED_INITIALIZER } from "./dx-catalogue.mjs";
 import { isRegistryPublicationInvocation } from "./registry-guard.mjs";
 import {
   EXPECTED_DEMO_REQUEST_COUNTS,
@@ -3382,7 +3383,7 @@ export function packedInitializerArguments(definition, registryUrl) {
   return [
     "--yes",
     `--registry=${registryUrl}`,
-    "opencookie@0.4.9",
+    PACKED_INITIALIZER,
     "init",
     "--yes",
     ...(definition.id === "plain-cdn" ? ["--self-host"] : []),
