@@ -190,6 +190,32 @@
   max-height: max(45dvh, 100dvh - 6rem);
   overflow: auto;
 }
+/* Let the notice and launcher scroll together when both cannot fit. */
+@media (max-height: 28rem) {
+  .oc-root > div:has(> .oc-notice) {
+    position: fixed;
+    inset: 8px 8px auto auto;
+    max-height: calc(100dvh - 16px);
+    width: min(28rem, 100% - 16px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    overflow: auto;
+    scroll-padding: 8px;
+  }
+  .oc-root .oc-notice {
+    position: static;
+    grid-row: 1;
+    width: 100%;
+    max-height: none;
+    overflow: visible;
+  }
+  .oc-root .oc-launcher {
+    position: static;
+    justify-self: end;
+    margin: 4px;
+  }
+}
 .oc-root .oc-alert::before {
   color: var(--oc-on-accent);
   flex-basis: max(24px, 1.5rem);
