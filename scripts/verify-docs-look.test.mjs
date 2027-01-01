@@ -103,7 +103,7 @@ ${demos.map((name) => '<div data-demo="' + name + '" data-state="asleep"></div>'
 <canvas width="10" height="10"></canvas></div>
 <section class="start-section"><pre tabindex="0"><code>Long line inside its own box: ${"a".repeat(150)}</code></pre></section>
 ${fault.html ?? ""}</main>
-<dialog id="search" aria-label="Search"><input type="text" aria-label="Search"><a hidden href="/nuxt/">Nuxt</a></dialog>
+<dialog id="search" aria-label="Search"><input type="text" aria-label="Search"><a hidden href="/nuxt/">Nuxt</a><button id="more" hidden>Load more</button></dialog>
 <dialog data-menu aria-label="Menu"><nav>${["Guides", "Recipes", "Reference", "GitHub", "Nuxt"].map((name) => '<a href="/">' + name + "</a>").join("")}</nav></dialog>
 <dialog id="panel" class="oc-panel" aria-label="Settings"><p class="oc-meta" hidden>Privacy choices</p><fieldset><legend>Privacy choices</legend></fieldset><button class="oc-btn" data-oc-action="withdraw">Withdraw</button></dialog>
 <script>
@@ -116,7 +116,7 @@ import '/_astro/index.astro_astro_type_script.fixture.js';
 const $=s=>document.querySelector(s);
 const search=$('#search');
 $('[data-search-button]').onclick=()=>search.showModal();
-search.querySelector('input').oninput=()=>search.querySelector('a').hidden=false;
+search.querySelector('input').oninput=()=>search.querySelector('a').hidden=$('#more').hidden=false;
 document.addEventListener('keydown',e=>{
  if(e.key==='/'||e.ctrlKey&&e.key==='k'){e.preventDefault();search.showModal()}
  const menu=$('[data-menu]');
@@ -326,6 +326,26 @@ for (const [name, width, fault, detail, examine] of [
     { css: "#settings{corner-shape:superellipse(1.3)}" },
     /button corner 17\.6px superellipse\(1\.3\) should be 17\.6px superellipse\(1\.5\), #settings/,
     boxes,
+  ],
+  [
+    "one odd button corner",
+    390,
+    { css: "#settings{border-top-right-radius:8px}" },
+    /button corner 17\.6px 8px 17\.6px 17\.6px superellipse\(1\.5\) should be 17\.6px superellipse\(1\.5\), #settings/,
+    boxes,
+  ],
+  [
+    "button among the search results",
+    390,
+    { css: "#more{border-radius:3px}" },
+    /button corner 3px .*, #more/,
+    async (page) => {
+      const found = [];
+      await check.search(page, null, async () => {
+        found.push(...(await boxes(page)));
+      });
+      return found;
+    },
   ],
   [
     "decision line",

@@ -91,14 +91,16 @@ export async function inspectBoxes(page) {
         !e.closest(".window-look") &&
         box.height
       ) {
-        const radius = parseFloat(style.borderTopLeftRadius);
         const wanted = Math.min(20, box.height * 0.4);
+        const radii = corners.map((corner) =>
+          parseFloat(style.getPropertyValue("border-" + corner + "-radius")),
+        );
         if (
-          Math.abs(radius - wanted) > 0.75 ||
+          radii.some((radius) => Math.abs(radius - wanted) > 0.75) ||
           style.cornerShape !== "superellipse(1.5)"
         )
           issues.push(
-            `button corner ${style.borderTopLeftRadius} ${style.cornerShape} should be ${wanted.toFixed(1)}px superellipse(1.5), ${selector(e)}`,
+            `button corner ${style.borderRadius} ${style.cornerShape} should be ${wanted.toFixed(1)}px superellipse(1.5), ${selector(e)}`,
           );
       }
       for (const pseudo of ["::before", "::after", "::backdrop"]) {
@@ -855,6 +857,21 @@ export async function search(page, shortcut, inspect) {
       ))
   )
     issues.push("keyboard missing Nuxt result, [data-search-button]");
+  if (inspect) {
+    // A common word has more results than the first five.
+    await input.fill("consent");
+    if (
+      await page
+        .getByRole("button", { name: /load more/iu })
+        .waitFor({ timeout: 3000 })
+        .then(
+          () => true,
+          () => false,
+        )
+    )
+      await inspect("search results");
+    else issues.push("search lacks its Load more button, [data-search-button]");
+  }
   await page.keyboard.press("Escape");
   await input.waitFor({ state: "hidden" });
   if (!(await button.evaluate((e) => e === document.activeElement)))
