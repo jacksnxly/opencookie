@@ -117,15 +117,32 @@ export async function auditBuiltRoutes(
       const page = await context.newPage();
       const network = await check.watch(page, "light", origin, issues);
       for (const url of unsampled) {
+        await page.setViewportSize({ width: 390, height: 900 });
         const response = await page.goto(origin + url);
         if (response.status() !== 200) {
           issues.push(`${url}: HTTP ${response.status()}`);
           continue;
         }
-        await check.idle(page);
-        const result = await check.inspectBoxes(page);
-        roundings += result.roundings;
-        issues.push(...result.issues.map((finding) => `${url}: ${finding}`));
+        for (const [mode, width] of [
+          ["light", 390],
+          ["dark", 390],
+          ["dark", 320],
+          ["light", 320],
+        ]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.emulateMedia({ colorScheme: mode });
+          await page.evaluate((theme) => {
+            document.documentElement.dataset.theme = theme;
+          }, mode);
+          await check.idle(page);
+          const result = await check.inspectBoxes(page);
+          roundings += result.roundings;
+          issues.push(
+            ...result.issues.map(
+              (finding) => `${url} ${mode} ${width}: ${finding}`,
+            ),
+          );
+        }
       }
       network.report();
     } finally {
@@ -209,12 +226,18 @@ export async function visit(browser, origin, kind, mode, width, shots) {
   async function choose(page, files, accept) {
     const label = accept ? "Accept" : "Reject";
     const before = await check.stage(page);
+    const middle = ".demo-consent";
+    const middleBefore = width === 960 ? await check.stage(page, middle) : null;
     if (accept) await check.choice(page, true).click();
     else await run("keyboard Reject", () => check.rejectByKey(page));
     await check.idle(page);
     await page.waitForLoadState("networkidle");
     const compact = width < 960;
     await run("jump " + label, () => check.jump(page, before, compact));
+    if (width === 960)
+      await run("jump middle " + label, () =>
+        check.jump(page, middleBefore, false, middle),
+      );
     await run("decision " + label, () =>
       check.decisionCopy(
         page,
@@ -234,6 +257,10 @@ export async function visit(browser, origin, kind, mode, width, shots) {
       );
     } else await restore();
     if (accept) {
+      if (returning && mode === "light")
+        await run("late demo failures", () =>
+          check.lateDemoFailures(page, files),
+        );
       await run("demo withdraw", () => check.settings(page, null, true));
       await reload(page, files, false, "withdraw reload");
     }
@@ -303,8 +330,9 @@ export async function visit(browser, origin, kind, mode, width, shots) {
         await page.waitForLoadState("networkidle");
         if (!(await check.choice(page, true).isVisible())) return;
         await check.choice(page, true).click();
-        await check.idle(page);
-        await page.waitForLoadState("networkidle");
+        await page
+          .locator('[data-demo="video"][data-state="running"]')
+          .waitFor();
         await run("motion film", () => check.motion(page, true));
       });
     if (interactive)
