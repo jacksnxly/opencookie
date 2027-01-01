@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { PathOutsideProjectError } from "./project-paths.js";
 import { parseTemplate, type Template } from "./templates.js";
+import { loadInstalledVanillaBrowserAsset } from "./vanilla-assets.js";
 import { initializeProject } from "./init.js";
 import { createNodeCliPorts, createNodeFileSystem } from "./node.js";
 import { runFindingsCommand } from "./findings-command.js";
@@ -16,10 +17,6 @@ import { startOperatorConsole } from "./serve-node.js";
 import { projectDirectory } from "./flags.js";
 import { runSitesCommand, selectSite } from "./sites-command.js";
 import { terminalSafe } from "./terminal-text.js";
-
-function resolveVanillaPackageEntrypoint(): string {
-  return import.meta.resolve("@opencookie-dev/vanilla");
-}
 
 interface ParsedArguments {
   readonly help: boolean;
@@ -274,9 +271,10 @@ export async function runCli(
     process.stdout.write(`${usage()}\n`);
     return;
   }
-  const ports = createNodeCliPorts(parsed.projectRoot, {
-    vanillaPackageEntrypoint: resolveVanillaPackageEntrypoint(),
-  });
+  const ports = {
+    ...createNodeCliPorts(parsed.projectRoot),
+    loadVanillaBrowserAsset: loadInstalledVanillaBrowserAsset,
+  };
   await initializeProject(ports, {
     projectRoot: parsed.projectRoot,
     selfHost: parsed.selfHost,

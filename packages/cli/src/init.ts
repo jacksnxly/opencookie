@@ -49,6 +49,10 @@ export interface CliPorts {
 
 /** Exact installed browser bytes used by plain HTML self-hosting. @public */
 export interface VanillaBrowserAsset {
+  /** Reads a stylesheet from the same package as the bundle. @public */
+  readonly loadStylesheet?: (
+    name: Exclude<Template, "default">,
+  ) => Promise<string>;
   readonly content: string;
   readonly integrity: `sha384-${string}`;
 }
@@ -314,6 +318,7 @@ interface PlainHtmlAssets {
   readonly files: readonly GeneratedFile[];
   readonly markup: string;
   readonly selfHosted: boolean;
+  readonly bundle?: VanillaBrowserAsset;
 }
 
 async function plainHtmlAssets(
@@ -323,15 +328,12 @@ async function plainHtmlAssets(
   if (options.selfHost !== true) {
     const bootstrapSource =
       "https://cdn.jsdelivr.net/npm/@opencookie-dev/vanilla@0.7.3/dist/auto.iife.js";
-    const style = await plainStyle(template, bootstrapSource, false);
+    const style = await plainStyle(template, bootstrapSource);
     return {
       bootstrapIntegrity:
         "sha384-hnBJvzi3Ay4MUnHpQuNcCh2aJhN8yxY4aO7+5dvlZW/5LMpDQW0ov2cAOatx6tjU",
       bootstrapSource,
-      files: [
-        ...style.files,
-        { content: demoScriptAsset, path: "opencookie-demo.js" },
-      ],
+      files: [{ content: demoScriptAsset, path: "opencookie-demo.js" }],
       markup: [plainCdnBootstrapScript, style.link, plainDemoResource]
         .filter(Boolean)
         .join("\n"),
@@ -360,15 +362,12 @@ async function plainHtmlAssets(
       "The installed vanilla browser asset integrity does not match its content. Reinstall opencookie or run init without --self-host.",
     );
   }
-  const style = await plainStyle(
-    template,
-    "/vendor/opencookie/auto.iife.js",
-    true,
-  );
+  const bootstrapSource = "/vendor/opencookie/auto.iife.js";
+  const style = await plainStyle(template, bootstrapSource, asset);
   const bootstrap = `<script defer src="/vendor/opencookie/auto.iife.js" integrity="${asset.integrity}" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>`;
   return {
     bootstrapIntegrity: asset.integrity,
-    bootstrapSource: "/vendor/opencookie/auto.iife.js",
+    bootstrapSource,
     files: [
       ...style.files,
       { content: asset.content, path: "vendor/opencookie/auto.iife.js" },
@@ -378,6 +377,7 @@ async function plainHtmlAssets(
       .filter(Boolean)
       .join("\n"),
     selfHosted: true,
+    bundle: asset,
   };
 }
 
@@ -3930,13 +3930,8 @@ async function initializeProjectWhileLocked(
     if (options.template !== undefined) {
       const requested = parseTemplate(options.template);
       const line = assets
-        ? (
-            await plainStyle(
-              requested,
-              assets.bootstrapSource,
-              assets.selfHosted,
-            )
-          ).link
+        ? (await plainStyle(requested, assets.bootstrapSource, assets.bundle))
+            .link
         : templateImport(requested);
       const target = assets ? "index.html" : entry;
       ports.writeLine(

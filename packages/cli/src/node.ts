@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   chmod,
   lstat,
@@ -16,46 +16,17 @@ import { hostname } from "node:os";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { spawn } from "node:child_process";
-import { pathToFileURL } from "node:url";
 
 import type { EntryFileSystem, FileSystemPort } from "./contracts.js";
+import { loadInstalledVanillaBrowserAsset } from "./vanilla-assets.js";
 import type { Template } from "./templates.js";
 import { PathOutsideProjectError } from "./project-paths.js";
-import type { CliPorts, CommandPort, VanillaBrowserAsset } from "./init.js";
+import type { CliPorts, CommandPort } from "./init.js";
 
 /** Node-specific dependencies used by the CLI ports. @public */
 export interface NodeCliPortsOptions {
   /** Absolute package entry file path or `file:` URL. */
   readonly vanillaPackageEntrypoint?: string;
-}
-
-function vanillaPackageEntrypointUrl(entrypoint: string): URL {
-  if (isAbsolute(entrypoint)) return pathToFileURL(entrypoint);
-  const url = new URL(entrypoint);
-  if (url.protocol !== "file:") {
-    throw new Error(
-      "The installed vanilla package entrypoint must be an absolute path or file URL. Set vanillaPackageEntrypoint to the installed package entry and retry.",
-    );
-  }
-  return url;
-}
-
-async function loadInstalledVanillaBrowserAsset(
-  entrypoint: string,
-): Promise<VanillaBrowserAsset> {
-  const bytes = await readFile(
-    new URL("./auto.iife.js", vanillaPackageEntrypointUrl(entrypoint)),
-  );
-  const content = bytes.toString("utf8");
-  if (!Buffer.from(content, "utf8").equals(bytes)) {
-    throw new Error(
-      "The installed vanilla browser asset is not valid UTF-8. Reinstall opencookie or run init without --self-host.",
-    );
-  }
-  return Object.freeze({
-    content,
-    integrity: `sha384-${createHash("sha384").update(bytes).digest("base64")}`,
-  });
 }
 
 function projectPath(projectRoot: string, path: string): string {
