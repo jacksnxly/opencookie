@@ -767,8 +767,8 @@ body:has(.start-page) > [data-oc-reserve] {
 
 @media (width < 21.5rem) {
   .demo-decision {
-    font-size: 0.84375rem;
-    line-height: 1.5;
+    font-size: 0.8125rem;
+    line-height: 1.265625rem;
   }
 }
 
