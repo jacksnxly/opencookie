@@ -980,6 +980,16 @@ describe("entry discovery and manual setup", () => {
 
   it.each([
     [reactPath, reactRoot, defaultDom.replace("<App />", wrap("<App />"))],
+    [
+      vuePath,
+      pluginImport,
+      `${appImport}ready.then(()=>{const app=createApp(Site); app.use(openCookiePlugin); app.mount(el); void initializeOpenCookie();});`,
+    ],
+    [
+      pagesPath,
+      pagesRoot,
+      `export default function App({ Component, pageProps }) { if (!Component) return null; return hasLayout ? ${wrap(`{${layoutCall}}`)} : null; }`,
+    ],
     [reactPath, reactRoot, starDom.replace("<App />", wrap("<App />"))],
     [
       appPath,
@@ -1013,6 +1023,33 @@ describe("entry discovery and manual setup", () => {
   );
 
   it.each([
+    [
+      reactPath,
+      reactRoot +
+        "\n" +
+        `function start(OpenCookieRoot){root.render(${wrap("<Site />")})}`,
+    ],
+    [
+      appPath,
+      layoutRoot +
+        "\n" +
+        propsLayout.replace(
+          "{props.children}",
+          wrap("<Header title={other.children} />") + "{props.children}",
+        ),
+    ],
+    [
+      pagesPath,
+      pagesRoot +
+        "\n" +
+        `export default function App(){ const sample=${wrap("<Page />")}; return <Other/>; }`,
+    ],
+    [
+      vuePath,
+      pluginImport +
+        "\n" +
+        `${appImport}const app=createApp(Site); app.use(openCookiePlugin); app.mount(el); function done(initializeOpenCookie){initializeOpenCookie()}`,
+    ],
     [reactPath, defaultDom.replace("react-dom/client", "./other")],
     [reactPath, reactRoot + "\n" + defaultDom],
     [
@@ -1071,6 +1108,35 @@ describe("entry discovery and manual setup", () => {
     await initializeProject(fixture.ports, options);
     expect(fixture.files.get(entry)).toContain(wrap("\n    <App />\n  "));
     expect(fixture.files.get("index.html")).toBe(html);
+  });
+
+  it("uses the entry in index.html without a manual import after a missing-file hint", async () => {
+    const fixture = project("src/index.tsx", defaultDom);
+    const attempt = initializeProject(fixture.ports, options);
+    await expect(attempt).rejects.toThrow("index.html");
+    await expect(attempt).rejects.toThrow("src/main.tsx");
+    expect(fixture.commands).toHaveLength(0);
+    fixture.files.set("index.html", moduleScript);
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get("src/index.tsx")).toContain(reactRoot);
+    expect(fixture.files.has("src/opencookie.tsx")).toBe(true);
+    expect(fixture.files.has("src/main.tsx")).toBe(false);
+  });
+
+  it("follows a Vue module script ahead of the starter, even with more than one fallback file", async () => {
+    const path = "src/site.js";
+    const source = appImport + "createApp(Site).mount(el)";
+    const fixture = project(
+      vuePath,
+      source,
+      '<!-- <script type=module src="/src/main.ts"></script> --><script type=module src="/src/site.js"></script>',
+    );
+    fixture.files.set("src/main.js", source);
+    fixture.files.set(path, source);
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get(path)).toContain(pluginImport);
+    expect(fixture.files.get(vuePath)).toBe(source);
+    expect(fixture.files.get("src/main.js")).toBe(source);
   });
 
   it("points a nested Vue entry at src without editing a different app", async () => {
