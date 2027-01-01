@@ -64,7 +64,7 @@ it("rejects a loader pinned to the UTF-8 replacement character for one invalid b
         integrity: ("sha384-" +
           createHash("sha384")
             .update(Buffer.from("�"))
-            .digest("base64")) as const,
+            .digest("base64")) as `sha384-${string}`,
       }),
   };
   const options = {
