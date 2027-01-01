@@ -1,3 +1,5 @@
+import { posix } from "node:path";
+
 import { subset } from "semver";
 
 import type {
@@ -115,7 +117,7 @@ export async function detectPackageManager(
     const declared = declaredPackageManager(manifest.packageManager);
     if (observed.size > 0 && !observed.has(declared)) {
       throw new CliDetectionError(
-        `packageManager declares ${declared}, but ${projectRoot} contains a different package manager lockfile.`,
+        `packageManager declares ${declared}, but ${projectRoot} contains a different package manager lockfile. Make packageManager and the lockfile agree, then run init again.`,
       );
     }
     return declared;
@@ -145,6 +147,44 @@ function targetsSupportedNuxt(version: string): boolean {
   } catch {
     return false;
   }
+}
+
+async function mixedRouterAdvice(
+  fileSystem: FileSystemPort,
+  app: string,
+  pages: string,
+): Promise<string> {
+  const provider = posix.relative(pages, `${app}/opencookie-provider`);
+  const importLine = `import { OpenCookieRoot } from "${provider}";`;
+  const start = `Both Next.js routers were found in ${app}/ and ${pages}/. Init sets up one router. Move ${pages}/ out of the project, run init, move it back, then`;
+  const end =
+    "Until then the pages there show no window and optional content on them stays blocked.";
+  for (const extension of ["tsx", "jsx", "ts", "js"]) {
+    const path = `${pages}/_app.${extension}`;
+    if (await fileSystem.exists(path)) {
+      return `${start} edit ${path}. Wrap the returned page in <OpenCookieRoot>...</OpenCookieRoot> and add this import: ${importLine} ${end}`;
+    }
+  }
+  return `${start} create ${pages}/_app.tsx to wrap the page in <OpenCookieRoot>:
+${importLine}
+import type { AppProps } from "next/app";
+export default function App({ Component, pageProps }: AppProps) {
+  return <OpenCookieRoot><Component {...pageProps} /></OpenCookieRoot>;
+}
+${end}`;
+}
+
+async function htmlAdvice(fileSystem: FileSystemPort): Promise<string> {
+  let folder = "<folder with index.html>";
+  try {
+    if (await fileSystem.exists("public/index.html")) {
+      await fileSystem.readFile("public/index.html");
+      folder = "public";
+    }
+  } catch {
+    // An inaccessible public path is not a usable --cwd suggestion.
+  }
+  return `If your site has an HTML page, run init on the folder that holds it: npx opencookie init --self-host --cwd ${folder}`;
 }
 
 /** Detects one supported framework and refuses ambiguous or unsupported shapes. @public */
@@ -177,6 +217,16 @@ export async function detectFramework(
   }
 
   const candidate = candidates[0];
+  if (
+    (candidate === "react-vite" || candidate === undefined) &&
+    (dependencies["@react-router/dev"] !== undefined ||
+      (!(await fileSystem.exists("index.html")) &&
+        (await fileSystem.exists("app/root.tsx"))))
+  ) {
+    throw new CliDetectionError(
+      "Init can't set up React Router framework mode yet. For the starter, create public/index.html with <html><body></body></html> and run npx opencookie init --self-host --cwd public. Move both scripts from public/index.html into Layout in app/root.tsx before <Scripts />, change crossorigin to crossOrigin, then delete the temporary public/index.html.",
+    );
+  }
   if (candidate === "next-app") {
     const [
       hasRootAppDirectory,
@@ -233,13 +283,17 @@ export async function detectFramework(
     const hasPagesRouter = hasRootPagesRouter || hasSrcPagesRouter;
     if (hasAppRouter && hasPagesRouter) {
       throw new CliDetectionError(
-        "Both Next.js App Router and Pages Router entrypoints were found. Choose one router before initialization.",
+        await mixedRouterAdvice(
+          fileSystem,
+          hasRootAppRouter ? "app" : "src/app",
+          hasRootPagesRouter ? "pages" : "src/pages",
+        ),
       );
     }
     if (hasAppRouter) return "next-app";
     if (hasPagesRouter) return "next-pages";
     throw new CliDetectionError(
-      "Next.js is installed, but no App Router or Pages Router entrypoint was found.",
+      "Next.js is installed, but no App Router or Pages Router entrypoint was found. Run init from the directory containing app/ or pages/.",
     );
   }
 
@@ -256,6 +310,6 @@ export async function detectFramework(
   if (await fileSystem.exists("index.html")) return "plain-html";
 
   throw new CliDetectionError(
-    `No supported framework was detected in ${projectRoot}.`,
+    `No supported framework was found in ${projectRoot}. ${await htmlAdvice(fileSystem)}`,
   );
 }

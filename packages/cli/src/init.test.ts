@@ -952,11 +952,22 @@ describe("init recovery instructions", () => {
       "package.json": packageJson({ next: "latest" }),
       "app/layout.tsx":
         "export default function Layout({children}) { return <html><body>{children}</body></html> }",
+      app: "",
       pages: "",
       "pages/legacy.tsx": "export default function Page(){return null}",
     });
-    await expect(initializeProject(project.ports, options)).rejects.toThrow(
-      "create pages/_app.tsx",
+    const failure = await initializeProject(project.ports, options).catch(
+      (error: unknown) => error,
+    );
+    if (!(failure instanceof Error))
+      throw new Error("Expected mixed routers to stop init");
+    expect(failure.message).toContain("create pages/_app.tsx");
+    const app = failure.message.slice(
+      failure.message.indexOf("import { OpenCookieRoot }"),
+      failure.message.lastIndexOf("}") + 1,
+    );
+    expect(app).toContain(
+      "<OpenCookieRoot><Component {...pageProps} /></OpenCookieRoot>",
     );
     project.files.delete("pages");
     project.files.delete("pages/legacy.tsx");
@@ -966,13 +977,9 @@ describe("init recovery instructions", () => {
       "pages/legacy.tsx",
       "export default function Page(){return null}",
     );
-    project.files.set(
-      "pages/_app.tsx",
-      `import { OpenCookieRoot } from "../app/opencookie-provider";
-import type { AppProps } from "next/app";
-export default function App({ Component, pageProps }: AppProps) {
-  return <OpenCookieRoot><Component {...pageProps} /></OpenCookieRoot>;
-}`,
+    project.files.set("pages/_app.tsx", app);
+    expect(project.files.get("pages/_app.tsx")).toContain(
+      'from "../app/opencookie-provider"',
     );
     expect(project.files.get("app/layout.tsx")).toContain("<OpenCookieRoot>");
     expect(project.files.get("app/opencookie-provider.tsx")).toContain(
@@ -1014,6 +1021,10 @@ export default function App({ Component, pageProps }: AppProps) {
     expect(snippet).toContain('src="/vendor/opencookie/auto.iife.js"');
     expect(snippet).toContain('data-src="/opencookie-demo.js"');
     expect(site.files.get("index.html")).toContain(snippet?.trim());
+    if (!snippet) throw new Error("Missing script snippet");
+    const layout = `<body>${snippet.replace("crossorigin", "crossOrigin")}<Scripts /></body>`;
+    expect(layout).toContain('crossOrigin="anonymous"');
+    expect(layout).toContain("</script>\n<Scripts />");
   });
 
   it.each([
