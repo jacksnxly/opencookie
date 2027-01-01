@@ -485,7 +485,7 @@ async function validateBuild(dist, docsDist) {
   );
   assert.match(
     proof,
-    /test\(\s*"The drop-in makes no requests of its own"/u,
+    /test\(\s*"TEST-OWN-REQUESTS The drop-in makes no requests of its own"/u,
     "Missing request-count browser contract",
   );
   verifyRobots(robots, origin);
