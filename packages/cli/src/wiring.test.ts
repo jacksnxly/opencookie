@@ -1497,6 +1497,102 @@ describe("entry discovery and manual setup", () => {
     expect(fixture.commands).toHaveLength(0);
   });
 
+  const probeEntry =
+    'import { createRoot } from "react-dom/client";\nimport App from "./App.tsx";\ncreateRoot(document.getElementById("root")!).render(<App />);\n';
+  const tag = (src: string) =>
+    '<script type="module" src="' + src + '"></script>';
+  const react = (extra: string, files: Record<string, string> = {}) => ({
+    "package.json": manifest({
+      vite: "8.0.0",
+      react: "19.0.0",
+      "react-dom": "19.0.0",
+    }),
+    "index.html":
+      "<!doctype html><html><head>" +
+      extra +
+      '</head><body><div id="root"></div>' +
+      tag("/src/main.tsx") +
+      "</body></html>",
+    "src/main.tsx": probeEntry,
+    "src/App.tsx": "export default () => null;",
+    ...files,
+  });
+  const samples: [string, Record<string, string>][] = [
+    ["plain react", react("")],
+    ["external module", react(tag("https://cdn.example.com/a.js"))],
+    ["protocol-relative module", react(tag("//cdn.example.com/a.js"))],
+    ["public module", react(tag("/boot.js"), { "public/boot.js": "1" })],
+    [
+      "public subfolder",
+      react(tag("/assets/boot.js?rev=2#init"), {
+        "public/assets/boot.js": "1",
+      }),
+    ],
+    [
+      "virtual plugin module",
+      react(tag("/@vite/client") + tag("virtual:boot")),
+    ],
+    [
+      "custom public folder",
+      react(tag("/plugins/head.js"), {
+        "vite.config.mjs": 'export default { publicDir: "static" }',
+        "static/plugins/head.js": "1",
+      }),
+    ],
+    [
+      "base placeholder",
+      react(tag("%BASE_URL%/analytics/boot.js"), {
+        "public/analytics/boot.js": "1",
+      }),
+    ],
+    [
+      "local plugin module",
+      react(tag("/src/metrics.ts"), {
+        "src/metrics.ts": "console.log('metrics')",
+      }),
+    ],
+  ];
+  it.each(samples)(
+    "wires %s without replacing existing modules",
+    async (_name, files) => {
+      const fixture = fixturePorts(files);
+      await initializeProject(fixture.ports, options);
+      const entry = reactPath;
+      expect(fixture.files.get(entry)).toContain("OpenCookie");
+      for (const [path, content] of Object.entries(files)) {
+        if (path !== entry) expect(fixture.files.get(path)).toBe(content);
+      }
+    },
+  );
+
+  it("uses the configured base for the public script and named entry", async () => {
+    const fixture = project(
+      reactPath,
+      defaultDom,
+      tag("/shop/assets/boot.js") + tag("/shop/src/store"),
+    );
+    fixture.files.set(
+      "vite.config.ts",
+      'export default defineConfig({base:"/shop/"})',
+    );
+    fixture.files.set("public/assets/boot.js", "1");
+    fixture.files.set("src/store.tsx", defaultDom);
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get("src/store.tsx")).toContain(reactRoot);
+    expect(fixture.files.get(reactPath)).toBe(defaultDom);
+  });
+
+  it("stops at a missing local module alongside unrelated scripts", async () => {
+    const fixture = fixturePorts(
+      react(tag("https://example.test/a.js") + tag("/missing.js")),
+    );
+    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+      "/missing.js",
+    );
+    expect(fixture.commands).toHaveLength(0);
+    expect(fixture.files.get(reactPath)).toBe(probeEntry);
+  });
+
   it.each(["/src/missing.tsx", "/src/entry", "/../outside.tsx"])(
     "stops at a missing or inaccessible module script %s",
     async (src) => {
@@ -1513,6 +1609,25 @@ describe("entry discovery and manual setup", () => {
       expect(fixture.commands).toHaveLength(0);
     },
   );
+
+  it("keeps two real application entries ambiguous", async () => {
+    const fixture = fixturePorts(
+      react(tag("/src/second.tsx"), { "src/second.tsx": probeEntry }),
+    );
+    const before = new Map(fixture.files);
+    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+      "Choose one application entry",
+    );
+    expect(fixture.files).toEqual(before);
+  });
+
+  it("resolves a JavaScript URL to a TypeScript entry before the starter", async () => {
+    const fixture = project(reactPath, defaultDom, tag("/src/entry.js"));
+    fixture.files.set("src/entry.tsx", defaultDom);
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get("src/entry.tsx")).toContain(reactRoot);
+    expect(fixture.files.get(reactPath)).toBe(defaultDom);
+  });
 
   it("uses the first Vite extension ahead of the starter", async () => {
     const fixture = project(
