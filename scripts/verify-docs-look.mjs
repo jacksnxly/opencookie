@@ -312,6 +312,11 @@ export async function visit(browser, origin, kind, mode, width, shots) {
         if (width === 390)
           await run("keyboard menu", () => check.menu(page, opened));
         await run("keyboard settings", () => check.settings(page, opened));
+      } else if (start) {
+        // The results exist only in the open search, at every width.
+        await run("search results", () =>
+          check.search(page, null, (label) => inspect(page, label)),
+        );
       }
       if (interactive) {
         if (await check.choice(page, true).isVisible()) {

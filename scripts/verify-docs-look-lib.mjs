@@ -38,15 +38,20 @@ export async function inspectBoxes(page) {
         channels[3] !== 0
       );
     }
-    function check(e, style, pseudo = "") {
+    function check(e, style, pseudo = "", box = null) {
       const name = () => selector(e) + pseudo;
+      const width = box?.width ?? parseFloat(style.width);
+      const height = box?.height ?? parseFloat(style.height);
       for (const corner of corners) {
         const radius = style.getPropertyValue("border-" + corner + "-radius");
         if (!radius.split(" ").every((part) => parseFloat(part) > 0)) continue;
         roundings++;
         const stretched = `stretched corner ${radius}, ${name()}`;
-        if (new Set(radius.split(" ")).size > 1 && !issues.includes(stretched))
-          issues.push(stretched);
+        // A percentage is a different length on each axis unless the box is square.
+        const uneven =
+          new Set(radius.split(" ")).size > 1 ||
+          (radius.includes("%") && Math.abs(width - height) > 0.75);
+        if (uneven && !issues.includes(stretched)) issues.push(stretched);
         const shape = style.getPropertyValue("corner-" + corner + "-shape");
         const k = shape.match(/^superellipse\(([\d.]+|infinity)\)$/u)?.[1];
         if (k !== "infinity" && !(Number(k) > 1)) {
@@ -84,7 +89,7 @@ export async function inspectBoxes(page) {
           issues.push("old repeating gradient, " + selector(e));
       }
       const box = e.getBoundingClientRect();
-      if (box.width && box.height) check(e, style);
+      if (box.width && box.height) check(e, style, "", box);
       // The start page's example looks may bring their own corner.
       if (
         e.matches("button,select,.docs-button,.toggle") &&
@@ -958,25 +963,25 @@ export async function settingsCopy(page) {
 }
 
 export async function settingsCorner(page) {
-  const { card, dialog, save, answer, row } = await page.evaluate(() => {
-    const corner = (selector) => {
-      const element = document.querySelector(selector);
-      if (!element) return null;
-      const style = getComputedStyle(element);
-      return {
-        radius: style.borderRadius,
-        shape: style.getPropertyValue("corner-shape"),
-      };
-    };
+  const { card, dialog, save, answer, rows } = await page.evaluate(() => {
+    const corners = (selector) =>
+      [...document.querySelectorAll(selector)].map((element) => {
+        const style = getComputedStyle(element);
+        return {
+          radius: style.borderRadius,
+          shape: style.getPropertyValue("corner-shape"),
+        };
+      });
+    const corner = (selector) => corners(selector)[0];
     return {
       card: corner(".demo-consent"),
       dialog: corner(".oc-panel[open]"),
       save: corner(".oc-panel[open] .oc-btn"),
       answer: corner(".oc-bar .oc-btn:not(.oc-btn--dismiss)"),
-      row: corner(".oc-panel[open] .oc-purpose:not(.oc-category)"),
+      rows: corners(".oc-panel[open] .oc-purpose:not(.oc-category)"),
     };
   });
-  if (!card || !dialog || !save || !answer || !row)
+  if (!card || !dialog || !save || !answer || !rows.length)
     return [
       "settings corner needs the dialog with its rows, the .demo-consent card and the buttons of both",
     ];
@@ -993,7 +998,10 @@ export async function settingsCorner(page) {
     issues.push(
       `settings buttons ${save.radius} ${save.shape} should have the same corner as the answers ${answer.radius} ${answer.shape}, .oc-panel .oc-btn`,
     );
-  if (row.shape !== save.shape || row.radius !== save.radius)
+  const row = rows.find(
+    ({ radius, shape }) => shape !== save.shape || radius !== save.radius,
+  );
+  if (row)
     issues.push(
       `settings rows ${row.radius} ${row.shape} should have the same corner as the buttons ${save.radius} ${save.shape}, .oc-panel .oc-purpose`,
     );
