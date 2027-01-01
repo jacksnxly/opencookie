@@ -6,6 +6,7 @@ import {
   rm,
   stat,
   symlink,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import { spawn } from "node:child_process";
@@ -325,3 +326,62 @@ describe("a lock a stopped command left behind", () => {
     expect(await readFile(join(root, "state.json"), "utf8")).toBe("new");
   });
 });
+
+it.each(["file", "directory"])(
+  "1 refuses an internal %s symlink before install, then accepts a regular entry",
+  async (kind) => {
+    const base = join(process.cwd(), ".cache");
+    await mkdir(base, { recursive: true });
+    const project = await mkdtemp(join(base, "entry-"));
+    temporaryRoots.push(project);
+    const src = join(project, "src");
+    const target = join(project, "src-real");
+    await mkdir(target);
+    const script = '<script type="module" src="/src/client.tsx"></script>';
+    const source =
+      'import {createRoot} from "react-dom/client"; import App from "./App"; createRoot(el).render(<App/>);';
+    await writeFile(join(project, "index.html"), script);
+    await writeFile(
+      join(project, "package.json"),
+      JSON.stringify({ dependencies: { vite: "latest", react: "latest" } }),
+    );
+    await writeFile(join(project, "pnpm-lock.yaml"), "");
+    if (kind === "directory") await symlink(target, src, "dir");
+    else {
+      await mkdir(src);
+      await symlink("../src-real/client.tsx", join(src, "client.tsx"));
+    }
+    await writeFile(join(target, "client.tsx"), source);
+    await writeFile(
+      join(target, "App.tsx"),
+      "export default function App(){return null}",
+    );
+    const run = vi.fn(() => Promise.resolve());
+    const attempt = () =>
+      initializeProject(
+        {
+          command: { run },
+          confirm: vi.fn(() => Promise.resolve(true)),
+          fileSystem: createNodeFileSystem(project),
+          writeLine: vi.fn(),
+        },
+        { projectRoot: project, yes: true },
+      );
+    const snapshot = await readdir(project, { recursive: true });
+    await expect(attempt()).rejects.toThrow(/symbolic link/iu);
+    expect(run).not.toHaveBeenCalled();
+    expect(await readdir(project, { recursive: true })).toEqual(snapshot);
+    expect(await readFile(join(src, "client.tsx"), "utf8")).toBe(source);
+    await unlink(kind === "directory" ? src : join(src, "client.tsx"));
+    await mkdir(src, { recursive: true });
+    await writeFile(
+      join(src, "App.tsx"),
+      "export default function App(){return null}",
+    );
+    await writeFile(join(src, "client.tsx"), source);
+    await attempt();
+    expect(await readFile(join(src, "client.tsx"), "utf8")).toContain(
+      "<OpenCookieRoot>",
+    );
+  },
+);

@@ -860,6 +860,229 @@ const propsLayout =
 const defaultDom = `${clientImport}ReactDOM.createRoot(el).render(<React.StrictMode><App /></React.StrictMode>);`;
 const starDom = `import * as ReactDOM from "react-dom/client";\nconst root = ReactDOM.createRoot(el); root.render(<App />);`;
 
+const keptMessage = (path: string) =>
+  `Kept your own wiring in ${path}. Build the site and check that the window appears.`;
+
+describe("entry review", () => {
+  const react = "src/main.tsx",
+    vue = "src/main.ts",
+    app = "app/layout.tsx",
+    pages = "pages/_app.tsx";
+  const fixtureFor = (path: string, source: string) =>
+    fixturePorts({
+      "package.json": manifest(
+        path === react
+          ? { react: "latest", vite: "latest" }
+          : path === vue
+            ? { vue: "latest", vite: "latest" }
+            : { react: "latest", next: "latest" },
+      ),
+      "pnpm-lock.yaml": "",
+      ...(path === app ? { "app/page.tsx": "" } : {}),
+      [path]: source,
+    });
+  const options = { projectRoot: "/app", yes: true };
+  const marker = (line: string) =>
+    `// opencookie:init:import\n${line}\n// /opencookie:init:import\n`;
+  const assertion = "const Root = <Component>App;";
+  const tsEntry = `${appImport}${assertion}\ncreateApp(Root).mount('#app');`;
+  const layout =
+    "export default function Layout({ children }) { const [n] = useState(0); return <html><body><header>{n}</header>{children}</body></html>; }";
+  const render = `${renderImport}createRoot(el).render(<App />);`;
+  const mount = `${appImport}const app = createApp(App);\n`;
+  const layoutResult = wrap(`{${layoutCall}}`);
+  it.each([
+    [
+      "2 same-line client",
+      app,
+      '"use client"; import {useState} from "react";\n' + layout,
+      '"use client"; ',
+    ],
+    [
+      "2 trailing comment",
+      app,
+      '"use strict"; "use client" // keep\r\nimport {useState} from "react";\r\n' +
+        layout,
+      '"use strict"; "use client" // keep\r\n',
+    ],
+    [
+      "2 block comment",
+      react,
+      '"use client"; /* keep */ ' + render,
+      '"use client"; /* keep */ ',
+    ],
+    ["6 angle assertion", vue, tsEntry, assertion],
+    [
+      "10 exported root",
+      react,
+      `${renderImport}export const root = createRoot(el); root.render(<App />);`,
+      "export const root = createRoot(el);",
+    ],
+    [
+      "11 React parameter",
+      react,
+      `function preview(el,createRoot){return createRoot(el)}\n${render}`,
+      "function preview(el,createRoot){return createRoot(el)}",
+    ],
+    [
+      "11 Vue parameter",
+      vue,
+      `function preview(createApp){return createApp(Other)}\n${mount}app.mount(el);`,
+      "function preview(createApp){return createApp(Other)}",
+    ],
+    [
+      "12 exported mount",
+      vue,
+      mount + "export const vm = app.mount('#app');",
+      "export const vm = app.mount('#app');\nvoid initializeOpenCookie();",
+    ],
+    [
+      "12 saved mount",
+      vue,
+      mount + "const vm = app.mount(el);\nnext(vm)",
+      "const vm = app.mount(el);\nvoid initializeOpenCookie();\nnext(vm)",
+    ],
+  ])("edits %s once", async (_name, path, source, fragment) => {
+    const fixture = fixtureFor(path, source);
+    await initializeProject(fixture.ports, options);
+    const changed = fixture.files.get(path) ?? "";
+    expect(changed).toContain(fragment);
+    if (_name.startsWith("2 "))
+      expect(changed.startsWith(fragment + "// opencookie:init:import")).toBe(
+        true,
+      );
+    expect(changed).toContain(
+      path === vue ? ".use(openCookiePlugin)" : "<OpenCookieRoot>",
+    );
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get(path)).toBe(changed);
+    expect(fixture.ports.writeLine).not.toHaveBeenCalledWith(
+      expect.stringContaining("Kept your own"),
+    );
+  });
+  const header = wrap("<App />");
+  it.each([
+    [
+      "3 React preview",
+      react,
+      `${reactRoot}\n${renderImport}createRoot(el).render(<main data-preview={${header}}><App/></main>);`,
+    ],
+    [
+      "3 Pages preview",
+      pages,
+      `${pagesRoot}\n${pagesStart}return <main data-preview={${header}}>${page}</main>}`,
+    ],
+    [
+      "4 callback factory",
+      vue,
+      `${pluginImport}\n${appImport}function preview(createApp){createApp(App).use(openCookiePlugin).mount(el)} createApp(App).mount(el); void initializeOpenCookie();`,
+    ],
+    [
+      "5 marked getLayout",
+      pages,
+      marker(pagesRoot) + pagesWithLayout.replace(layoutCall, layoutResult),
+    ],
+    [
+      "6 edited angle assertion",
+      vue,
+      pluginImport +
+        "\n" +
+        tsEntry.replace(
+          "createApp(Root)",
+          "createApp(Root).use(openCookiePlugin)",
+        ) +
+        "\nvoid initializeOpenCookie();",
+    ],
+    [
+      "7 catch binding",
+      react,
+      `${reactRoot}\n${renderImport}try {start()} catch (OpenCookieRoot){createRoot(el).render(${header});}`,
+    ],
+    [
+      "8 two returns",
+      pages,
+      `${pagesRoot}\n${pagesStart}if (loading) return ${wrap("<Loading />")}; return ${wrap(page)};}`,
+    ],
+    [
+      "9 assigned layout",
+      app,
+      `${layoutRoot}\nexport default function Layout({children}){const doc=<html><body>${wrap("{children}")}</body></html>;return doc}`,
+    ],
+    [
+      "alias",
+      react,
+      'import { OpenCookieRoot as Shell } from "./opencookie.js";\nconst render = () => <Shell><App /></Shell>;',
+    ],
+    [
+      "aliased Vue",
+      vue,
+      'import {openCookiePlugin as plugin, initializeOpenCookie as start} from "./opencookie.js"; register(plugin); start();',
+    ],
+  ])("keeps %s and asks for a build check", async (_name, path, source) => {
+    const fixture = fixtureFor(path, source);
+    for (const status of ["initialized", "unchanged"]) {
+      expect((await initializeProject(fixture.ports, options)).status).toBe(
+        status,
+      );
+      expect(fixture.files.get(path)).toBe(source);
+      expect(fixture.ports.writeLine).toHaveBeenCalledWith(keptMessage(path));
+      expect(fixture.ports.writeLine).not.toHaveBeenCalledWith(
+        expect.stringContaining("already wired"),
+      );
+      vi.mocked(fixture.ports.writeLine).mockClear();
+    }
+    expect(fixture.commands).toHaveLength(1);
+  });
+  it.each([
+    [
+      react,
+      reactRoot + '\n// OpenCookieRoot\nconst demo="OpenCookieRoot";',
+      "OpenCookieRoot",
+      reactRoot + "\nroot.render(" + header + ");",
+    ],
+    [
+      vue,
+      'import {openCookiePlugin} from "./opencookie.js"; app.use(openCookiePlugin);',
+      "initializeOpenCookie",
+      pluginImport + "\napp.use(openCookiePlugin); initializeOpenCookie();",
+    ],
+    [
+      vue,
+      pluginImport + "\napp.use(openCookiePlugin); // initializeOpenCookie()",
+      "initializeOpenCookie",
+      pluginImport + "\napp.use(openCookiePlugin); initializeOpenCookie();",
+    ],
+    [
+      pages,
+      marker(pagesRoot) + marker(pagesRoot) + pagesWithLayout,
+      "marker",
+      pagesRoot + "\n" + pagesWithLayout.replace(layoutCall, layoutResult),
+    ],
+    [
+      pages,
+      marker(pagesRoot).replace("// /opencookie:init:import", "") +
+        pagesWithLayout,
+      "marker",
+      pagesRoot + "\n" + pagesWithLayout.replace(layoutCall, layoutResult),
+    ],
+  ])(
+    "refuses %s, names the missing part and accepts the repair for %s",
+    async (path, source, detail, corrected) => {
+      const fixture = fixtureFor(path, source);
+      const snapshot = new Map(fixture.files);
+      const attempt = initializeProject(fixture.ports, options);
+      await expect(attempt).rejects.toThrow(detail);
+      await expect(attempt).rejects.toThrow("run init again");
+      expect(fixture.commands).toHaveLength(0);
+      expect(fixture.files).toEqual(snapshot);
+      fixture.files.set(path, corrected);
+      await initializeProject(fixture.ports, options);
+      expect(fixture.files.get(path)).toBe(corrected);
+      expect(fixture.ports.writeLine).toHaveBeenCalledWith(keptMessage(path));
+    },
+  );
+});
+
 describe("entry discovery and manual setup", () => {
   const options = { projectRoot: "/app", yes: true };
   const reactPath = "src/main.tsx";
