@@ -95,6 +95,10 @@ describe("the template kit", () => {
       "border-radius: min(var(--oc-radius), var(--oc-button-height) * 0.4, 1.25rem);",
     );
     expect(button).toContain("corner-shape: superellipse(1.5);");
+    // The settings rows share the corner of the buttons below them.
+    const row = /\.oc-root \.oc-exceptions \{([^}]+)\}/u.exec(css)?.[1];
+    expect(row).toContain("border-radius: min(var(--oc-radius), 1.25rem);");
+    expect(row).toContain("corner-shape: superellipse(1.5);");
   });
 
   it("preserves every template import and only the drop-in script as side effects", () => {
