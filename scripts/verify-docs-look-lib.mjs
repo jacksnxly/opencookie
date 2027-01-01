@@ -762,7 +762,7 @@ export async function outline(page) {
   });
 }
 
-export async function tabOrder(page) {
+export async function tabOrder(page, inspectStop) {
   // The runtime puts the focus into its window when it opens. Nothing else may
   // take it. The order itself is judged from the top of the page.
   const issues = await page.evaluate(() => {
@@ -776,7 +776,8 @@ export async function tabOrder(page) {
     .locator("header a[href]:visible")
     .evaluateAll((links) => links.filter((e) => e.tabIndex >= 0).length);
   let reached = 0,
-    rejected = false;
+    rejected = false,
+    accepted = false;
   for (let i = 0; i < 60; i++) {
     await page.keyboard.press("Tab");
     const target = await page.evaluate(() => {
@@ -790,7 +791,14 @@ export async function tabOrder(page) {
     });
     if (i === 0 && target !== "skip")
       issues.push("keyboard first Tab misses skip link, " + target);
-    if (target === "body") break;
+    if (target === "body" || (i > 0 && target === "skip")) {
+      if (accepted) return issues;
+      break;
+    }
+    if (inspectStop) {
+      const issue = await inspectStop(page);
+      if (issue) issues.push(issue);
+    }
     if (
       ["skip", "header", "Reject all", "Accept all"].includes(target) &&
       !(await outline(page))
@@ -810,10 +818,16 @@ export async function tabOrder(page) {
     }
     if (target === "Accept all") {
       if (!rejected) issues.push("keyboard wrong order, Accept all");
-      return issues;
+      accepted = true;
+      if (!inspectStop) return issues;
     }
   }
-  return [...issues, "keyboard Tab misses choices, Reject all / Accept all"];
+  return [
+    ...issues,
+    accepted
+      ? "keyboard Tab did not reach the end of the page"
+      : "keyboard Tab misses choices, Reject all / Accept all",
+  ];
 }
 
 export async function rejectByKey(page) {
