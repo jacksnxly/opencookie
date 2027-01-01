@@ -1,3 +1,4 @@
+import { fstatSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -19,6 +20,7 @@ import {
   CliConflictError,
   createNodeFileSystem,
   initializeProject,
+  nodeCommandPort,
 } from "./index.js";
 
 const temporaryRoots: string[] = [];
@@ -327,7 +329,7 @@ describe("a lock a stopped command left behind", () => {
   });
 });
 
-it.each(["file", "directory"])(
+it.each(["file", "directory", "manual file", "manual directory"])(
   "1 refuses an internal %s symlink before install, then accepts a regular entry",
   async (kind) => {
     const base = join(process.cwd(), ".cache");
@@ -338,15 +340,16 @@ it.each(["file", "directory"])(
     const target = join(project, "src-real");
     await mkdir(target);
     const script = '<script type="module" src="/src/client.tsx"></script>';
-    const source =
-      'import {createRoot} from "react-dom/client"; import App from "./App"; createRoot(el).render(<App/>);';
+    const source = kind.startsWith("manual")
+      ? 'import {OpenCookieRoot as Shell} from "./opencookie.js"; render(<Shell><App/></Shell>)'
+      : 'import {createRoot} from "react-dom/client"; import App from "./App"; createRoot(el).render(<App/>);';
     await writeFile(join(project, "index.html"), script);
     await writeFile(
       join(project, "package.json"),
       JSON.stringify({ dependencies: { vite: "latest", react: "latest" } }),
     );
     await writeFile(join(project, "pnpm-lock.yaml"), "");
-    if (kind === "directory") await symlink(target, src, "dir");
+    if (kind.endsWith("directory")) await symlink(target, src, "dir");
     else {
       await mkdir(src);
       await symlink("../src-real/client.tsx", join(src, "client.tsx"));
@@ -372,7 +375,7 @@ it.each(["file", "directory"])(
     expect(run).not.toHaveBeenCalled();
     expect(await readdir(project, { recursive: true })).toEqual(snapshot);
     expect(await readFile(join(src, "client.tsx"), "utf8")).toBe(source);
-    await unlink(kind === "directory" ? src : join(src, "client.tsx"));
+    await unlink(kind.endsWith("directory") ? src : join(src, "client.tsx"));
     await mkdir(src, { recursive: true });
     await writeFile(
       join(src, "App.tsx"),
@@ -381,7 +384,44 @@ it.each(["file", "directory"])(
     await writeFile(join(src, "client.tsx"), source);
     await attempt();
     expect(await readFile(join(src, "client.tsx"), "utf8")).toContain(
-      "<OpenCookieRoot>",
+      kind.startsWith("manual") ? "<Shell>" : "<OpenCookieRoot>",
     );
+  },
+);
+
+it.skipIf(process.platform === "win32")(
+  "keeps the terminal streams and resolves on pnpm exit even with inherited child handles",
+  async () => {
+    const base = join(process.cwd(), ".cache");
+    await mkdir(base, { recursive: true });
+    const project = await mkdtemp(join(base, "runner-"));
+    temporaryRoots.push(project);
+    await writeFile(
+      join(project, "pnpm"),
+      `#!/bin/sh
+node -e 'const fs=require("node:fs");fs.writeFileSync("fds", JSON.stringify([1,2].map(fd=>fs.fstatSync(fd).ino)))'
+(sleep 2; test ! -f fds || touch helper-finished) &
+echo "pnpm approve-builds"
+exit 1
+`,
+      { mode: 0o755 },
+    );
+    const previous = process.env["PATH"];
+    vi.stubEnv("PATH", `${project}:${previous ?? ""}`);
+    try {
+      const issue = await nodeCommandPort
+        .run("pnpm", [], project)
+        .catch((e: unknown) => e);
+      if (!(issue instanceof Error)) throw new Error("expected pnpm to fail");
+      await expect
+        .soft(stat(join(project, "helper-finished")))
+        .rejects.toMatchObject({ code: "ENOENT" });
+      expect.soft(issue.message).toBe("pnpm exited with code 1.");
+      expect(await readFile(join(project, "fds"), "utf8")).toBe(
+        JSON.stringify([fstatSync(1).ino, fstatSync(2).ino]),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   },
 );

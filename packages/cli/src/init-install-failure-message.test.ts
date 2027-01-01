@@ -62,12 +62,16 @@ async function failureMessage(message: string): Promise<string> {
 describe("init's install-failure message", () => {
   it("keeps one period after a runner message that ends with one", async () => {
     const message = await failureMessage("npm exited with code 1.");
-    expect(message).toContain("npm exited with code 1. Init wrote nothing.");
+    expect(message).toContain(
+      "npm exited with code 1. Init wrote nothing itself; npm may have changed package.json and its lockfile.",
+    );
     expect(message).not.toContain("..");
   });
 
   it("adds the period after a message without one", async () => {
     const message = await failureMessage("npm error code ERESOLVE");
-    expect(message).toContain("npm error code ERESOLVE. Init wrote nothing.");
+    expect(message).toContain(
+      "npm error code ERESOLVE. Init wrote nothing itself; npm may have changed package.json and its lockfile.",
+    );
   });
 });
