@@ -852,3 +852,33 @@ export async function settingsCopy(page) {
     ? []
     : ["expected Privacy choices visible only above the toggles, .oc-panel"];
 }
+
+export async function settingsCorner(page) {
+  const { card, dialog } = await page.evaluate(() => {
+    const corner = (selector) => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
+      const style = getComputedStyle(element);
+      return {
+        radius: style.borderRadius,
+        shape: style.getPropertyValue("corner-shape"),
+      };
+    };
+    return {
+      card: corner(".demo-consent"),
+      dialog: corner(".oc-panel[open]"),
+    };
+  });
+  if (!card || !dialog)
+    return ["settings corner needs both the dialog and .demo-consent card"];
+  const issues = [];
+  if (dialog.radius !== card.radius)
+    issues.push(
+      `settings dialog radius ${dialog.radius} should match the card radius ${card.radius}, .oc-panel`,
+    );
+  if (dialog.shape !== card.shape)
+    issues.push(
+      `settings dialog shape ${dialog.shape} should match the card shape ${card.shape}, .oc-panel`,
+    );
+  return issues;
+}

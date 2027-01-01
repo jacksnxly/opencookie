@@ -73,6 +73,7 @@ h1{font-family:"Host Grotesk"}
 code{font-family:"Geist Mono"}
 [data-column],[data-title-panel]{width:min(800px,100%);font-size:17px}
 [data-stage]{height:160px}
+.demo-consent,#panel{border-radius:38.4px;corner-shape:superellipse(1.6)}
 @media(max-width:959px){[data-stage]:is([data-returning],[data-answered]){height:110px}}
 
 button,input{width:120px;height:44px;border:1px solid black;border-radius:6px;corner-shape:superellipse(1.6);background:white;color:black}
@@ -89,7 +90,7 @@ ${fault.css ?? ""}
 <button data-menu-button>Menu</button></header>
 <main id="main"><div data-title-panel><h1>Guide</h1></div>
 <div data-column><p>Text <code>code</code></p></div>
-<div data-stage>
+<div data-stage class="demo-consent">
 <div id="choices"><button id="no">Reject all</button><button id="yes">Accept all</button></div>
 <button id="settings">Settings</button>
 <button data-oc-action="dismiss">Close</button>
@@ -286,6 +287,26 @@ for (const [name, width, fault, detail, examine] of [
     async (page) => {
       await check.choice(page, false).click();
       return check.decisionCopy(page, "You said no. Nothing was loaded.");
+    },
+  ],
+  [
+    "settings corner",
+    390,
+    { css: "#panel{border-radius:26.4px}" },
+    /settings dialog radius 26.4px should match the card radius 38.4px/,
+    async (page) => {
+      await page.locator("#settings").click();
+      return check.settingsCorner(page);
+    },
+  ],
+  [
+    "settings corner shape",
+    390,
+    { css: "#panel{corner-shape:superellipse(1.3)}" },
+    /settings dialog shape superellipse\(1\.3\) should match the card shape superellipse\(1\.6\)/,
+    async (page) => {
+      await page.locator("#settings").click();
+      return check.settingsCorner(page);
     },
   ],
   [
