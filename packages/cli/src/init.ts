@@ -3123,13 +3123,15 @@ function isTypeOnlyModule(node: SyntaxNode): boolean {
 
 /**
  * Refuses a config that may already register the adapter. Before init adds its
- * entry, any mention of the package counts, since a variable can carry it into
- * the list. In a wired config, only the list and real imports count.
+ * entry, a mention of the package outside the config object counts too, since a
+ * variable can carry it into the list. Other settings never register it. In a
+ * wired config, only the list and real imports count.
  */
 function assertNoOtherIntegration(
   path: string,
   parsed: ParsedJavaScript,
   adapter: string,
+  object: SyntaxNode,
   list: SyntaxNode | undefined,
   owned: readonly SourceRange[] | undefined,
 ): void {
@@ -3149,7 +3151,10 @@ function assertNoOtherIntegration(
       (node.type === "CallExpression" &&
         identifierName(childNode(node, "callee")) === "require" &&
         staticString(callArguments(node)[0]) === adapter) ||
-      ((owned === undefined || inList) && staticString(node) === adapter) ||
+      ((inList ||
+        (owned === undefined &&
+          !rangeContains(object, node.start, node.end))) &&
+        staticString(node) === adapter) ||
       (inList &&
         adapter === "@opencookie-dev/astro" &&
         node.type === "CallExpression" &&
@@ -3222,7 +3227,7 @@ function configListWiring(
       )
         return false;
       const importRange = ranges.get("import");
-      assertNoOtherIntegration(path, parsed, adapter, list, [
+      assertNoOtherIntegration(path, parsed, adapter, object, list, [
         owned,
         ...(importRange ? [importRange] : []),
       ]);
@@ -3240,7 +3245,7 @@ function configListWiring(
     };
   }
   if (astro) assertBindingsAvailable(path, parsed, ["openCookie"]);
-  assertNoOtherIntegration(path, parsed, adapter, list, undefined);
+  assertNoOtherIntegration(path, parsed, adapter, object, list, undefined);
   const transformed =
     list === undefined
       ? insertConfigItem(content, object, generatedProperty)
