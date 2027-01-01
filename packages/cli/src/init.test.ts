@@ -1721,6 +1721,38 @@ describe("the init template", () => {
     },
   );
 
+  it.each(["loader", "stylesheet", "missing stylesheet"])(
+    "accepts an indented matching pin among several for the %s",
+    async (kind) => {
+      const { helpers, files, options } = await localPage();
+      const path =
+        kind === "loader"
+          ? "vendor/opencookie/auto.iife.js"
+          : "vendor/opencookie/panel.css";
+      const pin = sha384Integrity(files.get(path) ?? "");
+      const formatted = "\n  " + sha384Integrity("other") + "\t" + pin + "\n  ";
+      const html = (files.get("index.html") ?? "").replace(pin, formatted);
+      files.set("index.html", html);
+      if (kind === "missing stylesheet") files.delete(path);
+      await initializeProject(helpers, options);
+      expect(sha384Integrity(files.get(path) ?? "")).toBe(pin);
+      expect(files.get("index.html")).toBe(html);
+    },
+  );
+
+  it("requires a complete integrity token", async () => {
+    const { helpers, files, options } = await localPage();
+    const pin = sha384Integrity(files.get("vendor/opencookie/panel.css") ?? "");
+    const html = (files.get("index.html") ?? "").replace(
+      pin,
+      pin + "extra " + sha384Integrity("other"),
+    );
+    files.set("index.html", html);
+    await expect(initializeProject(helpers, options)).rejects.toThrow(
+      "panel.css",
+    );
+  });
+
   it("checks the bytes of a present linked stylesheet", async () => {
     const { helpers, files, options } = await localPage();
     files.set("vendor/opencookie/panel.css", "edited");

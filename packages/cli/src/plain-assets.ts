@@ -9,6 +9,10 @@ function checksum(bytes: Uint8Array) {
   return "sha384-" + createHash("sha384").update(bytes).digest("base64");
 }
 
+function matchesPin(bytes: Uint8Array, integrity: string) {
+  return integrity.split(/\s+/u).includes(checksum(bytes));
+}
+
 export interface PlainHtmlAssets {
   readonly bootstrapIntegrity: string;
   readonly bootstrapSource: string;
@@ -55,7 +59,7 @@ export async function linkedAssets(
     const bytes = fs.readBytes
       ? await fs.readBytes(path)
       : Buffer.from(await fs.readFile(path));
-    if (checksum(bytes) !== pin)
+    if (!matchesPin(bytes, pin))
       throw new CliConflictError(
         ["index.html"],
         path + " does not match the page integrity. " + restore,
@@ -63,7 +67,7 @@ export async function linkedAssets(
   }
 
   if (assetPath(page.script) === "/" + scriptPath) {
-    const restore = `Restore ${scriptPath} from version control or copy dist/auto.iife.js from the @opencookie-dev/vanilla${loaderRelease(page.pin)} release that supplied it, then run init again.`;
+    const restore = `Restore ${scriptPath} from version control or copy dist/auto.iife.js from the @opencookie-dev/vanilla${loaderRelease(page.pin.trim())} release that supplied it, then run init again.`;
     if (!(await fs.exists(scriptPath)))
       throw new CliConflictError(
         ["index.html"],
@@ -84,7 +88,7 @@ export async function linkedAssets(
       const content = await asset?.loadStylesheet?.(name);
       if (
         content === undefined ||
-        checksum(Buffer.from(content)) !== page.integrity
+        !matchesPin(Buffer.from(content), page.integrity)
       )
         throw new Error("Missing " + css + ". " + restore);
       files.push({ path: css, content });
