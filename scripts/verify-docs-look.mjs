@@ -131,8 +131,8 @@ export async function auditBuiltRoutes(
         ]) {
           await page.setViewportSize({ width, height: 900 });
           await page.emulateMedia({ colorScheme: mode });
-          await page.evaluate((theme) => {
-            document.documentElement.dataset.theme = theme;
+          await page.locator("html").evaluate((root, theme) => {
+            root.dataset.theme = theme;
           }, mode);
           await check.idle(page);
           const result = await check.inspectBoxes(page);

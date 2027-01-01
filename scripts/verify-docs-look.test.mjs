@@ -272,12 +272,9 @@ for (const [name, width, fault, detail, examine] of [
     {},
     /moving film/,
     async (page) => {
-      await page.evaluate(() => {
+      await page.locator("canvas").evaluate((canvas) => {
         setTimeout(() => {
-          document
-            .querySelector("canvas")
-            .getContext("2d")
-            .fillRect(0, 0, 5, 5);
+          canvas.getContext("2d").fillRect(0, 0, 5, 5);
         }, 180);
       });
       return check.motion(page, true);
