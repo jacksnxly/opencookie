@@ -6,9 +6,7 @@ import {
   type FileSystemPort,
 } from "./index.js";
 
-// An existing Next.js app rarely has the bare {children} layout init can
-// rewrite. Init then says exactly what to add by hand, and accepts the layout
-// once that is in place.
+// An early return needs a decision from the layout owner.
 
 function project(layout: string): FileSystemPort {
   const files = new Map<string, string>([
@@ -42,6 +40,7 @@ function project(layout: string): FileSystemPort {
 const CUSTOM = [
   'import { Header } from "./header";',
   "export default function Layout({ children }) {",
+  "  if (!children) return null;",
   "  return <html><body><Header />{children}</body></html>;",
   "}",
   "",
@@ -51,6 +50,7 @@ const HAND_WIRED = [
   'import { Header } from "./header";',
   'import { OpenCookieRoot } from "./opencookie-provider";',
   "export default function Layout({ children }) {",
+  "  if (!children) return null;",
   "  return <html><body><OpenCookieRoot><Header />{children}</OpenCookieRoot></body></html>;",
   "}",
   "",
