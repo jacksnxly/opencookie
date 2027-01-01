@@ -6,7 +6,7 @@ description: Inject an application-owned OpenCookie client without forcing a fra
 import { Steps } from '@astrojs/starlight/components';
 import RunnableSample from '../../../components/RunnableSample.astro';
 
-## Verified fresh-app workflow
+## Try it in a new app
 
 Create an empty directory, enter it, then run these exact commands in order. pnpm 11 rejects unreviewed dependency build scripts. Because this workflow separates scaffolding from installation, create the same narrow [`esbuild` and `sharp` allowlist](https://github.com/withastro/astro/pull/17205) that `create-astro` uses for its [pnpm install path](https://github.com/withastro/astro/blob/create-astro%405.2.3/packages/create-astro/src/actions/dependencies.ts).
 
