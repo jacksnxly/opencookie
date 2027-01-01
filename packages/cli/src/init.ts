@@ -13,6 +13,7 @@ import type {
 import {
   detectFramework,
   detectPackageManager,
+  mixedRouterAdvice,
   nextRouterPaths,
 } from "./detect.js";
 import { PathOutsideProjectError } from "./project-paths.js";
@@ -3663,6 +3664,13 @@ export async function planInitialization(
   };
   const files = Object.freeze([marker, ...generated]);
 
+  const nextSteps = [
+    ...nextStepsFor(framework, files, resolvedPlainAssets, wiring.manualEntry),
+  ];
+  if (framework === "next-app") {
+    const { pages } = await nextRouterPaths(fileSystem);
+    if (pages) nextSteps.push(await mixedRouterAdvice(fileSystem, pages));
+  }
   return {
     edits: wiring.edits,
     files,
@@ -3670,12 +3678,8 @@ export async function planInitialization(
     ...(framework === "plain-html"
       ? {}
       : { installCommand: buildInstallCommand(packageManager, packages) }),
-    nextSteps: nextStepsFor(
-      framework,
-      files,
-      resolvedPlainAssets,
-      wiring.manualEntry,
-    ),
+    nextSteps,
+
     packages,
     packageManager,
     projectRoot,
@@ -3789,6 +3793,8 @@ async function initializeProjectWhileLocked(
   if (missing.length === 0 && plan.edits.length === 0) {
     if (notice) ports.writeLine(notice);
     ports.writeLine("OpenCookie is already initialized. No files changed.");
+    for (const step of plan.nextSteps)
+      if (step.startsWith("Pages in ")) ports.writeLine(`Next: ${step}`);
     return { framework: plan.framework, status: "unchanged" };
   }
 
