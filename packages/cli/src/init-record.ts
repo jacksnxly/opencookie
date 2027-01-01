@@ -130,3 +130,14 @@ export async function checkFiles(
 
   return { missing, conflicts };
 }
+
+// Vite's default resolve.extensions, in lookup order.
+export const viteExtensions = [
+  ".mjs",
+  ".js",
+  ".mts",
+  ".ts",
+  ".jsx",
+  ".tsx",
+  ".json",
+] as const;

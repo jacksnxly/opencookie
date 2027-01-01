@@ -28,6 +28,7 @@ import {
   INIT_RECORD_PATH,
   initRecord,
   checkFiles,
+  viteExtensions,
 } from "./init-record.js";
 import { PathOutsideProjectError } from "./project-paths.js";
 import {
@@ -2967,16 +2968,32 @@ async function viteScript(fs: FileSystemPort): Promise<string | undefined> {
     if (attributes.get("type")?.trim().toLowerCase() !== "module" || !src)
       continue;
     const path = src.split(/[?#]/u, 1)[0]?.replace(/^(?:\.\/|\/)/u, "");
+    const missing = new CliConflictError(
+      ["index.html"],
+      'Entry file was not found. Check the <script type="module" src="' +
+        src +
+        '"></script> path, then run init again.',
+    );
     if (
       !path ||
       /[:\\]/u.test(path) ||
       path.split("/").some((part) => !part || part === ".." || part === ".")
     )
-      continue;
+      throw missing;
     try {
-      if (await fs.exists(path)) entries.push(path);
+      const candidates = [path, ...viteExtensions.map((ext) => path + ext)];
+      let found: string | undefined;
+      for (const candidate of candidates) {
+        if (await fs.exists(candidate)) {
+          found = candidate;
+          break;
+        }
+      }
+      if (!found) throw missing;
+      entries.push(found);
     } catch (error) {
-      if (!(error instanceof PathOutsideProjectError)) throw error;
+      if (error instanceof PathOutsideProjectError) throw missing;
+      throw error;
     }
   }
   if (entries.length > 1)

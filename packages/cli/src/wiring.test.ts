@@ -1497,14 +1497,44 @@ describe("entry discovery and manual setup", () => {
     expect(fixture.commands).toHaveLength(0);
   });
 
+  it.each(["/src/missing.tsx", "/src/entry", "/../outside.tsx"])(
+    "stops at a missing or inaccessible module script %s",
+    async (src) => {
+      const fixture = project(
+        reactPath,
+        defaultDom,
+        `<script type="module" src="${src}"></script>`,
+      );
+      const before = new Map(fixture.files);
+      await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+        src,
+      );
+      expect(fixture.files).toEqual(before);
+      expect(fixture.commands).toHaveLength(0);
+    },
+  );
+
+  it("uses the first Vite extension ahead of the starter", async () => {
+    const fixture = project(
+      reactPath,
+      defaultDom,
+      '<script type="module" src="/src/entry"></script>',
+    );
+    for (const ext of ["js", "ts", "tsx"])
+      fixture.files.set("src/entry." + ext, defaultDom);
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get("src/entry.js")).toContain(reactRoot);
+    expect(fixture.files.get("src/entry.ts")).toBe(defaultDom);
+    expect(fixture.files.get(reactPath)).toBe(defaultDom);
+  });
+
   it.each([
     ["src/index.tsx", moduleScript],
     [
       "src/index.tsx",
       '<script src="./src/index.tsx?v=3" type=module></script>',
     ],
-    ["src/main.tsx", '<script type="module" src="/src/missing.tsx"></script>'],
-    ["src/main.tsx", '<script type="module" src="/../outside.tsx"></script>'],
+    ["src/index.tsx", moduleScript.replace("index.tsx", "index")],
   ])("chooses %s from %s", async (entry, html) => {
     const source = `${renderImport}createRoot(el).render(<App />)`;
     const fixture = project(reactPath, source, html);
