@@ -1779,6 +1779,39 @@ describe("the init template", () => {
     },
   );
 
+  it("follows the CDN switch instruction and retries the converted page", async () => {
+    const { ports, files } = memoryPorts(site);
+    const options = { projectRoot: "/site", yes: true };
+    await initializeProject(ports, options);
+    const local = {
+      ...ports,
+      loadVanillaBrowserAsset: () =>
+        Promise.resolve({ ...asset, loadStylesheet }),
+    };
+    await expect(
+      initializeProject(local, { ...options, selfHost: true }),
+    ).rejects.toThrow(/delete .*snippet.*init.*--self-host/u);
+    files.set(
+      "index.html",
+      (files.get("index.html") ?? "").replace(
+        /<!-- opencookie:init:script -->[\s\S]*?<!-- \/opencookie:init:script -->/u,
+        "",
+      ),
+    );
+    files.delete(".opencookie/snippet.html");
+    files.delete(".opencookie-init.json");
+    await initializeProject(local, { ...options, selfHost: true });
+    const after = new Map(files);
+    await expect(initializeProject(local, options)).resolves.toMatchObject({
+      status: "unchanged",
+    });
+    expect(files).toEqual(after);
+    expect(files.get("index.html")).toContain(
+      "/vendor/opencookie/auto.iife.js",
+    );
+    expect(files.get("index.html")).not.toContain("cdn.jsdelivr.net");
+  });
+
   it("accepts a pinned older local loader without advice", async () => {
     const { helpers, files, options } = await localPage();
     files.set("vendor/opencookie/auto.iife.js", "old");
