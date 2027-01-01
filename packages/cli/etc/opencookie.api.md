@@ -452,6 +452,7 @@ export interface FileSystemPort {
     readonly exists: (path: string) => Promise<boolean>;
     // (undocumented)
     readonly mkdir: (path: string) => Promise<void>;
+    readonly readBytes?: (path: string) => Promise<Uint8Array>;
     // (undocumented)
     readonly readFile: (path: string) => Promise<string>;
     // (undocumented)

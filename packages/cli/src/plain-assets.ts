@@ -1,15 +1,19 @@
+import { CliConflictError } from "./conflict.js";
 import { createHash } from "node:crypto";
 import type { FileSystemPort } from "./contracts.js";
 import type { GeneratedFile, PlanInitializationOptions } from "./contracts.js";
 import { PUBLISHED_LOADERS } from "./published-loaders.js";
 import { plainStyle, type Template } from "./templates.js";
 
+function checksum(bytes: Uint8Array) {
+  return "sha384-" + createHash("sha384").update(bytes).digest("base64");
+}
+
 export interface PlainHtmlAssets {
   readonly bootstrapIntegrity: string;
   readonly bootstrapSource: string;
   readonly files: readonly GeneratedFile[];
   readonly markup: string;
-  readonly update?: string;
   readonly selfHosted: boolean;
 }
 
@@ -20,31 +24,75 @@ export const demoScriptAsset = `globalThis.__openCookieDemoRuns =
 export const plainDemoResource =
   '<script type="text/plain" data-src="/opencookie-demo.js" data-oc-resource="opencookie-demo-script" data-oc-category="analytics"></script>';
 
-function checksum(content: string) {
-  return "sha384-" + createHash("sha384").update(content).digest("base64");
-}
-
 const scriptPath = "vendor/opencookie/auto.iife.js";
 
-// Before templates, init wrote the same-origin script first. Only recognize
-// known loader bytes without a record or snippet to prove ownership.
-export async function interruptedLocalInstall(
+export function assetPath(url: string) {
+  return url.split(/[?#]/u, 1)[0] ?? "";
+}
+
+function loaderRelease(pin: string) {
+  const version = Object.keys(PUBLISHED_LOADERS).find(
+    (version) => PUBLISHED_LOADERS[version] === pin,
+  );
+  return version ? "@" + version : "";
+}
+
+export async function linkedAssets(
   fs: FileSystemPort,
-  current: string,
-) {
-  if (!(await fs.exists(scriptPath))) return undefined;
-  const bytes = await fs.readFile(scriptPath);
-  const hash = checksum(bytes);
-  if (hash !== current && !Object.values(PUBLISHED_LOADERS).includes(hash))
-    return undefined;
-  return { local: true, template: "default" as const, integrity: "" };
+  options: PlanInitializationOptions,
+  page: {
+    script: string;
+    pin: string;
+    href: string;
+    integrity: string;
+    template: Template;
+    block: string;
+  },
+): Promise<PlainHtmlAssets> {
+  const files: GeneratedFile[] = [];
+  if (assetPath(page.script) === "/" + scriptPath) {
+    const missing = !(await fs.exists(scriptPath));
+    if (!fs.readBytes && !missing)
+      throw new Error(
+        "Provide readBytes to verify the local loader, then run init again.",
+      );
+    const bytes = missing ? undefined : await fs.readBytes?.(scriptPath);
+    if (!bytes || checksum(bytes) !== page.pin)
+      throw new CliConflictError(
+        ["index.html"],
+        `${missing ? "Missing " + scriptPath : scriptPath + " does not match the page integrity"}. Restore ${scriptPath} from version control or copy dist/auto.iife.js from the @opencookie-dev/vanilla${loaderRelease(page.pin)} release that supplied it, then run init again.`,
+      );
+  }
+  const name = page.template;
+  const css = "vendor/opencookie/" + name + ".css";
+  if (
+    name !== "default" &&
+    assetPath(page.href) === "/" + css &&
+    !(await fs.exists(css))
+  ) {
+    const asset = await options.loadVanillaBrowserAsset?.();
+    const content = await asset?.loadStylesheet?.(name);
+    if (
+      content === undefined ||
+      checksum(Buffer.from(content)) !== page.integrity
+    )
+      throw new Error(
+        `Missing ${css}. Copy templates/${name}.css from the @opencookie-dev/vanilla release matching the link integrity in index.html to ${css}, then run init again.`,
+      );
+    files.push({ path: css, content });
+  }
+  return {
+    bootstrapIntegrity: page.pin,
+    bootstrapSource: page.script,
+    files,
+    markup: page.block,
+    selfHosted: true,
+  };
 }
 
 export async function selfHostedAssets(
   options: PlanInitializationOptions,
   template: Template,
-  fs: FileSystemPort,
-  previous?: { integrity: string; snippet?: string },
 ): Promise<PlainHtmlAssets> {
   if (options.loadVanillaBrowserAsset === undefined) {
     throw new Error(
@@ -60,7 +108,7 @@ export async function selfHostedAssets(
       "The installed vanilla browser asset is invalid. Reinstall opencookie or run init without --self-host.",
     );
   }
-  const actualIntegrity = checksum(asset.content);
+  const actualIntegrity = checksum(Buffer.from(asset.content));
   if (asset.integrity !== actualIntegrity) {
     throw new Error(
       "The installed vanilla browser asset integrity does not match its content. Reinstall opencookie or run init without --self-host.",
@@ -68,36 +116,14 @@ export async function selfHostedAssets(
   }
 
   const bootstrapSource = "/" + scriptPath;
-  const existing =
-    previous && (await fs.exists(scriptPath))
-      ? await fs.readFile(scriptPath)
-      : undefined;
-  const integrity =
-    existing === undefined ? asset.integrity : checksum(existing);
-  const css = "vendor/opencookie/" + template + ".css";
-  const restore = previous && template !== "default" && !(await fs.exists(css));
-  const style = await plainStyle(
-    previous && !previous.snippet && !restore ? "default" : template,
-    bootstrapSource,
-    asset,
-  );
-  if (restore && checksum(style.files[0]?.content ?? "") !== previous.integrity)
-    throw new Error(
-      `Missing ${css}. Copy templates/${template}.css from the @opencookie-dev/vanilla release matching the link integrity in index.html to ${css}, then run init again.`,
-    );
-  const bootstrap = `<script defer src="${bootstrapSource}" integrity="${integrity}" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>`;
+  const style = await plainStyle(template, bootstrapSource, asset);
+  const bootstrap = `<script defer src="${bootstrapSource}" integrity="${asset.integrity}" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>`;
   return {
-    bootstrapIntegrity: integrity,
-    ...(integrity === asset.integrity
-      ? {}
-      : {
-          update: `To update ${scriptPath}, copy dist/auto.iife.js from the installed @opencookie-dev/vanilla to ${scriptPath} and set the script integrity to ${asset.integrity} in index.html and .opencookie/snippet.html.`,
-        }),
+    bootstrapIntegrity: asset.integrity,
     bootstrapSource,
     files: [
       ...style.files,
-      { content: existing ?? asset.content, path: scriptPath },
-
+      { content: asset.content, path: scriptPath },
       { content: demoScriptAsset, path: "opencookie-demo.js" },
     ],
     markup: [bootstrap, style.link, plainDemoResource]

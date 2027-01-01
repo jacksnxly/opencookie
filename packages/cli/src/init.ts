@@ -1,3 +1,4 @@
+import { CliConflictError } from "./conflict.js";
 import { dirname, resolve } from "node:path";
 
 import { parseSync, visitorKeys } from "oxc-parser";
@@ -6,7 +7,6 @@ import { parse, parseFragment } from "parse5";
 import type {
   EntryFileSystem,
   CommandInvocation,
-  CommandPort,
   CliPorts,
   GeneratedFile,
   ExistingFileEdit,
@@ -35,11 +35,11 @@ import {
   plainStyle,
   templateImport,
   type Template,
-  type VanillaBrowserAsset,
 } from "./templates.js";
 import {
   demoScriptAsset,
-  interruptedLocalInstall,
+  assetPath,
+  linkedAssets,
   plainDemoResource,
   plainNextSteps,
   selfHostedAssets,
@@ -54,23 +54,6 @@ export type InitializeProjectResult =
       readonly framework: SupportedFramework;
       readonly status: "initialized" | "unchanged";
     };
-
-/** Existing project files differ from the safe generated contents. @public */
-export class CliConflictError extends Error {
-  public readonly paths: readonly string[];
-  public readonly hint?: string;
-
-  public constructor(paths: readonly string[], hint?: string) {
-    const message =
-      `OpenCookie did not overwrite existing files: ${paths.join(", ")}. ` +
-      (hint ??
-        "Back up these paths outside the project. Restore edited entries from version control, move conflicting generated files aside, then run init again.");
-    super(paths.length === 0 && hint !== undefined ? hint : message);
-    this.name = "CliConflictError";
-    this.paths = Object.freeze([...paths]);
-    if (hint !== undefined) this.hint = hint;
-  }
-}
 
 /** Maps a package manager to its argument-safe dependency command. @public */
 export function buildInstallCommand(
@@ -280,10 +263,9 @@ function releasedSnippet(snippet: string, source: string) {
 }
 
 async function plainHtmlAssets(
-  fs: FileSystemPort,
   options: PlanInitializationOptions,
   template: Template,
-  previous?: { integrity: string; snippet?: string },
+  snippet?: string,
 ): Promise<PlainHtmlAssets> {
   if (options.selfHost !== true) {
     const bootstrapSource =
@@ -292,8 +274,7 @@ async function plainHtmlAssets(
     const markup = [plainCdnBootstrapScript, style.link, plainDemoResource]
       .filter(Boolean)
       .join("\n");
-    const released =
-      previous?.snippet && releasedSnippet(previous.snippet, bootstrapSource);
+    const released = snippet && releasedSnippet(snippet, bootstrapSource);
     return {
       bootstrapIntegrity: currentLoaderIntegrity,
       bootstrapSource,
@@ -302,7 +283,7 @@ async function plainHtmlAssets(
       selfHosted: false,
     };
   }
-  return selfHostedAssets(options, template, fs, previous);
+  return selfHostedAssets(options, template);
 }
 
 const imperativeDemoResource = `const openCookieDemoResourceSelector =
@@ -2364,9 +2345,6 @@ const CLASSIC_SCRIPT_TYPE =
   /^(?:|\s*(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|text\/(?:javascript1\.[0-5]|jscript|livescript))\s*)$/iu;
 
 /** A bootstrap script of any release. Its `data-oc-*` settings belong to the site. */
-function localAsset(source: string, path: string) {
-  return /^\/(?!\/)/u.test(source) && source.endsWith(path);
-}
 function isStarter(node: MarkupNode) {
   if (node.tagName !== "script") return false;
   const attrs = markupAttributes(node);
@@ -2387,7 +2365,7 @@ function isPlainLoader(node: MarkupNode, assets: PlainHtmlAssets): boolean {
     // The loader finds its settings only as a classic script.
     CLASSIC_SCRIPT_TYPE.test(attributes.get("type") ?? "") &&
     (assets.selfHosted
-      ? localAsset(source, assets.bootstrapSource)
+      ? source !== "" && assetPath(source) === assetPath(assets.bootstrapSource)
       : CDN_BOOTSTRAP_SOURCE.test(source)) &&
     attributes.get("crossorigin") === "anonymous" &&
     ["policy-version", "storage-key", "purpose-id"].every((name) =>
@@ -2409,7 +2387,7 @@ function loaderChecksums(
   const published = PUBLISHED_LOADERS[version];
   return [
     ...(published === undefined ? [] : [published]),
-    ...(assets.selfHosted || source === assets.bootstrapSource
+    ...(source === assets.bootstrapSource && !assets.selfHosted
       ? [assets.bootstrapIntegrity]
       : []),
   ];
@@ -2422,6 +2400,7 @@ function isPlainBootstrapScript(
 ): boolean {
   if (!isPlainLoader(node, assets)) return false;
   const attributes = markupAttributes(node);
+  if (assets.selfHosted) return true;
   const integrity = attributes.get("integrity") ?? "";
   const known = loaderChecksums(attributes.get("src") ?? "", assets);
   return known.length === 0
@@ -3601,10 +3580,7 @@ async function writtenIntegration(
   const text = (await fs.exists(sourcePath))
     ? await fs.readFile(sourcePath)
     : undefined;
-  if (text === undefined && !recorded.size)
-    return path.endsWith(".html")
-      ? interruptedLocalInstall(fs, currentLoaderIntegrity)
-      : undefined;
+  if (text === undefined && !recorded.size) return undefined;
   if (path.endsWith(".html")) {
     const html = text ?? "";
     const markers = sourceMarkers("index.html", html);
@@ -3619,27 +3595,30 @@ async function writtenIntegration(
         (link) =>
           link.get("rel") === "stylesheet" &&
           /\/(?:templates|vendor\/opencookie)\/(panel|soft|minimal)\.css$/u.test(
-            link.get("href") ?? "",
+            assetPath(link.get("href") ?? ""),
           ),
       );
     const source = nodes.find(isOwnLoader);
+    const script = source ? markupAttributes(source) : undefined;
+    const url = script?.get("src") ?? "";
+    const href = attrs?.get("href") ?? "";
+    const local = recorded.size
+      ? recorded.has("vendor/opencookie/auto.iife.js")
+      : assetPath(url) === "/vendor/opencookie/auto.iife.js";
     return {
-      local: recorded.size
-        ? recorded.has("vendor/opencookie/auto.iife.js")
-        : !!source &&
-          localAsset(
-            markupAttributes(source).get("src") ?? "",
-            "/vendor/opencookie/auto.iife.js",
-          ),
+      local,
       template: attrs
-        ? parseTemplate(attrs.get("href")?.split("/").at(-1)?.slice(0, -4))
+        ? parseTemplate(assetPath(href).split("/").at(-1)?.slice(0, -4))
         : ("default" as const),
+      href,
+      script: url,
+      pin: script?.get("integrity") ?? "",
       integrity: attrs?.get("integrity") ?? "",
+      block: block.trim(),
       snippet: recorded.size ? "" : html,
     };
   }
-  if (!text)
-    return { template: "default" as const, local: false, integrity: "" };
+  if (!text) return { template: "default" as const };
   const js = path.endsWith(".svelte")
     ? svelteScriptContent(
         path,
@@ -3654,10 +3633,9 @@ async function writtenIntegration(
       /^@opencookie-dev\/vanilla\/templates\/(panel|soft|minimal)\.css$/u.exec(
         source,
       );
-    if (match)
-      return { template: parseTemplate(match[1]), local: false, integrity: "" };
+    if (match) return { template: parseTemplate(match[1]) };
   }
-  return { template: "default" as const, local: false, integrity: "" };
+  return { template: "default" as const };
 }
 
 function styledIntegration(
@@ -3740,26 +3718,28 @@ async function prepareInitialization(
   }
   const oldAstro = framework === "astro" && starter !== styles;
   const previous = await writtenIntegration(fileSystem, starter, recorded);
-  if (plain && options.selfHost && previous?.local === false) {
+  const page = previous && "local" in previous ? previous : undefined;
+  if (plain && options.selfHost && page?.local === false) {
     throw new CliConflictError(
       ["index.html"],
-      "This site loads OpenCookie from the CDN. Run init without --self-host to keep it. To switch, copy the assets to vendor/opencookie and update the script and stylesheet URLs and integrity values.",
+      "This site loads OpenCookie from the CDN. Run init without --self-host to keep it. To switch, remove the block between the markers in index.html including both markers, delete .opencookie/snippet.html and .opencookie-init.json, then run init --self-host. Reapply your own changes to the block afterwards.",
     );
   }
-  const local = previous?.local ?? options.selfHost ?? false;
+  const local = page?.local ?? options.selfHost ?? false;
   const choice = previous?.template ?? options.template;
   const selected =
     choice ?? (chooseTemplate ? await chooseTemplate() : "panel");
   if (selected === undefined) return undefined;
   const template = parseTemplate(selected);
-  const assets = plain
-    ? await plainHtmlAssets(
-        fileSystem,
-        { ...options, selfHost: local },
-        template,
-        previous,
-      )
-    : undefined;
+  const assets = !plain
+    ? undefined
+    : recorded.size && page?.local
+      ? await linkedAssets(fileSystem, options, page)
+      : await plainHtmlAssets(
+          { ...options, selfHost: local },
+          template,
+          page?.snippet,
+        );
   const packages = frameworkPackages[framework];
   const common: GeneratedFile[] = plain
     ? [...(assets?.files ?? [])]
@@ -3832,7 +3812,6 @@ async function prepareInitialization(
   return {
     plan,
     template,
-    update: assets?.update,
     recorded,
     retainedEntry: !recorded.size && previous && !plain ? starter : undefined,
   };
@@ -3879,7 +3858,6 @@ async function initializeProjectWhileLocked(
     step.startsWith("Kept your own wiring in "),
   );
   if (missing.length === 0 && plan.edits.length === 0) {
-    if (prepared.update) ports.writeLine(prepared.update);
     if (notice && options.template === undefined) ports.writeLine(notice);
     ports.writeLine(
       options.template === undefined
@@ -3970,11 +3948,14 @@ async function initializeProjectWhileLocked(
     const line = templateImport(requested);
     const existing = templateImport(template);
     ports.writeLine(
-      !line
-        ? `For default, remove the template import in ${manual}.`
-        : existing
-          ? `In ${manual}, replace ${existing} with ${line}`
-          : `To use ${requested}, add ${line} in ${manual}.`,
+      manual === "src/opencookie.client.ts" ||
+        manual === "src/opencookie.start.ts"
+        ? `For this older Astro layout, see https://docs.opencookie.dev/recipes/a11y-i18n-theming/#choose-a-window`
+        : !line
+          ? `For default, remove the template import in ${manual}.`
+          : existing
+            ? `In ${manual}, replace ${existing} with ${line}`
+            : `To use ${requested}, add ${line} in ${manual}.`,
     );
   } else ports.writeLine(`Template: ${template}.`);
   for (const nextStep of plan.nextSteps)
