@@ -29,6 +29,7 @@ import {
   initRecord,
   checkFiles,
   checkModuleSiblings,
+  isProjectFile,
 } from "./init-record.js";
 import { PathOutsideProjectError } from "./project-paths.js";
 import {
@@ -2957,135 +2958,64 @@ function wireEntry(
   }
 }
 
-// Default resolve.extensions in lookup order.
 const viteExtensions = [".mjs", ".js", ".mts", ".ts", ".jsx", ".tsx", ".json"];
 
-// Read literal URL settings without running site code. Computed settings and
-// plugins are outside the static initializer's view.
-async function vitePaths(fs: FileSystemPort) {
-  const paths = { base: "", publicDir: "public" };
-  for (const ext of ["js", "mjs", "ts", "cjs", "mts", "cts"]) {
-    const path = "vite.config." + ext;
-    if (!(await fs.exists(path))) continue;
-    const source = await fs.readFile(path);
-    try {
-      const parsed = parseJavaScript(path, source, "ts");
-      const exported = nodeArray(parsed.program, "body").find(
-        (node) => node.type === "ExportDefaultDeclaration",
-      );
-      if (!exported) return paths;
-      const config = unwrapExpression(childNode(exported, "declaration"));
-      const object =
-        config?.type === "CallExpression" &&
-        identifierName(childNode(config, "callee")) === "defineConfig"
-          ? callArguments(config)[0]
-          : config;
-      if (object?.type !== "ObjectExpression") return paths;
-      for (const field of nodeArray(object, "properties")) {
-        const name = staticPropertyKey(field);
-        const value = childNode(field, "value");
-        if (name === "base")
-          paths.base = (staticString(value) ?? "").replace(/\/?$/u, "/");
-        if (name === "publicDir")
-          paths.publicDir =
-            value?.["value"] === false ? "" : (staticString(value) ?? "public");
-      }
-    } catch (error) {
-      if (!(error instanceof CliConflictError)) throw error;
+async function resolveViteScript(fs: FileSystemPort, path: string) {
+  if (await isProjectFile(fs, path)) return path;
+  if (path.endsWith(".js")) {
+    const source = path.slice(0, -3);
+    for (const ext of [".ts", ".tsx"]) {
+      if (await isProjectFile(fs, source + ext)) return source + ext;
     }
-    break;
   }
-  return paths;
-}
-
-// A public file is served verbatim. Source modules use the exact file first,
-// then a TypeScript source for a JavaScript URL, then resolve.extensions.
-async function resolveViteScript(
-  fs: FileSystemPort,
-  path: string,
-  publicDir: string,
-) {
-  if (
-    publicDir &&
-    (await fs.exists(publicDir.replace(/\/$/u, "") + "/" + path))
-  )
-    return null;
-  if (await fs.exists(path)) return path;
-  const source = path.replace(/\.([cm]?)js(x?)$/u, ".$1ts$2");
-  if (source !== path && (await fs.exists(source))) return source;
-  if (path.endsWith(".js") && (await fs.exists(source + "x")))
-    return source + "x";
+  // Projects can change the lookup order. Require a unique match.
+  const matches: string[] = [];
   for (const extension of viteExtensions) {
-    if (await fs.exists(path + extension)) return path + extension;
+    const candidate = path + extension;
+    if (await isProjectFile(fs, candidate)) matches.push(candidate);
   }
-  return undefined;
+  if (matches.length > 1) throw new CliConflictError(matches);
+  return matches[0];
 }
 
-async function viteScript(
-  fs: FileSystemPort,
-  framework: "react-vite" | "vue-vite",
-): Promise<string | undefined> {
+async function viteScript(fs: FileSystemPort): Promise<string | undefined> {
   if (!(await fs.exists("index.html"))) return undefined;
   const document = parseMarkup(await fs.readFile("index.html"), false);
-  const { base, publicDir } = await vitePaths(fs);
   const entries = new Set<string>();
+  let firstLocal: string | undefined;
   for (const { node } of markupVisits(document)) {
     if (node.tagName !== "script") continue;
     const attrs = markupAttributes(node);
     const src = attrs.get("src")?.trim();
     if (attrs.get("type")?.trim().toLowerCase() !== "module" || !src) continue;
-    const url = src.split(/[?#]/u, 1)[0] ?? "";
-    if (
-      /^(?:[a-z][a-z\d+.-]*:|\/\/)/iu.test(url) ||
-      /^\/@(?:vite\/|id\/|react-refresh$)/u.test(url)
-    )
-      continue;
-    const relative = url.replace(/^%BASE_URL%\/?/u, "");
-    const path = relative.replace(/^(?:\.\/|\/)/u, "");
-    const missing = new CliConflictError(
-      ["index.html"],
-      'Entry file was not found. Check the <script type="module" src="' +
-        src +
-        '"></script> path, then run init again.',
-    );
+    if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/iu.test(src)) continue;
+    firstLocal ??= src;
+    const path = src.split(/[?#]/u, 1)[0]?.replace(/^(?:\.\/|\/)/u, "");
     if (
       !path ||
       /[:\\]/u.test(path) ||
       path.split("/").some((part) => !part || part === ".." || part === ".")
     )
-      throw missing;
+      continue;
     try {
-      const local = await resolveViteScript(fs, path, publicDir);
-      // A deployed base can also appear on absolute URLs in index.html.
-      const resolved =
-        local === undefined && base && relative.startsWith(base)
-          ? await resolveViteScript(fs, relative.slice(base.length), publicDir)
-          : local;
-      if (resolved === undefined) throw missing;
-      if (resolved !== null) entries.add(resolved);
+      const resolved = await resolveViteScript(fs, path);
+      if (resolved) entries.add(resolved);
     } catch (error) {
-      if (error instanceof PathOutsideProjectError) throw missing;
-      throw error;
+      if (!(error instanceof PathOutsideProjectError)) throw error;
     }
   }
-  // An additional module can install a plugin or collect metrics. Only choose
-  // automatically when exactly one script mounts an application we can wire.
-  if (entries.size > 1) {
-    const apps: string[] = [];
-    for (const entry of entries) {
-      try {
-        wireEntry(entry, await fs.readFile(entry), framework);
-        apps.push(entry);
-      } catch (error) {
-        if (!(error instanceof CliConflictError)) throw error;
-      }
-    }
-    if (apps.length === 1) return apps[0];
+  if (entries.size > 1)
     throw new CliConflictError(
       [...entries],
       "Choose one application entry in index.html, then run init again.",
     );
-  }
+  if (!entries.size && firstLocal)
+    throw new CliConflictError(
+      ["index.html"],
+      'Entry file was not found. Check the <script type="module" src="' +
+        firstLocal +
+        '"></script> path, then run init again.',
+    );
   return [...entries][0];
 }
 
@@ -3106,7 +3036,7 @@ async function viteWiring(
       ? (["src/main.tsx", "src/main.jsx"] as const)
       : (["src/main.ts", "src/main.js"] as const);
   const path =
-    (await viteScript(fileSystem, framework)) ??
+    (await viteScript(fileSystem)) ??
     (await findExistingPath(fileSystem, paths));
   if (!path)
     throw missingEntry(
