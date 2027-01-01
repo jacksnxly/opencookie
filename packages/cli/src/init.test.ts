@@ -1133,6 +1133,63 @@ describe("init recovery instructions", () => {
     expect(site.commands).toHaveLength(0);
   });
 
+  it("moves the self-hosted template into the React Router layout with the scripts", async () => {
+    const router = memoryPorts({
+      "package.json": packageJson({ "@react-router/dev": "7" }),
+    });
+    await expect(initializeProject(router.ports, options)).rejects.toThrow(
+      /stylesheet link.*Layout.*app\/root\.tsx/u,
+    );
+    const site = memoryPorts({ "index.html": "<html><body></body></html>" });
+    await initializeProject(
+      {
+        ...site.ports,
+        loadVanillaBrowserAsset: () =>
+          Promise.resolve({
+            content: "browser",
+            integrity: sha384Integrity("browser"),
+          }),
+      },
+      { ...options, projectRoot: "/app/public", selfHost: true },
+    );
+    const snippet = site.files.get(".opencookie/snippet.html");
+    expect(snippet).toContain('href="/vendor/opencookie/panel.css"');
+    expect(site.files.get("index.html")).toContain(snippet?.trim());
+    expect(site.files.has("vendor/opencookie/panel.css")).toBe(true);
+    expect(site.ports.writeLine).toHaveBeenCalledWith(
+      expect.stringContaining("stylesheet link"),
+    );
+  });
+
+  it("shares the chosen stylesheet across both Next routers and keeps the Pages step last on retry", async () => {
+    const site = memoryPorts({
+      "package.json": packageJson({ next: "latest" }),
+      app: "",
+      pages: "",
+      "app/layout.tsx":
+        "export default function Layout({children}) { return <html><body>{children}</body></html> }",
+      "pages/demo.tsx": "export default function Demo(){return null}",
+    });
+    const writeLine = vi.fn<(line: string) => void>();
+    const run = (template: "panel" | "minimal") =>
+      initializeProject({ ...site.ports, writeLine }, { ...options, template });
+    await run("panel");
+    const step = writeLine.mock.calls.at(-1)?.[0];
+    expect(step).toContain('from "../app/opencookie-provider"');
+    expect(site.files.get("app/opencookie-provider.tsx")).toContain(
+      "/templates/panel.css",
+    );
+    const before = new Map(site.files);
+    await expect(run("minimal")).resolves.toMatchObject({
+      status: "unchanged",
+    });
+    expect(site.files).toEqual(before);
+    expect(writeLine).toHaveBeenLastCalledWith(step);
+    expect(writeLine).toHaveBeenCalledWith(
+      expect.stringContaining("/templates/minimal.css"),
+    );
+  });
+
   it("protects the existing public page before suggesting a temporary one", async () => {
     const site = memoryPorts({
       "package.json": packageJson({ "@react-router/dev": "8" }),
