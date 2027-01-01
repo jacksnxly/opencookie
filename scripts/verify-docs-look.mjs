@@ -269,8 +269,10 @@ export async function visit(browser, origin, kind, mode, width, shots) {
       if (audit && start) {
         const opened = async (label) => {
           await inspect(page, label);
-          if (label === "settings")
+          if (label === "settings") {
             await run("settings copy", () => check.settingsCopy(page));
+            await run("settings corner", () => check.settingsCorner(page));
+          }
         };
         const search = page.locator("[data-search-button]:visible").first();
         if (await search.isVisible()) {
