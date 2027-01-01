@@ -1851,13 +1851,13 @@ createRoot(root).render(<OpenCookieRoot><App /></OpenCookieRoot>);
     {
       files: {
         "nuxt.config.ts": `export default defineNuxtConfig({
-  "modules": [],
+  "modules": getModules(),
 });
 `,
         "package.json": manifest({ nuxt: "4.5.2" }),
         "pnpm-lock.yaml": "",
       },
-      name: "a quoted Nuxt modules key",
+      name: "a quoted Nuxt modules key without a plain list",
     },
     {
       files: {
@@ -1893,12 +1893,12 @@ export default defineNuxtConfig({ ...custom });
     {
       files: {
         "astro.config.mjs": `import { defineConfig } from "astro/config";
-export default defineConfig({ "integrations": [] });
+export default defineConfig({ "integrations": getIntegrations() });
 `,
         "package.json": manifest({ astro: "latest" }),
         "pnpm-lock.yaml": "",
       },
-      name: "a quoted Astro integrations key",
+      name: "a quoted Astro integrations key without a plain list",
     },
     {
       files: {
