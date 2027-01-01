@@ -54,8 +54,9 @@ project is connected to GitHub in the Cloudflare dashboard.
 
 The build command installs the docs app and its workspace dependencies. It
 builds core and vanilla before generating the API page from the committed API
-reports, type-checking the site and producing the static files. Allow about a
-minute for a fresh checkout, depending on download and cache speeds.
+reports, type-checking the site and producing the static files. On Node
+`24.19.0`, a fresh checkout with a warm pnpm store took about 40 seconds.
+Downloading dependencies from scratch can add time.
 `SKIP_DEPENDENCY_INSTALL` stops Pages from installing the whole workspace
 first. Add the custom domain under the project's **Custom domains** tab;
 because the zone is on Cloudflare, Pages creates the CNAME record itself.
