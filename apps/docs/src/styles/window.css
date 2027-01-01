@@ -135,9 +135,16 @@
 }
 
 .oc-root .oc-panel {
+  --oc-radius: var(--radius-panel, 2.4rem);
+  --oc-panel-padding: 1.75rem;
   width: min(100% - 2rem, 29rem);
-  padding: 1.75rem;
+  padding: var(--oc-panel-padding);
   background: var(--oc-dialog);
+}
+
+.oc-root .oc-panel :is(.oc-purpose, .oc-btn) {
+  --oc-corner-shape: var(--oc-shape);
+  border-radius: calc(var(--oc-radius) - var(--oc-panel-padding));
 }
 
 .oc-root .oc-panel::backdrop {
@@ -237,8 +244,11 @@
 }
 
 @media (width <= 36rem) {
-  .oc-root .oc-bar,
-  .oc-root .oc-panel {
+  .oc-root .oc-bar {
     padding: 1.6rem;
+  }
+
+  .oc-root .oc-panel {
+    --oc-panel-padding: 1.6rem;
   }
 }
