@@ -144,8 +144,10 @@
   background: var(--oc-dialog);
 }
 
+/* The rows share the corner of the buttons below them. */
 .oc-root .oc-panel .oc-purpose {
-  border-radius: calc(var(--oc-radius) - var(--oc-panel-padding));
+  --corner-shape: var(--oc-button-shape);
+  border-radius: 1.25rem;
 }
 
 .oc-root .oc-panel::backdrop {
