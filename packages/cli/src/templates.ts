@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { installedStylesheet } from "./vanilla-assets.js";
+import type { VanillaBrowserAsset } from "./init.js";
 
 // scripts/rebind-cdn-sri.mjs refreshes these with the drop-in pin.
 const integrity = {
@@ -35,27 +35,24 @@ export function templateImport(template: Template): string {
 export async function plainStyle(
   template: Template,
   source: string,
-  local: boolean,
+  local?: VanillaBrowserAsset,
 ) {
   if (template === "default") return { files: [], link: "" };
   const path = `vendor/opencookie/${template}.css`;
-  const href = local
-    ? "/" + path
-    : new URL(`../templates/${template}.css`, source).href;
-  const link = `<link rel="stylesheet" href="${href}" integrity="${integrity[template]}" crossorigin="anonymous">`;
-  if (!local) return { files: [], link };
-  const resolve = createRequire(
-    typeof __filename === "string" ? __filename : import.meta.url,
-  ).resolve;
-  const content = await readFile(
-    resolve(`@opencookie-dev/vanilla/templates/${template}.css`),
-    "utf8",
-  );
-  const actual =
-    "sha384-" + createHash("sha384").update(content).digest("base64");
-  if (actual !== integrity[template])
-    throw new Error(
-      `The installed ${template}.css does not match the pinned integrity.`,
+  const files = [];
+  let href: string;
+  let checksum: string;
+  if (local) {
+    const content = await (local.loadStylesheet ?? installedStylesheet)(
+      template,
     );
-  return { files: [{ path, content }], link };
+    files.push({ path, content });
+    href = "/" + path;
+    checksum = `sha384-${createHash("sha384").update(content, "utf8").digest("base64")}`;
+  } else {
+    href = new URL(`../templates/${template}.css`, source).href;
+    checksum = integrity[template];
+  }
+  const link = `<link rel="stylesheet" href="${href}" integrity="${checksum}" crossorigin="anonymous">`;
+  return { files, link };
 }

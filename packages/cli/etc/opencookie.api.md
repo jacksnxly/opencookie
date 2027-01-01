@@ -1342,6 +1342,7 @@ export interface VanillaBrowserAsset {
     readonly content: string;
     // (undocumented)
     readonly integrity: `sha384-${string}`;
+    readonly loadStylesheet?: (name: Exclude<Template, "default">) => Promise<string>;
 }
 
 ```
