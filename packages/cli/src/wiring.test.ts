@@ -624,7 +624,7 @@ interface ExistingEntry {
   readonly dependencies: Readonly<Record<string, string>>;
   readonly line: string;
   readonly place: string;
-  readonly cases: readonly [string, string][];
+  readonly cases: readonly [[string, string], ...[string, string][]];
   readonly conflicts: readonly string[];
   readonly manual: string;
 }
@@ -647,6 +647,10 @@ describe.each<ExistingEntry>([
       [
         `${renderImport}createRoot(el).render(<><Header /><Main /></>);`,
         "<><Header /><Main /></>",
+      ],
+      [
+        `${renderImport}import App from "./App";\ncreateRoot(el).render(<StrictMode><App /></StrictMode>);`,
+        "<StrictMode><App /></StrictMode>",
       ],
     ],
     conflicts: [
@@ -676,6 +680,10 @@ describe.each<ExistingEntry>([
         `${appImport}const app = createApp(Root).use(store)\n// preserve\napp.mount(el);`,
         "createApp(Root)",
       ],
+      [
+        `${appImport}import App from "./App.vue";\ncreateApp(App).mount("#app");`,
+        "createApp(App)",
+      ],
     ],
     conflicts: [
       `${appImport}createApp(A).mount(a); createApp(B).mount(b);`,
@@ -701,6 +709,7 @@ describe.each<ExistingEntry>([
         `export default ({children}) => <body><Shell>{children}</Shell></body>`,
         "<Shell>{children}</Shell>",
       ],
+      [`${layoutStart} return <body>{children}</body>; }`, "{children}"],
     ],
     conflicts: [
       `${layoutStart} if (!children) return null; return <body>{children}</body>; }`,
@@ -721,6 +730,14 @@ describe.each<ExistingEntry>([
       [
         `export default ({ Component, pageProps }) => <>${page}<Footer /></>`,
         `<>${page}<Footer /></>`,
+      ],
+      [
+        `const App = ({ Component, pageProps }) => { return ${pagesTree}; };\nexport default App;`,
+        pagesTree,
+      ],
+      [
+        `${pagesStart} return <Component {...pageProps} />; }`,
+        "<Component {...pageProps} />",
       ],
     ],
     conflicts: [
@@ -747,7 +764,8 @@ describe.each<ExistingEntry>([
     it.each(cases)(
       "keeps the original bytes and wires once for %s",
       async (source, target) => {
-        const crlf = (text: string) => text.replaceAll("\n", "\r\n");
+        const crlf = (text: string) =>
+          source.includes("\n") ? text.replaceAll("\n", "\r\n") : text;
         const fixture = fixtureFor(crlf(source));
         const marker = `// opencookie:init:import\n${line}\n// /opencookie:init:import\n`;
         const wrapped =
@@ -778,7 +796,7 @@ describe.each<ExistingEntry>([
       "const " +
         (path === "src/main.ts" ? "openCookiePlugin" : "OpenCookieRoot") +
         " = 1;\n" +
-        cases[0]?.[0],
+        cases[0][0],
     ])("gives a specific hint before installation for %s", async (source) => {
       const fixture = fixtureFor(source);
       const snapshot = new Map(fixture.files);
@@ -802,12 +820,10 @@ describe.each<ExistingEntry>([
 
     it("accepts the hand edit from the hint and leaves it alone", async () => {
       const fixture = fixtureFor(
-        manual
-          .replace(line, "")
-          .replaceAll(
-            /<\/?OpenCookieRoot>|\.use\(openCookiePlugin\)|void initializeOpenCookie\(\);/gu,
-            "",
-          ),
+        manual.replaceAll(
+          /<\/?OpenCookieRoot>|\.use\(openCookiePlugin\)|void initializeOpenCookie\(\);/gu,
+          "",
+        ),
       );
       await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
         line,

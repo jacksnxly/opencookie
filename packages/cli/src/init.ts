@@ -780,34 +780,6 @@ function validateExistingMarker(
   throw new CliConflictError([path]);
 }
 
-function replacePatternExactlyOnce(
-  path: string,
-  content: string,
-  pattern: RegExp,
-  replacement: (match: RegExpMatchArray) => string,
-  eligible: (
-    match: RegExpMatchArray,
-    parsed: ParsedJavaScript,
-  ) => boolean = () => true,
-): string {
-  const flags = pattern.flags.includes("g")
-    ? pattern.flags
-    : `${pattern.flags}g`;
-  const parsed = parseJavaScript(path, content);
-  const matches = [
-    ...content.matchAll(new RegExp(pattern.source, flags)),
-  ].filter(
-    (match) =>
-      !parsed.protectedRanges.some((range) =>
-        rangeContains(range, match.index, match.index + match[0].length),
-      ) && eligible(match, parsed),
-  );
-  if (matches.length !== 1) throw new CliConflictError([path]);
-  const match = matches[0] as RegExpMatchArray;
-  const matchIndex = match.index ?? 0;
-  return `${content.slice(0, matchIndex)}${replacement(match)}${content.slice(matchIndex + match[0].length)}`;
-}
-
 interface SourceRange {
   readonly end: number;
   readonly start: number;
@@ -817,7 +789,6 @@ interface ParsedJavaScript {
   readonly comments: readonly SourceComment[];
   readonly nodes: readonly SyntaxNodeVisit[];
   readonly parentByNode: WeakMap<SyntaxNode, SyntaxNode>;
-  readonly protectedRanges: readonly SourceRange[];
   readonly program: SyntaxNode;
 }
 
@@ -836,38 +807,8 @@ interface SyntaxNodeVisit {
   readonly parent?: SyntaxNode;
 }
 
-const PROTECTED_SYNTAX_NODES = new Set([
-  "JSXText",
-  "RegExpLiteral",
-  "StringLiteral",
-  "TemplateElement",
-  "TemplateLiteral",
-]);
-
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null;
-}
-
-function isProtectedSyntaxNode(
-  value: Readonly<Record<string, unknown>>,
-): boolean {
-  const type = value["type"];
-  if (typeof type !== "string") return false;
-  if (PROTECTED_SYNTAX_NODES.has(type)) return true;
-  return (
-    type === "Literal" &&
-    (typeof value["value"] === "string" || "regex" in value)
-  );
-}
-
-function sourceRange(
-  value: Readonly<Record<string, unknown>>,
-): SourceRange | undefined {
-  const start = value["start"];
-  const end = value["end"];
-  return typeof start === "number" && typeof end === "number"
-    ? { end, start }
-    : undefined;
 }
 
 function isSyntaxNode(value: unknown): value is SyntaxNode {
@@ -944,26 +885,12 @@ function parseJavaScript(
     value,
   }));
   const traversal = syntaxVisits(parsed.program);
-  const ranges: SourceRange[] = [
-    ...comments,
-    ...traversal.visits.flatMap(({ node }) => {
-      if (!isProtectedSyntaxNode(node)) return [];
-      const range = sourceRange(node);
-      return range === undefined ? [] : [range];
-    }),
-  ];
   return {
     comments,
     nodes: traversal.visits,
     parentByNode: traversal.parentByNode,
     program: parsed.program,
-    protectedRanges: ranges,
   };
-}
-
-function matchRange(match: RegExpMatchArray): SourceRange {
-  const start = match.index ?? 0;
-  return { end: start + match[0].length, start };
 }
 
 function childNode(node: SyntaxNode, key: string): SyntaxNode | undefined {
@@ -1058,7 +985,28 @@ function defaultExportFunction(
       )
       .map(({ node }) => node),
   );
-  const declaration = unwrapExpression(childNode(exported, "declaration"));
+  let declaration = unwrapExpression(childNode(exported, "declaration"));
+  const name = identifierName(declaration);
+  if (name !== undefined) {
+    if (!hasExclusiveModuleBinding(parsed, name))
+      throw new CliConflictError([path]);
+    for (const statement of nodeArray(parsed.program, "body")) {
+      if (
+        statement.type === "FunctionDeclaration" &&
+        identifierName(childNode(statement, "id")) === name
+      )
+        declaration = statement;
+      if (
+        statement.type === "VariableDeclaration" &&
+        statement["kind"] === "const"
+      ) {
+        const binding = nodeArray(statement, "declarations").find(
+          (item) => identifierName(childNode(item, "id")) === name,
+        );
+        if (binding) declaration = unwrapExpression(childNode(binding, "init"));
+      }
+    }
+  }
   if (declaration === undefined || !FUNCTION_NODE_TYPES.has(declaration.type)) {
     throw new CliConflictError([path]);
   }
@@ -1070,11 +1018,9 @@ function directReturnArgument(
   parsed: ParsedJavaScript,
   functionNode: SyntaxNode,
 ): SyntaxNode {
-  if (functionNode.type === "ArrowFunctionExpression") {
-    const body = unwrapExpression(childNode(functionNode, "body"));
-    if (body === undefined || body.type === "BlockStatement") {
-      throw new CliConflictError([path]);
-    }
+  const body = unwrapExpression(childNode(functionNode, "body"));
+  if (!body) throw new CliConflictError([path]);
+  if (body.type !== "BlockStatement") {
     return body;
   }
   const returned = uniqueNode(
@@ -1087,6 +1033,8 @@ function directReturnArgument(
       )
       .map(({ node }) => node),
   );
+  if (parsed.parentByNode.get(returned) !== body)
+    throw new CliConflictError([path]);
   const argument = unwrapExpression(childNode(returned, "argument"));
   if (argument === undefined) throw new CliConflictError([path]);
   return argument;
@@ -1125,125 +1073,157 @@ function hasNoJsxAttributes(node: SyntaxNode): boolean {
   return opening !== undefined && nodeArray(opening, "attributes").length === 0;
 }
 
-function isBareAppElement(node: SyntaxNode | undefined): boolean {
-  if (jsxElementName(node) !== "App" || node === undefined) return false;
-  const opening = jsxOpeningElement(node);
-  return (
-    opening?.["selfClosing"] === true &&
-    hasNoJsxAttributes(node) &&
-    semanticJsxChildren(node).length === 0
-  );
-}
-
-function isCanonicalReactRoot(node: SyntaxNode | undefined): boolean {
-  if (isBareAppElement(node)) return true;
-  if (
-    node === undefined ||
-    jsxElementName(node) !== "StrictMode" ||
-    !hasNoJsxAttributes(node)
-  ) {
-    return false;
-  }
-  const children = semanticJsxChildren(node);
-  return children.length === 1 && isBareAppElement(children[0]);
-}
-
-function isProviderAround(
-  node: SyntaxNode | undefined,
-  childPredicate: (child: SyntaxNode | undefined) => boolean,
+function isJsxDescendant(
+  parsed: ParsedJavaScript,
+  child: SyntaxNode,
+  ancestor: SyntaxNode,
 ): boolean {
-  if (
-    node === undefined ||
-    jsxElementName(node) !== "OpenCookieRoot" ||
-    !hasNoJsxAttributes(node)
-  ) {
-    return false;
-  }
-  const children = semanticJsxChildren(node);
-  return children.length === 1 && childPredicate(children[0]);
-}
-
-function isProviderElement(node: SyntaxNode | undefined): boolean {
-  if (
-    node === undefined ||
-    jsxElementName(node) !== "OpenCookieRoot" ||
-    !hasNoJsxAttributes(node)
-  ) {
-    return false;
+  let current = child;
+  while (current !== ancestor) {
+    const parent = parsed.parentByNode.get(current);
+    if (!parent || !nodeArray(parent, "children").includes(current))
+      return false;
+    current = parent;
   }
   return true;
 }
 
-function isProviderInsideBody(parsed: ParsedJavaScript): boolean {
-  return parsed.nodes.some(({ node: body }) => {
-    if (body.type !== "JSXElement" || jsxElementName(body) !== "body") {
-      return false;
-    }
-    return parsed.nodes.some(({ node: provider }) => {
-      if (
-        provider.type !== "JSXElement" ||
-        !isProviderElement(provider) ||
-        !rangeContains(body, provider.start, provider.end)
-      ) {
-        return false;
-      }
-      return parsed.nodes.some(
-        ({ node: child, parent }) =>
-          parent?.type === "JSXElement" &&
-          rangeContains(provider, child.start, child.end) &&
-          isChildrenExpression(child),
-      );
-    });
-  });
+function methodReceiver(
+  call: SyntaxNode,
+  method: string,
+): SyntaxNode | undefined {
+  if (call.type !== "CallExpression" || call["optional"]) return undefined;
+  const member = childNode(call, "callee");
+  if (
+    member?.type !== "MemberExpression" ||
+    member["computed"] ||
+    member["optional"] ||
+    identifierName(childNode(member, "property")) !== method
+  )
+    return undefined;
+  return unwrapExpression(childNode(member, "object"));
 }
 
-function hasAnyFunctionBinding(
-  parsed: ParsedJavaScript,
-  target: string,
-): boolean {
-  return parsed.nodes.some(
-    ({ node }) =>
-      FUNCTION_NODE_TYPES.has(node.type) &&
-      functionBindingNames(parsed, node).has(target),
-  );
+function vueReceiver(node: SyntaxNode | undefined): SyntaxNode | undefined {
+  let receiver = node;
+  while (receiver?.type === "CallExpression") {
+    const member = childNode(receiver, "callee");
+    if (
+      member?.type !== "MemberExpression" ||
+      member["computed"] ||
+      member["optional"] ||
+      receiver["optional"]
+    )
+      break;
+    receiver = unwrapExpression(childNode(member, "object"));
+  }
+  return receiver;
 }
 
-function topLevelReactRenderArgument(
+// Follow only the receiver of the call. A root passed to a helper or captured
+// in another scope does not establish a safe insertion point.
+function rootCall(
   path: string,
   parsed: ParsedJavaScript,
-): SyntaxNode {
-  if (!hasReactScaffoldOwnership(parsed)) throw new CliConflictError([path]);
-  const calls = parsed.nodes
-    .filter(({ node, parent }) => {
-      if (node.type !== "ExpressionStatement" || parent?.type !== "Program") {
-        return false;
-      }
-      const expression = unwrapExpression(childNode(node, "expression"));
-      if (expression?.type !== "CallExpression") return false;
-      const member = childNode(expression, "callee");
-      if (
-        member?.type !== "MemberExpression" ||
-        member["computed"] === true ||
-        identifierName(childNode(member, "property")) !== "render"
-      ) {
-        return false;
-      }
-      const rootCall = unwrapExpression(childNode(member, "object"));
-      return (
-        rootCall?.type === "CallExpression" &&
-        identifierName(childNode(rootCall, "callee")) === "createRoot"
-      );
-    })
-    .map(({ node }) => unwrapExpression(childNode(node, "expression")))
-    .filter(isSyntaxNode);
-  const call = uniqueNode(path, calls);
-  const args = callArguments(call);
-  if (args.length !== 1 || args[0]?.type === "SpreadElement") {
+  vue: boolean,
+  manual: boolean,
+) {
+  const factory = vue ? "createApp" : "createRoot";
+  const method = vue ? "mount" : "render";
+  if (
+    !hasNamedImport(parsed, vue ? "vue" : "react-dom/client", factory) ||
+    !hasExclusiveModuleBinding(parsed, factory)
+  )
     throw new CliConflictError([path]);
-  }
-  const argument = unwrapExpression(args[0]);
-  if (argument === undefined) throw new CliConflictError([path]);
-  return argument;
+  const bindings = moduleValueBindingNames(parsed);
+  if (new Set(bindings).size !== bindings.length)
+    throw new CliConflictError([path]);
+  const create = uniqueNode(
+    path,
+    parsed.nodes
+      .filter(
+        ({ node }) =>
+          node.type === "CallExpression" &&
+          identifierName(childNode(node, "callee")) === factory,
+      )
+      .map(({ node }) => node),
+  );
+  const declaration = parsed.nodes.find(
+    ({ node }) =>
+      node.type === "VariableDeclarator" &&
+      (vue
+        ? vueReceiver(unwrapExpression(childNode(node, "init")))
+        : unwrapExpression(childNode(node, "init"))) === create,
+  )?.node;
+  const variable = declaration && parsed.parentByNode.get(declaration);
+  const name = declaration && identifierName(childNode(declaration, "id"));
+  if (
+    declaration &&
+    (!name ||
+      variable?.["kind"] !== "const" ||
+      (!manual &&
+        (parsed.parentByNode.get(variable) !== parsed.program ||
+          !hasExclusiveModuleBinding(parsed, name))))
+  )
+    throw new CliConflictError([path]);
+
+  const call = uniqueNode(
+    path,
+    parsed.nodes
+      .filter(({ node }) => {
+        const receiver = methodReceiver(node, method);
+        const root = vue ? vueReceiver(receiver) : receiver;
+        return (
+          root === create ||
+          (name !== undefined && identifierName(root) === name)
+        );
+      })
+      .map(({ node }) => node),
+  );
+  if (
+    callArguments(call).length !== 1 ||
+    callArguments(call)[0]?.type === "SpreadElement" ||
+    (declaration && declaration.end > call.start)
+  )
+    throw new CliConflictError([path]);
+  const statement =
+    parsed.nodes.find(
+      ({ node }) =>
+        node.type === "ExpressionStatement" &&
+        unwrapExpression(childNode(node, "expression")) === call,
+    )?.node ?? (manual && !vue ? call : undefined);
+  if (
+    !statement ||
+    (!manual && parsed.parentByNode.get(statement) !== parsed.program)
+  )
+    throw new CliConflictError([path]);
+  if (
+    vue &&
+    !manual &&
+    parsed.nodes.some(
+      ({ node }) =>
+        node.type === "AwaitExpression" &&
+        node.start < statement.end &&
+        !nearestFunction(node, parsed),
+    )
+  )
+    throw new CliConflictError([path]);
+  return { create, call, statement };
+}
+
+function jsxTree(path: string, node: SyntaxNode | undefined): SyntaxNode {
+  if (node?.type !== "JSXElement" && node?.type !== "JSXFragment")
+    throw new CliConflictError([path]);
+  return node;
+}
+
+function renderArgument(
+  path: string,
+  parsed: ParsedJavaScript,
+  manual: boolean,
+): SyntaxNode {
+  const { call } = rootCall(path, parsed, false, manual);
+  return jsxTree(path, unwrapExpression(callArguments(call)[0]));
 }
 
 function literalString(node: SyntaxNode | undefined): string | undefined {
@@ -1286,26 +1266,6 @@ function hasDefaultImport(
     }
     if (node["importKind"] === "type") return false;
     if (literalString(childNode(node, "source")) !== source) return false;
-    return nodeArray(node, "specifiers").some(
-      (specifier) =>
-        specifier.type === "ImportDefaultSpecifier" &&
-        identifierName(childNode(specifier, "local")) === localName,
-    );
-  });
-}
-
-function hasDefaultImportFrom(
-  parsed: ParsedJavaScript,
-  sources: ReadonlySet<string>,
-  localName: string,
-): boolean {
-  return parsed.nodes.some(({ node, parent }) => {
-    if (node.type !== "ImportDeclaration" || parent?.type !== "Program") {
-      return false;
-    }
-    if (node["importKind"] === "type") return false;
-    const source = literalString(childNode(node, "source"));
-    if (source === undefined || !sources.has(source)) return false;
     return nodeArray(node, "specifiers").some(
       (specifier) =>
         specifier.type === "ImportDefaultSpecifier" &&
@@ -1534,33 +1494,6 @@ function assertFunctionBindingsAvailable(
   }
 }
 
-const REACT_APP_IMPORTS = new Set([
-  "./App",
-  "./App.js",
-  "./App.jsx",
-  "./App.ts",
-  "./App.tsx",
-]);
-const VUE_APP_IMPORTS = new Set(["./App.vue"]);
-
-function hasReactScaffoldOwnership(parsed: ParsedJavaScript): boolean {
-  return (
-    hasNamedImport(parsed, "react-dom/client", "createRoot") &&
-    moduleBindingCount(parsed, "createRoot") === 1 &&
-    hasDefaultImportFrom(parsed, REACT_APP_IMPORTS, "App") &&
-    moduleBindingCount(parsed, "App") === 1
-  );
-}
-
-function hasVueScaffoldOwnership(parsed: ParsedJavaScript): boolean {
-  return (
-    hasNamedImport(parsed, "vue", "createApp") &&
-    moduleBindingCount(parsed, "createApp") === 1 &&
-    hasDefaultImportFrom(parsed, VUE_APP_IMPORTS, "App") &&
-    moduleBindingCount(parsed, "App") === 1
-  );
-}
-
 function directDefaultObjectConfig(
   path: string,
   parsed: ParsedJavaScript,
@@ -1637,72 +1570,57 @@ function isChildrenExpression(node: SyntaxNode | undefined): boolean {
   );
 }
 
-function nextAppBodyChild(
+function containsNode(outer: SourceRange, node: SyntaxNode): boolean {
+  return rangeContains(outer, node.start, node.end);
+}
+
+function isComponentPage(node: SyntaxNode): boolean {
+  if (jsxElementName(node) !== "Component") return false;
+  const opening = jsxOpeningElement(node);
+  return (
+    opening?.["selfClosing"] === true &&
+    nodeArray(opening, "attributes").some(
+      (attribute) =>
+        attribute.type === "JSXSpreadAttribute" &&
+        identifierName(childNode(attribute, "argument")) === "pageProps",
+    )
+  );
+}
+
+function nextTarget(
   path: string,
   parsed: ParsedJavaScript,
-  functionNode: SyntaxNode,
-): SyntaxNode {
-  const returned = directReturnArgument(path, parsed, functionNode);
+  layout: boolean,
+): SourceRange {
+  const fn = defaultExportFunction(path, parsed);
+  assertFunctionBindingsAvailable(path, parsed, fn, ["OpenCookieRoot"]);
+  const returned = jsxTree(path, directReturnArgument(path, parsed, fn));
+  const candidates = parsed.nodes
+    .filter(
+      ({ node }) =>
+        containsNode(returned, node) &&
+        (layout ? isChildrenExpression(node) : isComponentPage(node)),
+    )
+    .map(({ node }) => node);
+  const child = uniqueNode(path, candidates);
+  // Only JSX children establish an unconditional path to the rendered page.
+  if (!isJsxDescendant(parsed, child, returned))
+    throw new CliConflictError([path]);
+  if (!layout) return returned;
   const body = uniqueNode(
     path,
     parsed.nodes
       .filter(
         ({ node }) =>
-          node.type === "JSXElement" &&
-          jsxElementName(node) === "body" &&
-          rangeContains(returned, node.start, node.end) &&
-          nearestFunction(node, parsed) === functionNode,
+          containsNode(returned, node) && jsxElementName(node) === "body",
       )
       .map(({ node }) => node),
   );
-  const children = semanticJsxChildren(body);
-  if (children.length !== 1) throw new CliConflictError([path]);
-  return children[0] as SyntaxNode;
-}
-
-function isComponentPage(node: SyntaxNode | undefined): boolean {
-  if (node === undefined || jsxElementName(node) !== "Component") return false;
-  const opening = jsxOpeningElement(node);
-  if (
-    opening?.["selfClosing"] !== true ||
-    semanticJsxChildren(node).length !== 0
-  ) {
-    return false;
-  }
-  const attributes = nodeArray(opening, "attributes");
-  return (
-    attributes.length === 1 &&
-    attributes[0]?.type === "JSXSpreadAttribute" &&
-    identifierName(childNode(attributes[0], "argument")) === "pageProps"
-  );
-}
-
-function isVuePluginMount(node: SyntaxNode | undefined): boolean {
-  if (node?.type !== "CallExpression") return false;
-  const mountMember = childNode(node, "callee");
-  if (
-    mountMember?.type !== "MemberExpression" ||
-    identifierName(childNode(mountMember, "property")) !== "mount" ||
-    literalString(callArguments(node)[0]) !== "#app"
-  ) {
-    return false;
-  }
-  const useCall = unwrapExpression(childNode(mountMember, "object"));
-  if (useCall?.type !== "CallExpression") return false;
-  const useMember = childNode(useCall, "callee");
-  if (
-    useMember?.type !== "MemberExpression" ||
-    identifierName(childNode(useMember, "property")) !== "use" ||
-    identifierName(callArguments(useCall)[0]) !== "openCookiePlugin"
-  ) {
-    return false;
-  }
-  const createCall = unwrapExpression(childNode(useMember, "object"));
-  return (
-    createCall?.type === "CallExpression" &&
-    identifierName(childNode(createCall, "callee")) === "createApp" &&
-    identifierName(callArguments(createCall)[0]) === "App"
-  );
+  const opening = jsxOpeningElement(body);
+  const closing = childNode(body, "closingElement");
+  if (!opening || !closing || !containsNode(body, child))
+    throw new CliConflictError([path]);
+  return { start: opening.end, end: closing.start };
 }
 
 function isInitializeCall(node: SyntaxNode | undefined): boolean {
@@ -1717,26 +1635,60 @@ function isInitializeCall(node: SyntaxNode | undefined): boolean {
   );
 }
 
-function isVueWired(path: string, content: string): boolean {
-  const parsed = parseJavaScript(path, content);
+function isVueWired(
+  path: string,
+  parsed: ParsedJavaScript,
+  manual: boolean,
+): boolean {
+  const { create, statement } = rootCall(path, parsed, true, manual);
+  const plugins = parsed.nodes.filter(
+    ({ node }) =>
+      methodReceiver(node, "use") === create &&
+      identifierName(callArguments(node)[0]) === "openCookiePlugin",
+  );
+  const calls = parsed.nodes.filter(
+    ({ node }) =>
+      node.type === "ExpressionStatement" &&
+      isInitializeCall(childNode(node, "expression")),
+  );
+  const init = calls[0]?.node;
+  const scope = nearestFunction(statement, parsed);
   if (
-    !hasVueScaffoldOwnership(parsed) ||
-    !hasNamedImport(parsed, "./opencookie.js", "initializeOpenCookie") ||
-    !hasExclusiveModuleBinding(parsed, "initializeOpenCookie") ||
-    !hasNamedImport(parsed, "./opencookie.js", "openCookiePlugin") ||
-    !hasExclusiveModuleBinding(parsed, "openCookiePlugin")
-  ) {
-    return false;
-  }
-  const topLevelExpressions = parsed.nodes
-    .filter(
-      ({ node, parent }) =>
-        node.type === "ExpressionStatement" && parent?.type === "Program",
+    scope &&
+    ["openCookiePlugin", "initializeOpenCookie"].some((name) =>
+      functionBindingNames(parsed, scope).has(name),
     )
-    .map(({ node }) => unwrapExpression(childNode(node, "expression")));
+  )
+    return false;
   return (
-    topLevelExpressions.filter(isVuePluginMount).length === 1 &&
-    topLevelExpressions.filter(isInitializeCall).length === 1
+    plugins.length === 1 &&
+    calls.length === 1 &&
+    init !== undefined &&
+    init.start >= statement.end &&
+    parsed.parentByNode.get(init) === parsed.parentByNode.get(statement)
+  );
+}
+
+function vueEntry(
+  path: string,
+  parsed: ParsedJavaScript,
+  content: string,
+): string {
+  const { create, statement } = rootCall(path, parsed, true, false);
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  const indent =
+    /^[\t ]*/u.exec(
+      content.slice(content.lastIndexOf("\n", statement.start) + 1),
+    )?.[0] ?? "";
+  const mounted = spliceNode(
+    content,
+    { start: statement.end, end: statement.end },
+    eol + indent + "void initializeOpenCookie();",
+  );
+  return spliceNode(
+    mounted,
+    { start: create.end, end: create.end },
+    ".use(openCookiePlugin)",
   );
 }
 
@@ -2712,42 +2664,6 @@ function sourceMarkers(path: string, content: string): readonly SourceMarker[] {
   return javascriptSourceMarkers(path, content);
 }
 
-function topLevelExpressionContaining(
-  parsed: ParsedJavaScript,
-  range: SourceRange,
-): SyntaxNode | undefined {
-  const statement = parsed.nodes.find(
-    ({ node, parent }) =>
-      node.type === "ExpressionStatement" &&
-      parent?.type === "Program" &&
-      rangeContains(node, range.start, range.end),
-  )?.node;
-  return statement === undefined
-    ? undefined
-    : childNode(statement, "expression");
-}
-
-function isTopLevelVueMount(
-  match: RegExpMatchArray,
-  parsed: ParsedJavaScript,
-): boolean {
-  const expression = topLevelExpressionContaining(parsed, matchRange(match));
-  if (expression?.type !== "CallExpression") return false;
-  const member = childNode(expression, "callee");
-  if (
-    member?.type !== "MemberExpression" ||
-    identifierName(childNode(member, "property")) !== "mount"
-  ) {
-    return false;
-  }
-  const appCall = childNode(member, "object");
-  return (
-    appCall?.type === "CallExpression" &&
-    identifierName(childNode(appCall, "callee")) === "createApp" &&
-    identifierName(callArguments(appCall)[0]) === "App"
-  );
-}
-
 async function findExistingPath(
   fileSystem: FileSystemPort,
   candidates: readonly string[],
@@ -2809,98 +2725,183 @@ function prependJavaScriptIntegration(
   return `${content.slice(0, insertionIndex)}${marker}${content.slice(insertionIndex)}`;
 }
 
-async function reactViteWiring(
-  fileSystem: FileSystemPort,
-): Promise<WiringChanges> {
-  const path = await findExistingPath(fileSystem, [
-    "src/main.tsx",
-    "src/main.jsx",
-  ]);
-  if (path === undefined) throw new CliConflictError(["src/main.tsx"]);
-  const content = await fileSystem.readFile(path);
-  const required = [
-    'import { OpenCookieRoot } from "./opencookie.js";',
-    "<OpenCookieRoot>",
-  ];
-  if (
-    validateExistingMarker(path, content, { import: required[0] ?? "" }, () => {
-      const parsed = parseJavaScript(path, content);
-      return (
-        hasNamedImport(parsed, "./opencookie.js", "OpenCookieRoot") &&
-        hasExclusiveModuleBinding(parsed, "OpenCookieRoot") &&
-        isProviderAround(
-          topLevelReactRenderArgument(path, parsed),
-          isCanonicalReactRoot,
-        )
-      );
-    })
-  )
-    return { edits: [], files: [] };
-  const parsed = parseJavaScript(path, content);
-  const argument = topLevelReactRenderArgument(path, parsed);
-  assertBindingsAvailable(path, parsed, ["OpenCookieRoot"]);
-  if (!isCanonicalReactRoot(argument)) throw new CliConflictError([path]);
-  const wrapped = spliceNode(
-    content,
-    argument,
-    `<OpenCookieRoot>\n    ${content.slice(argument.start, argument.end)}\n  </OpenCookieRoot>`,
+type EntryFramework = "react-vite" | "vue-vite" | "next-app" | "next-pages";
+
+const entryImports = {
+  "react-vite": "./opencookie.js",
+  "vue-vite": "./opencookie.js",
+  "next-app": "./opencookie-provider",
+  "next-pages": "../opencookie-provider",
+} as const;
+
+const entryInstructions = {
+  "react-vite":
+    "wrap the entire JSX argument of the root's render call in <OpenCookieRoot>...</OpenCookieRoot>",
+  "vue-vite":
+    "add .use(openCookiePlugin) immediately after createApp(...) and void initializeOpenCookie(); after the .mount(...) statement",
+  "next-app":
+    "inside <body>, wrap the content, {children} included, in <OpenCookieRoot>...</OpenCookieRoot>",
+  "next-pages":
+    "wrap the entire JSX returned by _app, including <Component {...pageProps} />, in <OpenCookieRoot>...</OpenCookieRoot>",
+} as const;
+
+function providerWired(
+  path: string,
+  parsed: ParsedJavaScript,
+  framework: EntryFramework,
+  manual: boolean,
+): boolean {
+  const provider = uniqueNode(
+    path,
+    parsed.nodes
+      .filter(({ node }) => jsxElementName(node) === "OpenCookieRoot")
+      .map(({ node }) => node),
   );
-  return {
-    edits: [
-      edit(
-        path,
-        content,
-        prependJavaScriptIntegration(wrapped, required[0] ?? ""),
-      ),
-    ],
-    files: [],
-  };
+  if (
+    !hasNoJsxAttributes(provider) ||
+    semanticJsxChildren(provider).length === 0
+  )
+    return false;
+  if (framework === "react-vite") {
+    const scope = nearestFunction(provider, parsed);
+    if (scope && functionBindingNames(parsed, scope).has("OpenCookieRoot"))
+      return false;
+    return provider === renderArgument(path, parsed, manual);
+  }
+  const layout = framework === "next-app";
+  const fn = defaultExportFunction(path, parsed);
+  if (functionBindingNames(parsed, fn).has("OpenCookieRoot")) return false;
+  const target = uniqueNode(
+    path,
+    parsed.nodes
+      .filter(
+        ({ node }) =>
+          containsNode(provider, node) &&
+          (layout ? isChildrenExpression(node) : isComponentPage(node)),
+      )
+      .map(({ node }) => node),
+  );
+  if (
+    nearestFunction(provider, parsed) !== fn ||
+    !isJsxDescendant(parsed, target, provider)
+  )
+    return false;
+  if (layout)
+    return parsed.nodes.some(
+      ({ node }) =>
+        jsxElementName(node) === "body" &&
+        isJsxDescendant(parsed, provider, node),
+    );
+  return parsed.nodes.some(
+    ({ node }) =>
+      (node.type === "ReturnStatement" &&
+        unwrapExpression(childNode(node, "argument")) === provider) ||
+      (node.type === "ArrowFunctionExpression" &&
+        unwrapExpression(childNode(node, "body")) === provider),
+  );
 }
 
-async function vueViteWiring(
-  fileSystem: FileSystemPort,
-): Promise<WiringChanges> {
-  const path = await findExistingPath(fileSystem, [
-    "src/main.ts",
-    "src/main.js",
-  ]);
-  if (path === undefined) throw new CliConflictError(["src/main.ts"]);
-  const content = await fileSystem.readFile(path);
-  const importLine =
-    'import { initializeOpenCookie, openCookiePlugin } from "./opencookie.js";';
-  if (
-    validateExistingMarker(path, content, { import: importLine }, () =>
-      isVueWired(path, content),
-    )
-  )
-    return { edits: [], files: [] };
-  const parsed = parseJavaScript(path, content);
-  if (!hasVueScaffoldOwnership(parsed)) throw new CliConflictError([path]);
-  assertBindingsAvailable(path, parsed, [
-    "initializeOpenCookie",
-    "openCookiePlugin",
-  ]);
-  const transformed = replacePatternExactlyOnce(
-    path,
+function wrapEntry(
+  path: string,
+  parsed: ParsedJavaScript,
+  framework: EntryFramework,
+  content: string,
+): string {
+  if (framework === "vue-vite") return vueEntry(path, parsed, content);
+  const layout = framework === "next-app";
+  const react = framework === "react-vite";
+  const target = react
+    ? renderArgument(path, parsed, false)
+    : nextTarget(path, parsed, layout);
+  const eol = content.includes("\r\n") ? "\r\n" : "\n";
+  // Keep the published starter spacing even for a single inline JSX argument.
+  const indent = react ? "  " : "    ";
+  const original = content.slice(target.start, target.end);
+  const children = layout
+    ? original
+    : eol + indent + "  " + original + eol + indent;
+  return spliceNode(
     content,
-    /^([ \t]*)createApp\(App\)(\.mount\((["'])#app\3\);?)[ \t]*$/mu,
-    (match) => {
-      const indentation = match[1] ?? "";
-      const mount = match[2] ?? "";
-      return `${indentation}createApp(App).use(openCookiePlugin)${mount}\n${indentation}void initializeOpenCookie();`;
-    },
-    isTopLevelVueMount,
+    target,
+    `<OpenCookieRoot>${children}</OpenCookieRoot>`,
   );
-  return {
-    edits: [
-      edit(
-        path,
-        content,
-        prependJavaScriptIntegration(transformed, importLine),
-      ),
-    ],
-    files: [],
-  };
+}
+
+function wireEntry(
+  path: string,
+  content: string,
+  framework: EntryFramework,
+): WiringChanges {
+  const vue = framework === "vue-vite";
+  const names = vue
+    ? ["initializeOpenCookie", "openCookiePlugin"]
+    : ["OpenCookieRoot"];
+  const source = entryImports[framework];
+  const importLine = `import { ${names.join(", ")} } from "${source}";`;
+  const hint = `Add ${importLine} to ${path}, and ${entryInstructions[framework]}, then run init again.`;
+  try {
+    const parsed = parseJavaScript(path, content);
+    const wired = (tree: ParsedJavaScript, manual: boolean) =>
+      names.every(
+        (name) =>
+          hasNamedImport(tree, source, name) &&
+          hasExclusiveModuleBinding(tree, name),
+      ) &&
+      (vue
+        ? isVueWired(path, tree, manual)
+        : providerWired(path, tree, framework, manual));
+    const marked = validateExistingMarker(
+      path,
+      content,
+      { import: importLine },
+      () => wired(parsed, false),
+    );
+    if (marked || wired(parsed, true)) return { edits: [], files: [] };
+    assertBindingsAvailable(path, parsed, names);
+    for (const { node } of parsed.nodes) {
+      const specifier = literalString(childNode(node, "source"));
+      if (
+        (node.type === "ImportDeclaration" &&
+          !isTypeOnlyModule(node) &&
+          (specifier?.startsWith("@opencookie-dev/") ||
+            specifier?.includes("opencookie-provider") ||
+            specifier?.endsWith("/opencookie") ||
+            specifier === source)) ||
+        jsxElementName(node) === "OpenCookieRoot" ||
+        (vue &&
+          node.type === "CallExpression" &&
+          (identifierName(childNode(node, "callee")) ===
+            "initializeOpenCookie" ||
+            (methodReceiver(node, "use") &&
+              identifierName(callArguments(node)[0]) === "openCookiePlugin")))
+      )
+        throw new CliConflictError([path]);
+    }
+    const transformed = prependJavaScriptIntegration(
+      wrapEntry(path, parsed, framework, content),
+      importLine,
+    );
+    if (!wired(parseJavaScript(path, transformed), false))
+      throw new CliConflictError([path]);
+    return { edits: [edit(path, content, transformed)], files: [] };
+  } catch (error) {
+    if (error instanceof CliConflictError)
+      throw new CliConflictError([path], hint);
+    throw error;
+  }
+}
+
+async function viteWiring(
+  fileSystem: FileSystemPort,
+  framework: "react-vite" | "vue-vite",
+): Promise<WiringChanges> {
+  const paths =
+    framework === "react-vite"
+      ? (["src/main.tsx", "src/main.jsx"] as const)
+      : (["src/main.ts", "src/main.js"] as const);
+  const path = await findExistingPath(fileSystem, paths);
+  if (path === undefined) throw new CliConflictError([paths[0]]);
+  return wireEntry(path, await fileSystem.readFile(path), framework);
 }
 
 async function nextAppWiring(
@@ -2914,78 +2915,7 @@ async function nextAppWiring(
     `${root}/layout.js`,
   ]);
   if (path === undefined) throw new CliConflictError([`${root}/layout.tsx`]);
-  const content = await fileSystem.readFile(path);
-  const importLine = 'import { OpenCookieRoot } from "./opencookie-provider";';
-  const hint = `Add ${importLine} to ${path}, and inside <body>, wrap the content, {children} included, in <OpenCookieRoot>...</OpenCookieRoot>, then run init again.`;
-  let parsed: ParsedJavaScript;
-  try {
-    parsed = parseJavaScript(path, content);
-  } catch (error) {
-    if (
-      error instanceof CliConflictError &&
-      error.paths.length === 1 &&
-      error.paths[0] === path
-    ) {
-      throw new CliConflictError([path], hint);
-    }
-    throw error;
-  }
-  const isHandWired =
-    hasNamedImport(parsed, "./opencookie-provider", "OpenCookieRoot") &&
-    hasExclusiveModuleBinding(parsed, "OpenCookieRoot") &&
-    !hasAnyFunctionBinding(parsed, "OpenCookieRoot") &&
-    isProviderInsideBody(parsed);
-  if (isHandWired) return { edits: [], files: [] };
-  let functionNode: SyntaxNode;
-  let child: SyntaxNode;
-  try {
-    functionNode = defaultExportFunction(path, parsed);
-    child = nextAppBodyChild(path, parsed, functionNode);
-  } catch (error) {
-    if (
-      error instanceof CliConflictError &&
-      error.paths.length === 1 &&
-      error.paths[0] === path
-    ) {
-      throw new CliConflictError([path], hint);
-    }
-    throw error;
-  }
-  if (
-    validateExistingMarker(
-      path,
-      content,
-      { import: importLine },
-      () => isHandWired,
-    )
-  )
-    return { edits: [], files: [] };
-  assertBindingsAvailable(path, parsed, ["OpenCookieRoot"], hint);
-  assertFunctionBindingsAvailable(
-    path,
-    parsed,
-    functionNode,
-    ["OpenCookieRoot"],
-    hint,
-  );
-  if (!isChildrenExpression(child)) {
-    throw new CliConflictError([path], hint);
-  }
-  const transformed = spliceNode(
-    content,
-    child,
-    "<OpenCookieRoot>{children}</OpenCookieRoot>",
-  );
-  return {
-    edits: [
-      edit(
-        path,
-        content,
-        prependJavaScriptIntegration(transformed, importLine),
-      ),
-    ],
-    files: [],
-  };
+  return wireEntry(path, await fileSystem.readFile(path), "next-app");
 }
 
 async function nextPagesWiring(
@@ -3035,45 +2965,7 @@ async function nextPagesWiring(
   if (content === generatedContent) {
     return { edits: [], files: [{ content, path }] };
   }
-  if (
-    validateExistingMarker(path, content, { import: importLine }, () => {
-      const parsed = parseJavaScript(path, content);
-      const functionNode = defaultExportFunction(path, parsed);
-      return (
-        hasNamedImport(parsed, "../opencookie-provider", "OpenCookieRoot") &&
-        hasExclusiveModuleBinding(parsed, "OpenCookieRoot") &&
-        !functionBindingNames(parsed, functionNode).has("OpenCookieRoot") &&
-        isProviderAround(
-          directReturnArgument(path, parsed, functionNode),
-          isComponentPage,
-        )
-      );
-    })
-  )
-    return { edits: [], files: [] };
-  const parsed = parseJavaScript(path, content);
-  const functionNode = defaultExportFunction(path, parsed);
-  const returned = directReturnArgument(path, parsed, functionNode);
-  assertBindingsAvailable(path, parsed, ["OpenCookieRoot"]);
-  assertFunctionBindingsAvailable(path, parsed, functionNode, [
-    "OpenCookieRoot",
-  ]);
-  if (!isComponentPage(returned)) throw new CliConflictError([path]);
-  const transformed = spliceNode(
-    content,
-    returned,
-    `<OpenCookieRoot>\n      ${content.slice(returned.start, returned.end)}\n    </OpenCookieRoot>`,
-  );
-  return {
-    edits: [
-      edit(
-        path,
-        content,
-        prependJavaScriptIntegration(transformed, importLine),
-      ),
-    ],
-    files: [],
-  };
+  return wireEntry(path, content, "next-pages");
 }
 
 function insertConfigItem(
@@ -3478,9 +3370,8 @@ function wiringChanges(
 ): Promise<WiringChanges> {
   switch (framework) {
     case "react-vite":
-      return reactViteWiring(fileSystem);
     case "vue-vite":
-      return vueViteWiring(fileSystem);
+      return viteWiring(fileSystem, framework);
     case "next-app":
       return nextAppWiring(fileSystem);
     case "next-pages":
