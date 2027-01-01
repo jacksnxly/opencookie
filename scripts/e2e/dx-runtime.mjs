@@ -1507,7 +1507,7 @@ async function proveGeneratedStarterSurface(
         root &&
         globalThis
           .getComputedStyle(root)
-          .getPropertyValue("--oc-pill-height")
+          .getPropertyValue("--oc-button-height")
           .trim() !== ""
       );
     },

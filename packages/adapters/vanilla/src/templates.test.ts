@@ -80,6 +80,23 @@ describe("the template kit", () => {
     ).toEqual([".oc-root .oc-btn::after"]);
   });
 
+  it("gives the panel's buttons the same radius on both axes, 20px at most", () => {
+    const css = template("panel");
+    const radii = [...css.matchAll(/border-radius:\s*([^;]+);/gu)].map(
+      ([, value]) => value ?? "",
+    );
+    expect(radii.length).toBeGreaterThan(4);
+    // A slash with a percentage stretches the corner into a barrel.
+    expect(
+      radii.filter((value) => /\/|%/u.test(value.replace(/calc\(.*\)/u, ""))),
+    ).toEqual([]);
+    const button = /\.oc-root \.oc-btn \{([^}]+)\}/u.exec(css)?.[1];
+    expect(button).toContain(
+      "border-radius: min(var(--oc-radius), var(--oc-button-height) * 0.4, 1.25rem);",
+    );
+    expect(button).toContain("corner-shape: superellipse(1.5);");
+  });
+
   it("preserves every template import and only the drop-in script as side effects", () => {
     const manifest = JSON.parse(
       readFileSync(new URL("package.json", packageRoot), "utf8"),
