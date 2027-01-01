@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 
 import { describe, expect, it, vi } from "vitest";
@@ -803,7 +804,7 @@ describe("initializeProject", () => {
     expect(error).toBeInstanceOf(Error);
     const message = error instanceof Error ? error.message : "";
     expect(message).toBe(
-      "npm exited with code 1. Init wrote nothing. Fix the install and run init again to finish.",
+      "npm exited with code 1. Init wrote nothing itself; npm may have changed package.json and its lockfile. Fix the install as shown above and run init again.",
     );
     expect(fixture.files.get("src/main.tsx")).toBe(reactEntrypoint);
   });
@@ -901,15 +902,20 @@ describe("init recovery instructions", () => {
   const options = { projectRoot: "/app", yes: true };
 
   it.each([
-    ["public/index.html", "public"],
-    ["site/index.html", "<folder with index.html>"],
+    ["public/index.html", resolve("/My Site/public")],
+    ["site/index.html", resolve("/My Site", "<folder with index.html>")],
   ])("points an unsupported site to the HTML in %s", async (page, folder) => {
     const site = memoryPorts({
       "package.json": packageJson({ "react-scripts": "5" }),
       [page]: "<html><body></body></html>",
     });
-    await expect(initializeProject(site.ports, options)).rejects.toThrow(
-      `No supported framework was found in /app. If your site has an HTML page, run init on the folder that holds it: npx opencookie init --self-host --cwd ${folder}`,
+    await expect(
+      initializeProject(site.ports, {
+        ...options,
+        projectRoot: resolve("/My Site"),
+      }),
+    ).rejects.toThrow(
+      `No supported framework was found in ${resolve("/My Site")}. If your site has an HTML page, run init on the folder that holds it: npx opencookie init --self-host --cwd "${folder}"`,
     );
     expect(site.commands).toHaveLength(0);
   });
@@ -917,8 +923,7 @@ describe("init recovery instructions", () => {
   it.each([
     ["app", "pages", "_app.tsx", "../app"],
     ["src/app", "src/pages", "_app.jsx", "../app"],
-    ["app", "src/pages", "_app.js", "../../app"],
-    ["src/app", "pages", "_app.tsx", "../src/app"],
+    ["app", "pages", "_app.js", "../app"],
   ])(
     "names both %s/ and %s/ and the relative provider import",
     async (app, pages, entry, provider) => {
@@ -969,6 +974,7 @@ describe("init recovery instructions", () => {
     expect(app).toContain(
       "<OpenCookieRoot><Component {...pageProps} /></OpenCookieRoot>",
     );
+    project.files.set("src/pages/index.tsx", "");
     project.files.delete("pages");
     project.files.delete("pages/legacy.tsx");
     await initializeProject(project.ports, options);
@@ -1000,9 +1006,23 @@ describe("init recovery instructions", () => {
       "Init can't set up React Router framework mode yet.",
     );
     await expect(initializeProject(site.ports, options)).rejects.toThrow(
-      "init --self-host --cwd public",
+      `init --self-host --cwd "${resolve("/app/public")}"`,
     );
     expect(site.commands).toHaveLength(0);
+  });
+
+  it("protects the existing public page before suggesting a temporary one", async () => {
+    const site = memoryPorts({
+      "package.json": packageJson({ "@react-router/dev": "8" }),
+      "public/index.html": "original",
+    });
+    await expect(
+      initializeProject(site.ports, { ...options, projectRoot: "/My Site" }),
+    ).rejects.toThrow("move public/index.html aside first");
+    await expect(
+      initializeProject(site.ports, { ...options, projectRoot: "/My Site" }),
+    ).rejects.toThrow("restore the original public/index.html");
+    expect(site.files.get("public/index.html")).toBe("original");
   });
 
   it("wires a public HTML page and supplies the script elements for the router layout", async () => {
@@ -1028,27 +1048,12 @@ describe("init recovery instructions", () => {
   });
 
   it.each([
-    [
-      "pnpm",
-      "pnpm-lock.yaml",
-      "Ignored build scripts: esbuild",
-      "Run pnpm approve-builds, then run init again.",
-    ],
-    [
-      "npm",
-      "package-lock.json",
-      "npm exited with code 1.",
-      "Fix the install and run init again",
-    ],
-    [
-      "bun",
-      "bun.lock",
-      "bun exited with code 1.",
-      "Fix the install and run init again",
-    ],
+    ["pnpm", "pnpm-lock.yaml", "Ignored build scripts: esbuild", true],
+    ["npm", "package-lock.json", "npm exited with code 1.", false],
+    ["bun", "bun.lock", "bun exited with code 1.", false],
   ] as const)(
-    "names changes left by %s and completes on retry",
-    async (manager, lock, detail, advice) => {
+    "warns of possible changes by %s and completes on retry",
+    async (manager, lock, detail, pnpm) => {
       const project = memoryPorts({
         "package.json": packageJson({ react: "19", vite: "7" }),
         [lock]: "before",
@@ -1065,10 +1070,25 @@ describe("init recovery instructions", () => {
           return Promise.reject(new Error(detail));
         });
       const retry = () =>
-        initializeProject({ ...project.ports, command: { run } }, options);
+        initializeProject(
+          { ...project.ports, command: { run } },
+          { ...options, projectRoot: "/work space/app" },
+        );
       await expect(retry()).rejects.toThrow(
-        `Init wrote nothing, but ${manager} changed package.json and ${lock}. ${advice}`,
+        `Init wrote nothing itself; ${manager} may have changed package.json and its lockfile. Fix the install as shown above and run init again; it then creates`,
       );
+      if (pnpm)
+        await expect(
+          initializeProject(
+            {
+              ...project.ports,
+              command: { run: () => Promise.reject(new Error("other error")) },
+            },
+            { ...options, projectRoot: "/work space/app" },
+          ),
+        ).rejects.toThrow(
+          `If pnpm lists ignored build scripts, run pnpm approve-builds in ${resolve("/work space/app")} first.`,
+        );
       expect(project.files.get(lock)).toBe("after");
       expect(project.files.get("src/main.tsx")).toBe(reactEntrypoint);
       await expect(retry()).resolves.toMatchObject({ status: "initialized" });
@@ -1077,7 +1097,7 @@ describe("init recovery instructions", () => {
   );
 });
 
-it("reports only a newly created lockfile and preserves the original error", async () => {
+it("does not claim to know which files changed and preserves the original error", async () => {
   const project = memoryPorts({
     "package.json": packageJson({ react: "19", vite: "8" }),
     "src/main.tsx": reactEntrypoint,
@@ -1094,7 +1114,7 @@ it("reports only a newly created lockfile and preserves the original error", asy
   if (!(result instanceof Error)) throw new Error("Expected npm to fail");
   expect(result.cause).toBe(failure);
   expect(result.message).toContain(
-    "Init wrote nothing, but npm changed package-lock.json. Fix the install",
+    "Init wrote nothing itself; npm may have changed package.json and its lockfile.",
   );
 });
 
@@ -1148,3 +1168,44 @@ it.each([
     expect(project.files.get(path)).toContain("opencookie:init");
   },
 );
+
+it.each([
+  ["app", "src/pages", "next-app"],
+  ["pages", "src/app", "next-pages"],
+])("ignores %s's dormant counterpart %s", async (dir, ignored, framework) => {
+  const project = memoryPorts({
+    "package.json": packageJson({ next: "latest" }),
+    [dir]: "",
+    [ignored]: "",
+    "app/layout.tsx":
+      "export default function Layout({children}){return <html><body>{children}</body></html>}",
+    [ignored + "/index.tsx"]: "unchanged",
+  });
+  if (dir === "pages") project.files.delete("app/layout.tsx");
+  await expect(
+    initializeProject(project.ports, { projectRoot: "/app", yes: true }),
+  ).resolves.toMatchObject({ framework });
+  expect(project.files.get(ignored + "/index.tsx")).toBe("unchanged");
+});
+
+it("leaves lockfiles unread during a failed workspace add", async () => {
+  const site = memoryPorts({
+    "package.json": packageJson({ vite: "8", react: "19" }),
+    "pnpm-lock.yaml": "not readable",
+    "src/main.tsx": reactEntrypoint,
+  });
+  const read = vi.fn((path: string) => site.ports.fileSystem.readFile(path));
+  const run = () => Promise.reject(new Error("pnpm exited with code 1."));
+  const attempt = initializeProject(
+    {
+      ...site.ports,
+      command: { run },
+      fileSystem: { ...site.ports.fileSystem, readFile: read },
+    },
+    { projectRoot: resolve("/workspace/pkg"), yes: true },
+  );
+  await expect(attempt).rejects.toThrow(
+    `If pnpm lists ignored build scripts, run pnpm approve-builds in ${resolve("/workspace/pkg")} first.`,
+  );
+  expect(read).not.toHaveBeenCalledWith("pnpm-lock.yaml");
+});

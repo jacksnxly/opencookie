@@ -1251,12 +1251,58 @@ describe("entry discovery and manual setup", () => {
   );
 
   it.each([
-    [
+    "const flags = { OpenCookieRoot: false }",
+    "const flag = obj.OpenCookieRoot",
+    "type Flag = typeof OpenCookieRoot",
+    "OpenCookieRoot: break OpenCookieRoot",
+    "try{} catch(OpenCookieRoot){report(OpenCookieRoot)}",
+    "function start(OpenCookieRoot){root.render(<OpenCookieRoot/>)}",
+    "function start(){const OpenCookieRoot = Other; return <OpenCookieRoot/>}",
+    "const item=<UI.OpenCookieRoot/>",
+    "const item=<App OpenCookieRoot/>",
+    "export type { OpenCookieRoot }",
+    "for(const OpenCookieRoot of items) use(OpenCookieRoot)",
+    "const C=class OpenCookieRoot { x=OpenCookieRoot }",
+  ])("rejects a non-reference or a shadowed name in %s", async (code) => {
+    const fixture = project(
       reactPath,
-      reactRoot +
+      reactRoot + "\n" + code + "; root.render(<App/>);",
+    );
+    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+      "Import and use OpenCookieRoot",
+    );
+    expect(fixture.commands).toHaveLength(0);
+  });
+
+  it.each([
+    "const props={OpenCookieRoot}; use(props)",
+    "const props={ [OpenCookieRoot]: true }",
+    "function f(){ return <OpenCookieRoot/> }",
+    "function f(){return <OpenCookieRoot.Controls/>}",
+    "const alias=OpenCookieRoot as unknown",
+    "try{}catch(OpenCookieRoot){log(OpenCookieRoot)} use(OpenCookieRoot)",
+  ])("keeps a value reference in %s", async (code) => {
+    const fixture = project(reactPath, reactRoot + "\n" + code);
+    await initializeProject(fixture.ports, options);
+    expect(fixture.ports.writeLine).toHaveBeenCalledWith(
+      keptMessage(reactPath),
+    );
+  });
+
+  it("rejects a shadowed Vue initialization", async () => {
+    const fixture = project(
+      vuePath,
+      pluginImport +
         "\n" +
-        `function start(OpenCookieRoot){root.render(${wrap("<Site />")})}`,
-    ],
+        appImport +
+        "const app=createApp(Site); app.use(openCookiePlugin); app.mount(el); function done(initializeOpenCookie){initializeOpenCookie()}",
+    );
+    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+      "Import and use initializeOpenCookie",
+    );
+  });
+
+  it.each([
     [
       appPath,
       layoutRoot +
@@ -1273,12 +1319,6 @@ describe("entry discovery and manual setup", () => {
         `export default function App(){ const sample=${wrap("<Page />")}; return <Other/>; }`,
     ],
     [
-      vuePath,
-      pluginImport +
-        "\n" +
-        `${appImport}const app=createApp(Site); app.use(openCookiePlugin); app.mount(el); function done(initializeOpenCookie){initializeOpenCookie()}`,
-    ],
-    [
       reactPath,
       reactRoot +
         "\n" +
@@ -1292,17 +1332,6 @@ describe("entry discovery and manual setup", () => {
         "\nfunction Example(){return <body><OpenCookieRoot>{children}</OpenCookieRoot></body>}",
     ],
     [
-      pagesPath,
-      pagesRoot +
-        "\n" +
-        pagesWithLayout
-          .replace(
-            "const getLayout",
-            "const OpenCookieRoot = Other; const getLayout",
-          )
-          .replace(layoutCall, wrap(`{${layoutCall}}`)),
-    ],
-    [
       vuePath,
       pluginImport +
         "\n" +
@@ -1312,7 +1341,7 @@ describe("entry discovery and manual setup", () => {
         ),
     ],
   ])(
-    "keeps a textual use even in a decoy or shadow in %s for %s",
+    "keeps an imported reference even in a decoy in %s for %s",
     async (path, source) => {
       const fixture = project(path, source);
       await initializeProject(fixture.ports, options);

@@ -76,7 +76,9 @@ describe("init when the install fails", () => {
     expect(error).toBeInstanceOf(Error);
     const message = error instanceof Error ? error.message : "";
     expect(message).toContain("npm error code ERESOLVE");
-    expect(message).toContain("Init wrote nothing.");
+    expect(message).toContain(
+      "Init wrote nothing itself; npm may have changed package.json and its lockfile.",
+    );
     expect(message).toContain("src/app/opencookie-provider.tsx");
     expect(message).toContain("opencookie.config.ts");
     expect(message).toContain("run init again");
