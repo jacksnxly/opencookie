@@ -1559,15 +1559,11 @@ describe("entry discovery and manual setup", () => {
       }),
     ],
     [
-      "base placeholder",
-      react(tag("%BASE_URL%/analytics/boot.js"), {
-        "public/analytics/boot.js": "1",
-      }),
-    ],
-    [
-      "local plugin module",
-      react(tag("/src/metrics.ts"), {
-        "src/metrics.ts": "console.log('metrics')",
+      "public folder from a config function",
+      react(tag("/plugins/boot.js"), {
+        "vite.config.ts":
+          'import { defineConfig } from "vite"; export default defineConfig(() => ({ publicDir: "assets" }))',
+        "assets/plugins/boot.js": "1",
       }),
     ],
   ];
@@ -1584,32 +1580,60 @@ describe("entry discovery and manual setup", () => {
     },
   );
 
-  it("uses the configured base for the public script and named entry", async () => {
-    const fixture = project(
-      reactPath,
-      defaultDom,
-      tag("/shop/assets/boot.js") + tag("/shop/src/store"),
-    );
-    fixture.files.set(
-      "vite.config.ts",
-      'export default defineConfig({base:"/shop/"})',
-    );
-    fixture.files.set("public/assets/boot.js", "1");
-    fixture.files.set("src/store.tsx", defaultDom);
+  it("wires a relative entry even when a public file shares its path", async () => {
+    const fixture = project(reactPath, defaultDom, tag("./src/entry.tsx"));
+    fixture.files.set("src/entry.tsx", probeEntry);
+    fixture.files.set("public/src/entry.tsx", "public copy");
     await initializeProject(fixture.ports, options);
-    expect(fixture.files.get("src/store.tsx")).toContain(reactRoot);
+    expect(fixture.files.get("src/entry.tsx")).toContain(reactRoot);
     expect(fixture.files.get(reactPath)).toBe(defaultDom);
+    expect(fixture.files.get("public/src/entry.tsx")).toBe("public copy");
   });
 
-  it("stops at a missing local module alongside unrelated scripts", async () => {
-    const fixture = fixturePorts(
-      react(tag("https://example.test/a.js") + tag("/missing.js")),
+  it("names both extensionless matches regardless of the configured order", async () => {
+    const fixture = project(reactPath, defaultDom, tag("/src/main"));
+    fixture.files.set("src/main.jsx", defaultDom);
+    fixture.files.set(
+      "vite.config.ts",
+      'export default {resolve:{extensions:[".tsx",".jsx"]}}',
     );
-    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
-      "/missing.js",
-    );
+    const before = new Map(fixture.files);
+    const attempt = initializeProject(fixture.ports, options);
+    await expect(attempt).rejects.toThrow("src/main.jsx");
+    await expect(attempt).rejects.toThrow(reactPath);
+    expect(fixture.files).toEqual(before);
     expect(fixture.commands).toHaveLength(0);
-    expect(fixture.files.get(reactPath)).toBe(probeEntry);
+  });
+
+  it("refuses a widget alongside a root rendered through a variable", async () => {
+    const fixture = project(
+      reactPath,
+      renderImport + "const app=<App />;createRoot(el).render(app)",
+      tag("/src/main.tsx") + tag("/src/widget.tsx"),
+    );
+    fixture.files.set(
+      "src/widget.tsx",
+      renderImport + "createRoot(el).render(<Widget />)",
+    );
+    const before = new Map(fixture.files);
+    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+      "Choose one application entry",
+    );
+    expect(fixture.files).toEqual(before);
+    expect(fixture.commands).toHaveLength(0);
+  });
+
+  it("names a missing deployment-prefixed script even with a starter", async () => {
+    const src = "/shop/src/entry.tsx";
+    const fixture = project(reactPath, defaultDom, tag(src));
+    fixture.files.set("vite.config.ts", 'export default {base:"/shop/"}');
+    fixture.files.set("src/entry.tsx", probeEntry);
+    const before = new Map(fixture.files);
+    await expect(initializeProject(fixture.ports, options)).rejects.toThrow(
+      tag(src),
+    );
+    expect(fixture.files).toEqual(before);
+    expect(fixture.commands).toHaveLength(0);
   });
 
   it.each(["/src/missing.tsx", "/src/entry", "/../outside.tsx"])(
@@ -1648,18 +1672,46 @@ describe("entry discovery and manual setup", () => {
     expect(fixture.files.get(reactPath)).toBe(defaultDom);
   });
 
-  it("uses the first Vite extension ahead of the starter", async () => {
+  it("skips a missing local script when another names the entry", async () => {
     const fixture = project(
       reactPath,
       defaultDom,
-      '<script type="module" src="/src/entry"></script>',
+      tag("/missing.js") + tag("/src/store"),
     );
-    for (const ext of ["js", "ts", "tsx"])
-      fixture.files.set("src/entry." + ext, defaultDom);
+    fixture.files.set("src/store.tsx", probeEntry);
     await initializeProject(fixture.ports, options);
-    expect(fixture.files.get("src/entry.js")).toContain(reactRoot);
-    expect(fixture.files.get("src/entry.ts")).toBe(defaultDom);
     expect(fixture.files.get(reactPath)).toBe(defaultDom);
+    expect(fixture.files.get("src/store.tsx")).toContain(reactRoot);
+  });
+
+  it("counts two URLs for the same project file once", async () => {
+    const fixture = project(
+      reactPath,
+      defaultDom,
+      tag("/src/main.tsx") + tag("./src/main?rev=2"),
+    );
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get(reactPath)).toContain(reactRoot);
+  });
+
+  it("keeps starter discovery for a page with only external modules", async () => {
+    const fixture = project(
+      reactPath,
+      defaultDom,
+      tag("https://cdn.example.test/plugin.js") +
+        tag("//cdn.example.test/vendor.js"),
+    );
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get(reactPath)).toContain(reactRoot);
+  });
+
+  it("uses the exact file ahead of extension candidates", async () => {
+    const fixture = project(reactPath, defaultDom, tag("/src/entry"));
+    fixture.files.set("src/entry", probeEntry);
+    fixture.files.set("src/entry.tsx", defaultDom);
+    await initializeProject(fixture.ports, options);
+    expect(fixture.files.get("src/entry")).toContain(reactRoot);
+    expect(fixture.files.get("src/entry.tsx")).toBe(defaultDom);
   });
 
   const siblingCases: [string, string][] = [];
