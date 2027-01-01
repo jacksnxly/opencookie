@@ -871,7 +871,7 @@ function syntaxVisits(program: SyntaxNode): {
 function parseJavaScript(
   path: string,
   content: string,
-  language: "ts" | "tsx" = "tsx",
+  language: "ts" | "tsx" = path.endsWith(".ts") ? "ts" : "tsx",
 ): ParsedJavaScript {
   const parsed = parseSync(path, content, {
     lang: language,
@@ -1147,6 +1147,7 @@ function isRootFactory(
       if (
         !name ||
         !hasExclusiveModuleBinding(parsed, name) ||
+        isShadowed(parsed, node, name) ||
         specifier["importKind"] === "type"
       )
         return false;
@@ -1159,6 +1160,18 @@ function isRootFactory(
       return receiver === name;
     });
   });
+}
+
+function isTopLevelDeclaration(
+  parsed: ParsedJavaScript,
+  variable: SyntaxNode,
+): boolean {
+  const parent = parsed.parentByNode.get(variable);
+  return (
+    parent === parsed.program ||
+    (parent?.type === "ExportNamedDeclaration" &&
+      parsed.parentByNode.get(parent) === parsed.program)
+  );
 }
 
 // Follow the receiver of the call back to the imported factory.
@@ -1176,6 +1189,13 @@ function rootCall(path: string, parsed: ParsedJavaScript, vue: boolean) {
   const declaration = parsed.nodes.find(
     ({ node }) =>
       node.type === "VariableDeclarator" &&
+      !(
+        vue &&
+        methodReceiver(
+          unwrapExpression(childNode(node, "init")) ?? node,
+          "mount",
+        )
+      ) &&
       (vue
         ? vueReceiver(unwrapExpression(childNode(node, "init")))
         : unwrapExpression(childNode(node, "init"))) === create,
@@ -1186,7 +1206,7 @@ function rootCall(path: string, parsed: ParsedJavaScript, vue: boolean) {
     declaration &&
     (!name ||
       variable?.["kind"] !== "const" ||
-      parsed.parentByNode.get(variable) !== parsed.program ||
+      !isTopLevelDeclaration(parsed, variable) ||
       !hasExclusiveModuleBinding(parsed, name))
   )
     throw new CliConflictError([path]);
@@ -1210,12 +1230,36 @@ function rootCall(path: string, parsed: ParsedJavaScript, vue: boolean) {
     (declaration && declaration.end > call.start)
   )
     throw new CliConflictError([path]);
-  const statement = parsed.nodes.find(
-    ({ node }) =>
-      node.type === "ExpressionStatement" &&
-      unwrapExpression(childNode(node, "expression")) === call,
-  )?.node;
-  if (!statement || parsed.parentByNode.get(statement) !== parsed.program)
+  let statement = parsed.parentByNode.get(call);
+  while (statement && EXPRESSION_WRAPPERS.has(statement.type))
+    statement = parsed.parentByNode.get(statement);
+  if (
+    vue &&
+    statement?.type === "VariableDeclarator" &&
+    unwrapExpression(childNode(statement, "init")) === call
+  ) {
+    statement = parsed.parentByNode.get(statement);
+    if (
+      !statement ||
+      statement.type !== "VariableDeclaration" ||
+      nodeArray(statement, "declarations").length !== 1 ||
+      !isTopLevelDeclaration(parsed, statement)
+    )
+      throw new CliConflictError([path]);
+    statement =
+      parsed.parentByNode.get(statement)?.type === "ExportNamedDeclaration"
+        ? parsed.parentByNode.get(statement)
+        : statement;
+  }
+  if (
+    !statement ||
+    ![
+      "ExpressionStatement",
+      "ExportNamedDeclaration",
+      "VariableDeclaration",
+    ].includes(statement.type) ||
+    parsed.parentByNode.get(statement) !== parsed.program
+  )
     throw new CliConflictError([path]);
   if (
     vue &&
@@ -2688,7 +2732,7 @@ function javascriptSourceMarkers(
   path: string,
   content: string,
   offset = 0,
-  language: "ts" | "tsx" = "tsx",
+  language: "ts" | "tsx" = path.endsWith(".ts") ? "ts" : "tsx",
 ): readonly SourceMarker[] {
   const parsed = parseJavaScript(path, content, language);
   return parsed.comments.flatMap((comment) => {
@@ -2770,49 +2814,18 @@ async function findExistingPath(
 }
 
 function prependJavaScriptIntegration(
+  parsed: ParsedJavaScript,
   content: string,
   importLine: string,
 ): string {
   const initialIndex =
     /^\uFEFF?(?:#![^\r\n]*\r?\n)?/u.exec(content)?.[0].length ?? 0;
-  let insertionIndex = initialIndex;
-  const skipTrivia = (start: number): number => {
-    let cursor = start;
-    while (cursor < content.length) {
-      const whitespace = /^[\t\v\f \u00A0\r\n]+/u.exec(content.slice(cursor));
-      if (whitespace !== null) {
-        cursor += whitespace[0].length;
-        continue;
-      }
-      if (content.startsWith("//", cursor)) {
-        const newline = content.indexOf("\n", cursor + 2);
-        cursor = newline < 0 ? content.length : newline + 1;
-        continue;
-      }
-      if (content.startsWith("/*", cursor)) {
-        const close = content.indexOf("*/", cursor + 2);
-        if (close < 0) return cursor;
-        cursor = close + 2;
-        continue;
-      }
-      break;
-    }
-    return cursor;
-  };
-  const directiveLine =
-    /^[ \t]*(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')[ \t]*;?[ \t]*(?=\/\/|\/\*|\r?\n|$)/u;
-  let foundDirective = false;
-  let candidateIndex = skipTrivia(insertionIndex);
-  let match = directiveLine.exec(content.slice(candidateIndex));
-  while (match !== null) {
-    insertionIndex = candidateIndex + match[0].length;
-    foundDirective = true;
-    candidateIndex = skipTrivia(insertionIndex);
-    match = directiveLine.exec(content.slice(candidateIndex));
-  }
-  if (foundDirective) {
-    insertionIndex = candidateIndex;
-  }
+  // The next statement starts after the whole prologue and its trailing trivia.
+  const body = nodeArray(parsed.program, "body");
+  let index = 0;
+  while (typeof body[index]?.["directive"] === "string") index++;
+  const insertionIndex =
+    index === 0 ? initialIndex : (body[index]?.start ?? content.length);
   const lineBreak = content.includes("\r\n") ? "\r\n" : "\n";
   const marker = `// opencookie:init:import${lineBreak}${importLine}${lineBreak}// /opencookie:init:import${lineBreak}`;
   return `${content.slice(0, insertionIndex)}${marker}${content.slice(insertionIndex)}`;
@@ -3341,7 +3354,7 @@ function configListWiring(
       ? insertConfigItem(content, object, generatedProperty)
       : insertConfigItem(content, list, entry);
   const result = astro
-    ? prependJavaScriptIntegration(transformed, importLine)
+    ? prependJavaScriptIntegration(parsed, transformed, importLine)
     : transformed;
   // The import is placed by text, so prove the result before it is written.
   parseJavaScript(path, result);
