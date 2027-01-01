@@ -258,7 +258,7 @@ export async function detectFramework(
       ? " and build before you restore the original public/index.html. Copy build/ and package.json to a clean folder, install dependencies there and run npm start there so the saved page cannot hide the home route"
       : "";
     throw new CliDetectionError(
-      `Init can't set up React Router framework mode yet. In ${resolve(projectRoot)}: ${save}create public/index.html with <html><body></body></html> and run npx opencookie init --self-host --cwd public. Move both scripts from public/index.html into Layout in app/root.tsx before <Scripts />, change crossorigin to crossOrigin, then delete the temporary public/index.html${restore}.`,
+      `Init can't set up React Router framework mode yet. In ${resolve(projectRoot)}: ${save}create public/index.html with <html><body></body></html> and run npx opencookie init --self-host --cwd public. Move both scripts and the stylesheet link (if present) from public/index.html into Layout in app/root.tsx before <Scripts />. Change crossorigin to crossOrigin on each element, close the link with />, then delete the temporary public/index.html${restore}.`,
     );
   }
   if (candidate === "next-app") {
