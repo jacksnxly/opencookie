@@ -896,3 +896,218 @@ describe("the installed policy is the one enforced", () => {
     expect(config?.content).not.toContain('"catalogue-1"');
   });
 });
+
+describe("init recovery instructions", () => {
+  const options = { projectRoot: "/app", yes: true };
+
+  it.each([
+    ["public/index.html", "public"],
+    ["site/index.html", "<folder with index.html>"],
+  ])("points an unsupported site to the HTML in %s", async (page, folder) => {
+    const site = memoryPorts({
+      "package.json": packageJson({ "react-scripts": "5" }),
+      [page]: "<html><body></body></html>",
+    });
+    await expect(initializeProject(site.ports, options)).rejects.toThrow(
+      `No supported framework was found in /app. If your site has an HTML page, run init on the folder that holds it: npx opencookie init --self-host --cwd ${folder}`,
+    );
+    expect(site.commands).toHaveLength(0);
+  });
+
+  it.each([
+    ["app", "pages", "_app.tsx", "../app"],
+    ["src/app", "src/pages", "_app.jsx", "../app"],
+    ["app", "src/pages", "_app.js", "../../app"],
+    ["src/app", "pages", "_app.tsx", "../src/app"],
+  ])(
+    "names both %s/ and %s/ and the relative provider import",
+    async (app, pages, entry, provider) => {
+      const files: Record<string, string> = {
+        "package.json": packageJson({ next: "latest" }),
+        [`${app}/page.tsx`]: "",
+        [pages]: "",
+        [`${pages}/legacy.tsx`]: "",
+      };
+      if (entry !== "_app.tsx") files[`${pages}/${entry}`] = "";
+      const project = memoryPorts(files);
+      const message = await initializeProject(project.ports, options).then(
+        () => "",
+        (error: unknown) => (error instanceof Error ? error.message : ""),
+      );
+      expect(message).toContain(
+        `Both Next.js routers were found in ${app}/ and ${pages}/. Init sets up one router. Move ${pages}/ out of the project, run init, move it back, then`,
+      );
+      expect(message).toContain(`${pages}/${entry}`);
+      expect(message).toContain(
+        `import { OpenCookieRoot } from "${provider}/opencookie-provider"`,
+      );
+      expect(message).toContain(
+        "Until then the pages there show no window and optional content on them stays blocked.",
+      );
+    },
+  );
+
+  it("initializes the App Router with pages moved aside and supplies the Pages Router wrapper", async () => {
+    const project = memoryPorts({
+      "package.json": packageJson({ next: "latest" }),
+      "app/layout.tsx":
+        "export default function Layout({children}) { return <html><body>{children}</body></html> }",
+      pages: "",
+      "pages/legacy.tsx": "export default function Page(){return null}",
+    });
+    await expect(initializeProject(project.ports, options)).rejects.toThrow(
+      "create pages/_app.tsx",
+    );
+    project.files.delete("pages");
+    project.files.delete("pages/legacy.tsx");
+    await initializeProject(project.ports, options);
+    project.files.set("pages", "");
+    project.files.set(
+      "pages/legacy.tsx",
+      "export default function Page(){return null}",
+    );
+    project.files.set(
+      "pages/_app.tsx",
+      `import { OpenCookieRoot } from "../app/opencookie-provider";
+import type { AppProps } from "next/app";
+export default function App({ Component, pageProps }: AppProps) {
+  return <OpenCookieRoot><Component {...pageProps} /></OpenCookieRoot>;
+}`,
+    );
+    expect(project.files.get("app/layout.tsx")).toContain("<OpenCookieRoot>");
+    expect(project.files.get("app/opencookie-provider.tsx")).toContain(
+      "export function OpenCookieRoot",
+    );
+  });
+
+  it.each([
+    { "@react-router/dev": "7", vite: "7", react: "19" },
+    { "@react-router/dev": "7" },
+    { vite: "7", react: "19" },
+  ])("gives React Router a script setup for %j", async (dependencies) => {
+    const site = memoryPorts({
+      "package.json": JSON.stringify({ dependencies }),
+      "app/root.tsx": "export default function Root(){return <Outlet/>}",
+    });
+    await expect(initializeProject(site.ports, options)).rejects.toThrow(
+      "Init can't set up React Router framework mode yet.",
+    );
+    await expect(initializeProject(site.ports, options)).rejects.toThrow(
+      "init --self-host --cwd public",
+    );
+    expect(site.commands).toHaveLength(0);
+  });
+
+  it("wires a public HTML page and supplies the script elements for the router layout", async () => {
+    const site = memoryPorts({ "index.html": "<html><body></body></html>" });
+    const content = "window.loaded = true;";
+    await initializeProject(
+      {
+        ...site.ports,
+        loadVanillaBrowserAsset: () =>
+          Promise.resolve({ content, integrity: sha384Integrity(content) }),
+      },
+      { ...options, projectRoot: "/app/public", selfHost: true },
+    );
+    expect(site.files.get("vendor/opencookie/auto.iife.js")).toBe(content);
+    const snippet = site.files.get(".opencookie/snippet.html");
+    expect(snippet).toContain('src="/vendor/opencookie/auto.iife.js"');
+    expect(snippet).toContain('data-src="/opencookie-demo.js"');
+    expect(site.files.get("index.html")).toContain(snippet?.trim());
+  });
+
+  it.each([
+    [
+      "pnpm",
+      "pnpm-lock.yaml",
+      "Ignored build scripts: esbuild",
+      "Run pnpm approve-builds, then run init again.",
+    ],
+    [
+      "npm",
+      "package-lock.json",
+      "npm exited with code 1.",
+      "Fix the install and run init again",
+    ],
+    [
+      "bun",
+      "bun.lock",
+      "bun exited with code 1.",
+      "Fix the install and run init again",
+    ],
+  ] as const)(
+    "names changes left by %s and completes on retry",
+    async (manager, lock, detail, advice) => {
+      const project = memoryPorts({
+        "package.json": packageJson({ react: "19", vite: "7" }),
+        [lock]: "before",
+        "src/main.tsx": reactEntrypoint,
+      });
+      const run = vi
+        .fn(project.ports.command.run)
+        .mockImplementationOnce(() => {
+          project.files.set(
+            "package.json",
+            packageJson({ react: "19", vite: "7", extra: "1" }),
+          );
+          project.files.set(lock, "after");
+          return Promise.reject(new Error(detail));
+        });
+      const retry = () =>
+        initializeProject({ ...project.ports, command: { run } }, options);
+      await expect(retry()).rejects.toThrow(
+        `Init wrote nothing, but ${manager} changed package.json and ${lock}. ${advice}`,
+      );
+      expect(project.files.get(lock)).toBe("after");
+      expect(project.files.get("src/main.tsx")).toBe(reactEntrypoint);
+      await expect(retry()).resolves.toMatchObject({ status: "initialized" });
+      expect(project.files.get("src/main.tsx")).toContain("<OpenCookieRoot>");
+    },
+  );
+});
+
+it("reports only a newly created lockfile and preserves the original error", async () => {
+  const project = memoryPorts({
+    "package.json": packageJson({ react: "19", vite: "8" }),
+    "src/main.tsx": reactEntrypoint,
+  });
+  const failure = new Error("npm exited with code 1.");
+  project.ports.command.run = () => {
+    project.files.set("package-lock.json", "{}");
+    return Promise.reject(failure);
+  };
+  await expect(
+    initializeProject(project.ports, { projectRoot: "/app", yes: true }),
+  ).rejects.toMatchObject({
+    cause: failure,
+    message: expect.stringContaining(
+      "Init wrote nothing, but npm changed package-lock.json. Fix the install",
+    ),
+  });
+});
+
+it("points a framework project to init without --self-host", async () => {
+  const project = memoryPorts({
+    "package.json": packageJson({ vite: "8", react: "19" }),
+    "src/main.tsx": reactEntrypoint,
+  });
+  await expect(
+    initializeProject(project.ports, {
+      projectRoot: "/app",
+      yes: true,
+      selfHost: true,
+    }),
+  ).rejects.toThrow("Run init again without --self-host.");
+});
+
+it("keeps a Vite app with a module script and app/root.tsx on its normal path", async () => {
+  const project = memoryPorts({
+    "package.json": packageJson({ vite: "8", react: "19" }),
+    "index.html": '<script type="module" src="/src/main.tsx"></script>',
+    "app/root.tsx": "",
+    "src/main.tsx": reactEntrypoint,
+  });
+  await expect(
+    initializeProject(project.ports, { projectRoot: "/app", yes: true }),
+  ).resolves.toMatchObject({ framework: "react-vite" });
+});
