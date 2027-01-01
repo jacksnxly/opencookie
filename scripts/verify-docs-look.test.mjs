@@ -105,7 +105,7 @@ ${demos.map((name) => '<div data-demo="' + name + '" data-state="asleep"></div>'
 ${fault.html ?? ""}</main>
 <dialog id="search" aria-label="Search"><input type="text" aria-label="Search"><a hidden href="/nuxt/">Nuxt</a><button id="more" hidden>Load more</button></dialog>
 <dialog data-menu aria-label="Menu"><nav>${["Guides", "Recipes", "Reference", "GitHub", "Nuxt"].map((name) => '<a href="/">' + name + "</a>").join("")}</nav></dialog>
-<dialog id="panel" class="oc-panel" aria-label="Settings"><p class="oc-meta" hidden>Privacy choices</p><fieldset><legend>Privacy choices</legend></fieldset><button class="oc-btn" data-oc-action="withdraw">Withdraw</button></dialog>
+<dialog id="panel" class="oc-panel" aria-label="Settings"><p class="oc-meta" hidden>Privacy choices</p><fieldset><legend>Privacy choices</legend><p class="oc-purpose" style="border-radius:17.6px;corner-shape:superellipse(1.5)">Maps</p></fieldset><button class="oc-btn" data-oc-action="withdraw">Withdraw</button></dialog>
 <script>
 const prior=JSON.parse(localStorage.getItem('opencookie.start-page') || 'null');
 if(prior?.schemaVersion===1 || (${Boolean(fault.invalidHint)} && prior))
@@ -382,6 +382,16 @@ for (const [name, width, fault, detail, examine] of [
     390,
     { css: "#panel .oc-btn{border-radius:10.4px}" },
     /settings buttons 10.4px .* should have the same corner as the answers 17.6px/,
+    async (page) => {
+      await page.locator("#settings").click();
+      return check.settingsCorner(page);
+    },
+  ],
+  [
+    "settings rows",
+    390,
+    { css: "#panel .oc-purpose{border-radius:10.4px!important}" },
+    /settings rows 10.4px .* should have the same corner as the buttons 17.6px/,
     async (page) => {
       await page.locator("#settings").click();
       return check.settingsCorner(page);

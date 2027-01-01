@@ -958,7 +958,7 @@ export async function settingsCopy(page) {
 }
 
 export async function settingsCorner(page) {
-  const { card, dialog, save, answer } = await page.evaluate(() => {
+  const { card, dialog, save, answer, row } = await page.evaluate(() => {
     const corner = (selector) => {
       const element = document.querySelector(selector);
       if (!element) return null;
@@ -973,11 +973,12 @@ export async function settingsCorner(page) {
       dialog: corner(".oc-panel[open]"),
       save: corner(".oc-panel[open] .oc-btn"),
       answer: corner(".oc-bar .oc-btn:not(.oc-btn--dismiss)"),
+      row: corner(".oc-panel[open] .oc-purpose:not(.oc-category)"),
     };
   });
-  if (!card || !dialog || !save || !answer)
+  if (!card || !dialog || !save || !answer || !row)
     return [
-      "settings corner needs the dialog, the .demo-consent card and the buttons of both",
+      "settings corner needs the dialog with its rows, the .demo-consent card and the buttons of both",
     ];
   const issues = [];
   if (dialog.radius !== card.radius)
@@ -991,6 +992,10 @@ export async function settingsCorner(page) {
   if (save.shape !== answer.shape || save.radius !== answer.radius)
     issues.push(
       `settings buttons ${save.radius} ${save.shape} should have the same corner as the answers ${answer.radius} ${answer.shape}, .oc-panel .oc-btn`,
+    );
+  if (row.shape !== save.shape || row.radius !== save.radius)
+    issues.push(
+      `settings rows ${row.radius} ${row.shape} should have the same corner as the buttons ${save.radius} ${save.shape}, .oc-panel .oc-purpose`,
     );
   return issues;
 }
