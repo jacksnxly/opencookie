@@ -126,11 +126,11 @@
 }
 
 .oc-playground button {
-  --corner-shape: var(--shape-pill);
-  --pill-height: 3.125rem;
-  min-height: var(--pill-height);
+  --corner-shape: var(--shape-button);
+  --button-height: 3.125rem;
+  min-height: var(--button-height);
   border: 0;
-  border-radius: calc(var(--pill-height) * 0.75) / var(--radius-pill);
+  border-radius: var(--radius-button);
   background: var(--button);
   color: var(--button-ink);
   font: inherit;
