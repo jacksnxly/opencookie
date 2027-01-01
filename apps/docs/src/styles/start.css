@@ -136,13 +136,22 @@ main:has(.start-page) .docs-footer {
   color: var(--on-mint);
   font-size: 6.6rem;
   font-weight: 500;
-  letter-spacing: -0.075em;
   line-height: 0.8;
   white-space: nowrap;
 }
 
+.demo-score [data-count] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Optical spacing for the narrower ink of 4, without moving the label. */
+.demo-score [data-count="4"] {
+  position: relative;
+  inset-inline-start: 0.02em;
+}
+
 .demo-score small {
-  margin-inline-start: 0.2em;
+  margin-inline-start: 0.16em;
   font-size: 0.32em;
   letter-spacing: -0.05em;
 }

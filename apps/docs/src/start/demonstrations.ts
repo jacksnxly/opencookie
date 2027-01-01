@@ -15,8 +15,11 @@ export function renderDemonstrations(
     if (label && label.textContent !== state) label.textContent = state;
   }
   const score = stage.querySelector("[data-count]");
-  if (score && score.textContent !== String(awake))
-    score.textContent = String(awake);
+  const count = String(awake);
+  if (score && score.textContent !== count) {
+    score.textContent = count;
+    score.setAttribute("data-count", count);
+  }
 }
 
 export function describeDecision(
