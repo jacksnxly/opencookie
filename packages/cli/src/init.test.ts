@@ -1608,6 +1608,40 @@ describe("the init template", () => {
     await initializeProject(ports, options);
     expect(files.get("src/opencookie.client.ts")).toEqual(original);
     expect(files.has(".opencookie-init.json")).toBe(true);
+    expect(files.get("astro.config.mjs")).not.toContain("opencookie.styles.js");
+  });
+
+  it("resumes a legacy Svelte layout without reading a commented import", async () => {
+    const { ports, files } = memoryPorts({
+      "package.json": packageJson({ "@sveltejs/kit": "latest" }),
+      "svelte.config.js": "export default {}",
+    });
+    const options = { projectRoot: "/site", yes: true };
+    await initializeProject(ports, options);
+    const path = "src/routes/+layout.svelte";
+    files.set(
+      path,
+      (files.get(path) ?? "").replace(
+        "</script>",
+        '/*\n  import OpenCookieProvider from "$lib/OpenCookieProvider.svelte";\n*/\n</script>',
+      ),
+    );
+    await expect(initializeProject(ports, options)).resolves.toMatchObject({
+      status: "unchanged",
+    });
+  });
+
+  it("restores the linked file from the active block even when the snippet selects another look", async () => {
+    const { helpers, files, options } = await localPage();
+    const path = "vendor/opencookie/soft.css";
+    files.set(
+      "index.html",
+      (files.get("index.html") ?? "").replace("/panel.css", "/soft.css"),
+    );
+    files.delete("vendor/opencookie/panel.css");
+    await initializeProject(helpers, options);
+    expect(files.get(path)).toBe("/* fixture */");
+    expect(files.has("vendor/opencookie/panel.css")).toBe(false);
   });
 
   it("registers the Astro page hook despite inactive examples", async () => {
