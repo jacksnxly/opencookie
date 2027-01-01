@@ -18,7 +18,7 @@ import { createInterface } from "node:readline/promises";
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-import type { FileSystemPort } from "./contracts.js";
+import type { EntryFileSystem, FileSystemPort } from "./contracts.js";
 import { PathOutsideProjectError } from "./project-paths.js";
 import type { CliPorts, CommandPort, VanillaBrowserAsset } from "./init.js";
 
@@ -234,7 +234,17 @@ async function confinedProjectPath(
 
 /** Creates a project-confined Node.js filesystem adapter. @public */
 export function createNodeFileSystem(projectRoot: string): FileSystemPort {
-  return {
+  const adapter: EntryFileSystem = {
+    async hasEntryLink(path) {
+      let target = await confinedProjectPath(projectRoot, path);
+      const root = resolve(projectRoot);
+      while (target !== root) {
+        if ((await lstat(target)).isSymbolicLink()) return true;
+        target = dirname(target);
+      }
+      return false;
+    },
+
     async exists(path): Promise<boolean> {
       const target = await confinedProjectPath(projectRoot, path);
       try {
@@ -302,6 +312,7 @@ export function createNodeFileSystem(projectRoot: string): FileSystemPort {
       });
     },
   };
+  return adapter;
 }
 
 /** Executes commands directly, without shell interpolation. @public */
