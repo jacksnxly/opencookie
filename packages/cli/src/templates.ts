@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 // scripts/rebind-cdn-sri.mjs refreshes these with the drop-in pin.
 const integrity = {
   panel:
-    "sha384-hvfwZRhtYSYbudooNA8k5JUeJE4/gImMdysvrb19zI84Hux9PL67zrSZyMDGoSHD",
+    "sha384-Y3VMSX7XVV7Wwo6BrIdqW1Qt83PpRhYjmoraBhas9fqt5t+3XvOwIBrH1c5H1Lpz",
   soft: "sha384-W9xq99HaClY7H0fJhvoGkZWCv/GfnoPa0K/yySl852JA6w7mWtlhC7D3ZepxR1A2",
   minimal:
     "sha384-TLEEZc2ON2JqJuOnOjJt2DsMY1Wa+SeMYRwkroqDiCfZYbilJpQ1WPpRD5GNRgmU",
