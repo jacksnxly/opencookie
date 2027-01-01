@@ -73,6 +73,15 @@ export default {
       },
     },
     {
+      name: "site-no-package-internals",
+      severity: "error",
+      from: { path: "^apps/site/" },
+      to: {
+        path: "^packages/.*(?:/src/|/dist/)",
+        dependencyTypesNot: ["npm", "npm-dev"],
+      },
+    },
+    {
       name: "no-circular",
       severity: "error",
       from: {},

@@ -491,7 +491,7 @@ export async function returningStage(page, answered, early) {
 export async function captureStageBeforeRuntime(
   page,
   navigate,
-  section = ".start-section",
+  { section = ".start-section", settleFonts = true } = {},
 ) {
   let early;
   await page.route(
@@ -499,7 +499,7 @@ export async function captureStageBeforeRuntime(
     async (route) => {
       try {
         await page.locator(section).first().waitFor({ state: "attached" });
-        await idle(page);
+        if (settleFonts) await idle(page);
         early = await stage(page);
       } finally {
         await route.continue();

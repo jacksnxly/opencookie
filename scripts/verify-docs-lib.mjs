@@ -216,7 +216,7 @@ function collectLinkedValues(html) {
   );
 }
 
-export async function collectInternalLinkIssues(distRoot) {
+export async function collectInternalLinkIssues(distRoot, siteOrigin) {
   const files = await walkFiles(distRoot);
   const htmlFiles = files.filter((file) => file.endsWith(".html"));
   const knownFiles = new Set(
@@ -247,12 +247,15 @@ export async function collectInternalLinkIssues(distRoot) {
     const { route } = page;
     for (const value of collectLinkedValues(page.html)) {
       if (
-        /^(?:[a-z][a-z\d+.-]*:)?\/\//iu.test(value) ||
+        (siteOrigin === undefined &&
+          /^(?:[a-z][a-z\d+.-]*:)?\/\//iu.test(value)) ||
         /^(?:data|mailto|tel):/iu.test(value)
       ) {
         continue;
       }
-      const url = new URL(value, `https://opencookie.dev${route}`);
+      const origin = siteOrigin ?? "https://opencookie.dev";
+      const url = new URL(value, origin + route);
+      if (url.origin !== origin) continue;
       const pathname = decodeURI(url.pathname);
       const targetPage =
         pages.get(pathname) ??

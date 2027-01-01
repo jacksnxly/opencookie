@@ -1,0 +1,760 @@
+/* global document, getComputedStyle, innerWidth, CSS, window */
+import assert from "node:assert/strict";
+import { mkdir, readFile, readdir, stat } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
+import { parseArgs } from "node:util";
+import { chromium, firefox, webkit } from "@playwright/test";
+import { Window } from "happy-dom";
+import { collectInternalLinkIssues } from "./verify-docs-lib.mjs";
+import { serve } from "./verify-docs-look.mjs";
+import * as look from "./verify-docs-look-lib.mjs";
+
+const origin = "https://opencookie.dev";
+const docsOrigin = "https://docs.opencookie.dev";
+const root = resolve(import.meta.dirname, "..");
+const defaultDist = join(root, "apps/site/dist");
+const widths = [320, 360, 390, 768, 1024, 1440, 1920];
+const integer = (value) => Number.isSafeInteger(value) && value > 0;
+const shortDate = (value) =>
+  new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "long",
+    timeZone: "UTC",
+  }).format(new Date(value));
+const format = (count) => count.toLocaleString("en-US");
+const kb = (bytes) => (bytes / 1000).toFixed(1);
+
+function validDate(value) {
+  return (
+    /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value
+  );
+}
+
+export function validateFacts(facts, release) {
+  assert.match(facts.version, /^\d+\.\d+\.\d+$/u, "Invalid release version");
+  assert.equal(
+    facts.version,
+    release.version,
+    "Landing page release version differs from CDN pin",
+  );
+  assert.ok(integer(release.gzipBytes), "Missing recorded gzip bytes");
+  assert.match(facts.commit, /^[a-f0-9]{40}$/u, "Invalid release commit");
+  assert.ok(validDate(facts.date), "Invalid release date");
+  for (const [label, evidence] of Object.entries({
+    unit: facts.unitTests,
+    browser: facts.browserRuns,
+  })) {
+    assert.ok(integer(evidence.count), `Invalid ${label} count`);
+    assert.ok(validDate(evidence.date), `Invalid ${label} date`);
+    assert.match(
+      evidence.run,
+      /^https:\/\/github\.com\/jacksnxly\/opencookie\/actions\/runs\/\d+$/u,
+      `Invalid ${label} run link`,
+    );
+  }
+}
+
+function inspectHtml(html, inspect) {
+  const view = new Window({
+    settings: {
+      disableJavaScriptEvaluation: true,
+      disableJavaScriptFileLoading: true,
+      disableCSSFileLoading: true,
+    },
+  });
+  try {
+    view.document.write(html);
+    return inspect(view.document);
+  } finally {
+    void view.happyDOM.close();
+  }
+}
+
+export function verifySquares(html, count) {
+  inspectHtml(html, (doc) => {
+    const svg = doc.querySelector("svg[aria-label*='squares']");
+    assert.ok(svg, "Missing square pattern");
+    assert.equal(
+      svg.getAttribute("aria-label"),
+      `${format(count)} squares, one per unit test`,
+    );
+    const pattern = svg.querySelector("pattern#unit-square");
+    assert.ok(pattern, "Missing unit square tile");
+    assert.equal(
+      pattern.getAttribute("patternUnits"),
+      "userSpaceOnUse",
+      "Unexpected square units",
+    );
+    const tile = Number(pattern.getAttribute("width"));
+    const square = pattern.querySelector("rect");
+    const side = Number(square?.getAttribute("width"));
+    assert.ok(integer(tile) && side > 0 && side < tile, "Invalid square tile");
+    assert.equal(
+      pattern.getAttribute("height"),
+      String(tile),
+      "Square tiles must be square",
+    );
+    assert.equal(
+      square?.getAttribute("height"),
+      String(side),
+      "Marks must be square",
+    );
+    assert.equal(pattern.children.length, 1, "Each tile must have one square");
+    const [x, y, width, height] = svg
+      .getAttribute("viewBox")
+      .split(/\s+/u)
+      .map(Number);
+    assert.ok(
+      x === 0 && y === 0 && width > 0 && width % tile === 0,
+      "Invalid square viewBox",
+    );
+    const cols = width / tile;
+    const fullRows = Math.floor(count / cols);
+    const rest = count % cols;
+    assert.equal(
+      height,
+      (fullRows + Number(rest > 0)) * tile,
+      "Incorrect square rows",
+    );
+    const fields = [...svg.children].filter(
+      (element) => element.localName !== "defs",
+    );
+    assert.equal(
+      fields.length,
+      1 + Number(rest > 0),
+      "Incorrect square field count",
+    );
+    const expected = [[width, fullRows * tile, 0]];
+    if (rest) expected.push([rest * tile, tile, fullRows * tile]);
+    for (const [index, rectangle] of fields.entries()) {
+      assert.equal(
+        rectangle.localName,
+        "rect",
+        "Square field must be a rectangle",
+      );
+      assert.equal(
+        rectangle.getAttribute("fill"),
+        "url(#unit-square)",
+        "Square field must use the tile",
+      );
+      assert.equal(
+        Number(rectangle.getAttribute("x")),
+        0,
+        "Square field must start on the left",
+      );
+      assert.deepEqual(
+        ["width", "height", "y"].map((key) =>
+          Number(rectangle.getAttribute(key)),
+        ),
+        expected[index],
+        "Wrong number or position of squares",
+      );
+    }
+  });
+}
+
+export function verifyNumbers(doc, facts, release, { host, geist, licence }) {
+  const expected = {
+    version: facts.version,
+    "release-date": shortDate(facts.date),
+    "unit-tests": format(facts.unitTests.count),
+    "unit-date": shortDate(facts.unitTests.date),
+    "browser-runs": format(facts.browserRuns.count),
+    "browser-date": shortDate(facts.browserRuns.date),
+    requests: "0",
+    "gzip-rounded": `${Math.round(release.gzipBytes / 1000)} KB`,
+    "gzip-bytes": `${format(release.gzipBytes)} bytes`,
+    "gzip-kb": `${kb(release.gzipBytes)} KB`,
+    "host-kb": `${kb(host)} KB`,
+    "geist-kb": `${kb(geist)} KB`,
+    "fonts-total": `${host / 1000} + ${geist / 1000} = ${(host + geist) / 1000} KB`,
+    licence,
+  };
+  for (const [key, value] of Object.entries(expected)) {
+    const nodes = doc.querySelectorAll(`[data-fact="${key}"]`);
+    assert.equal(nodes.length, 1, `Expected one built fact for ${key}`);
+    assert.equal(
+      nodes[0].textContent.trim(),
+      value,
+      `Wrong built fact for ${key}`,
+    );
+  }
+  for (const [prefix, evidence] of [
+    ["unit", facts.unitTests],
+    ["browser", facts.browserRuns],
+  ]) {
+    const date = doc.querySelector(`time[data-fact="${prefix}-date"]`);
+    assert.equal(
+      date?.getAttribute("datetime"),
+      evidence.date,
+      `Wrong built ${prefix} date`,
+    );
+    assert.equal(
+      date?.closest("a")?.getAttribute("href"),
+      evidence.run,
+      `Wrong built ${prefix} run link`,
+    );
+  }
+  assert.equal(
+    doc.querySelector('[data-fact="release-date"]').getAttribute("datetime"),
+    facts.date,
+  );
+  assert.match(
+    doc.querySelector('[data-fact="requests"]').closest("a").href,
+    new RegExp(`/blob/${facts.commit}/.+[.]test[.][a-z]+#L\\d+$`, "u"),
+  );
+  assert.match(
+    doc.querySelector('[data-fact="licence"]').closest("a").href,
+    /\/LICENSE$/u,
+  );
+}
+
+export function verifyHead(doc, canonical) {
+  const attr = (selector, name = "content") =>
+    doc.head.querySelector(selector)?.getAttribute(name);
+  const title = doc.title;
+  const description = attr('meta[name="description"]');
+  assert.match(title, /OpenCookie/u);
+  assert.ok(
+    description && description.length >= 50,
+    "Missing landing page description",
+  );
+  assert.equal(
+    attr('link[rel="canonical"]', "href"),
+    canonical,
+    "Wrong canonical",
+  );
+  assert.equal(attr('link[rel="icon"]', "href"), "/favicon.svg");
+  assert.match(attr('meta[name="theme-color"]') ?? "", /^#[a-f0-9]{3,6}$/iu);
+  for (const [key, value] of Object.entries({
+    type: "website",
+    title,
+    description,
+    url: canonical,
+    image: `${origin}/preview.png`,
+    "image:width": "1200",
+    "image:height": "630",
+    "image:alt": "OpenCookie. Asleep until yes.",
+  })) {
+    assert.equal(attr(`meta[property="og:${key}"]`), value, `Wrong og:${key}`);
+  }
+  for (const [key, value] of Object.entries({
+    card: "summary_large_image",
+    title,
+    description,
+    image: `${origin}/preview.png`,
+    "image:alt": "OpenCookie. Asleep until yes.",
+  })) {
+    assert.equal(
+      attr(`meta[name="twitter:${key}"]`),
+      value,
+      `Wrong twitter:${key}`,
+    );
+  }
+  assert.equal(doc.querySelectorAll("h1").length, 1, "Expected a single h1");
+}
+
+export function verifyHosts(file, source) {
+  const text = source
+    .replace(/<a\b[^>]*>/giu, (tag) =>
+      tag.replace(/\s+href=["'][^"']*["']/iu, ""),
+    )
+    .replaceAll("http://www.w3.org/2000/svg", "")
+    .replaceAll("http://www.sitemaps.org/schemas/sitemap/0.9", "");
+  // Third-party font licences contain attribution links in plain text.
+  if (/^fonts\/OFL-[\w-]+[.]txt$/u.test(file)) return;
+  for (const [url] of text.matchAll(/(?:https?:)?\/\/[\w.-]+(?::\d+)?/gu)) {
+    assert.equal(
+      new URL(url, origin).origin,
+      origin,
+      `Foreign host in ${file}: ${url}`,
+    );
+  }
+}
+
+export async function verifyDocsLinks(links, docsDist) {
+  for (const href of new Set(links)) {
+    const url = new URL(href, origin);
+    assert.equal(
+      url.origin,
+      docsOrigin,
+      `Docs link must use ${docsOrigin}: ${href}`,
+    );
+    assert.ok(
+      href.startsWith(docsOrigin + "/"),
+      `Docs link must be absolute: ${href}`,
+    );
+    const name = decodeURIComponent(url.pathname).replace(/^\//u, "");
+    const path = name.endsWith(".html") ? name : join(name, "index.html");
+    const html = await readFile(join(docsDist, path), "utf8").catch(() => null);
+    assert.ok(html, `Missing docs link ${href}`);
+    if (url.hash) {
+      const fragment = decodeURIComponent(url.hash.slice(1));
+      assert.ok(
+        inspectHtml(html, (doc) => doc.getElementById(fragment) !== null),
+        `Missing docs fragment ${href}`,
+      );
+    }
+  }
+}
+
+export function verifyPreview(png) {
+  assert.equal(
+    png.subarray(0, 8).toString("hex"),
+    "89504e470d0a1a0a",
+    "Preview is not a PNG",
+  );
+  assert.equal(
+    png.toString("ascii", 12, 16),
+    "IHDR",
+    "Missing preview image dimensions",
+  );
+  assert.equal(png.readUInt32BE(16), 1200, "Wrong preview width");
+  assert.equal(png.readUInt32BE(20), 630, "Wrong preview height");
+}
+
+async function validateBuild(dist, docsDist) {
+  const [facts, release, html, licenceText, sitemap, robots, preview] =
+    await Promise.all([
+      readFile(join(root, "apps/site/facts.json"), "utf8").then(JSON.parse),
+      readFile(join(root, "apps/docs/released-cdn.json"), "utf8").then(
+        JSON.parse,
+      ),
+      readFile(join(dist, "index.html"), "utf8"),
+      readFile(join(root, "LICENSE"), "utf8"),
+      readFile(join(dist, "sitemap.xml"), "utf8"),
+      readFile(join(dist, "robots.txt"), "utf8"),
+      readFile(join(dist, "preview.png")),
+    ]);
+  validateFacts(facts, release);
+  verifySquares(html, facts.unitTests.count);
+  verifyPreview(preview);
+  assert.deepEqual(
+    [...sitemap.matchAll(/<loc>(.*?)<\/loc>/gu)].map((match) => match[1]),
+    [`${origin}/`],
+    "Wrong sitemap routes",
+  );
+  assert.ok(
+    robots.includes(`Sitemap: ${origin}/sitemap.xml`),
+    "Missing robots sitemap",
+  );
+  const docsLinks = [];
+  let transfer = 0;
+  let host;
+  let geist;
+  for (const file of await readdir(dist, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
+    if (!file.isFile()) continue;
+    const absolute = join(file.parentPath, file.name);
+    const relative = absolute.slice(dist.length + 1);
+    const bytes = await readFile(absolute);
+    const font =
+      /^(host-grotesk|geist-mono)-latin-wght-normal\..+\.woff2$/u.exec(
+        file.name,
+      );
+    if (font?.[1] === "host-grotesk") host = bytes.length;
+    if (font?.[1] === "geist-mono") geist = bytes.length;
+    if (/\.(?:html|css|js|mjs|json|txt|svg|xml)$/u.test(file.name)) {
+      verifyHosts(relative, bytes.toString("utf8"));
+    }
+    if (
+      ![
+        "404.html",
+        "preview.png",
+        "robots.txt",
+        "sitemap.xml",
+        "_headers",
+      ].includes(relative) &&
+      !relative.startsWith("fonts/")
+    ) {
+      transfer += Math.min(gzipSync(bytes).length, bytes.length);
+    }
+    if (!file.name.endsWith(".html")) continue;
+    inspectHtml(bytes.toString("utf8"), (doc) => {
+      verifyHead(doc, `${origin}/${relative === "index.html" ? "" : relative}`);
+      for (const a of doc.querySelectorAll("a[href], area[href]")) {
+        const href = a.getAttribute("href");
+        const url = new URL(href, origin);
+        if (url.hostname === new URL(docsOrigin).hostname) docsLinks.push(href);
+        if (
+          url.origin === origin &&
+          url.pathname.startsWith("/getting-started/")
+        )
+          assert.fail(`Guide must link to the docs host: ${href}`);
+      }
+    });
+  }
+  assert.ok(host && geist, "Missing served font bytes");
+  const licence = /^MIT License\b/u.test(licenceText) ? "MIT" : undefined;
+  inspectHtml(html, (doc) =>
+    verifyNumbers(doc, facts, release, { host, geist, licence }),
+  );
+  const docsHome = await readFile(join(docsDist, "index.html"), "utf8");
+  const docsCommand = inspectHtml(
+    docsHome,
+    (doc) => doc.querySelector("[data-install-command]")?.textContent,
+  );
+  assert.ok(docsCommand);
+  inspectHtml(html, (doc) => {
+    const commands = [...doc.querySelectorAll("[data-install-command]")].map(
+      (code) => code.textContent,
+    );
+    assert.deepEqual(
+      commands,
+      [docsCommand, docsCommand],
+      "Install commands differ from the docs pin",
+    );
+  });
+  assert.ok(docsLinks.length >= 10, "Missing framework or section links");
+  await verifyDocsLinks(docsLinks, docsDist);
+  assert.deepEqual(await collectInternalLinkIssues(dist, origin), []);
+  assert.ok(
+    transfer < 250000,
+    `Gzip transfer budget exceeded: ${transfer} bytes`,
+  );
+  console.log(
+    `Site facts, links and metadata verified. Transfer ceiling ${transfer} bytes including all fonts and demo assets.`,
+  );
+}
+
+export async function siteHeaders(dist) {
+  const source = await readFile(join(dist, "_headers"), "utf8");
+  const headers = Object.fromEntries(
+    [...source.matchAll(/^ {2}([\w-]+): (.+)$/gmu)].map(([, name, value]) => [
+      name,
+      value,
+    ]),
+  );
+  const csp = headers["Content-Security-Policy"];
+  assert.ok(
+    csp?.includes("default-src 'none'") && !/unsafe-|https?:|\*/u.test(csp),
+    "Missing strict site CSP",
+  );
+  return headers;
+}
+
+async function browserPage(browser, server, engine, width, mode) {
+  const context = await browser.newContext({
+    viewport: { width, height: width < 600 ? 844 : 960 },
+    colorScheme: mode,
+    reducedMotion: "reduce",
+  });
+  const errors = [];
+  const page = await context.newPage();
+  const network = await look.watch(page, mode, server.origin, errors);
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("response", (response) => {
+    if (
+      response.status() >= 400 &&
+      new URL(response.url()).origin === server.origin
+    )
+      errors.push(
+        `Same-origin response ${response.status()} for ${response.url()}`,
+      );
+  });
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (event) => {
+      console.error("Site CSP", event.violatedDirective, event.blockedURI);
+    });
+  });
+  page.on("console", (message) => {
+    if (message.text().startsWith("Site CSP")) errors.push(message.text());
+  });
+  try {
+    const early = await look.captureStageBeforeRuntime(
+      page,
+      () => page.goto(server.origin),
+      { section: "#install", settleFonts: false },
+    );
+    await look.choice(page, false).waitFor();
+    await look.idle(page);
+    errors.push(
+      ...(await look.demo(page, network.files, false, "before decision")),
+    );
+    assert.equal(await page.locator("html").getAttribute("data-theme"), mode);
+    const supportsG2 = await page.evaluate(() =>
+      CSS.supports("corner-shape", "superellipse(1.6)"),
+    );
+    if (supportsG2) errors.push(...(await look.inspectBoxes(page)).issues);
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      "Horizontal scrolling",
+    );
+    const looks = await page.locator(".window-look").evaluateAll((cards) =>
+      cards.map((card) => ({
+        y: card.getBoundingClientRect().y,
+        readable: [
+          ...card.querySelectorAll(
+            ".oc-btn:not(.oc-btn--dismiss), .oc-bar-description, .oc-link",
+          ),
+        ].every(
+          (el) =>
+            parseFloat(getComputedStyle(el).fontSize) >= 14 &&
+            (!el.matches(".oc-btn") || el.getBoundingClientRect().height >= 44),
+        ),
+      })),
+    );
+    assert.equal(looks.length, 4);
+    assert.ok(
+      looks.every((card) => card.readable),
+      "A colour look is too small",
+    );
+    if (width === 360 || width === 390)
+      assert.deepEqual(
+        looks.map((card) => card.y === looks[0].y),
+        [true, true, false, false],
+      );
+    errors.push(...(await look.axe(page)));
+    if (engine === "chromium") errors.push(...(await look.tabOrder(page)));
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const first = await look.stage(page);
+    assert.ok(early, "Did not capture the stage before JavaScript");
+    assert.ok(
+      Math.abs(first.height - early.height) <= 1,
+      "The stage changed when JavaScript mounted",
+    );
+    const accept = look.choice(page, true);
+    await accept.evaluate((button) => button.click());
+    errors.push(...(await look.demo(page, network.files, true, "Accept all")));
+    await look.idle(page);
+    errors.push(...(await look.jump(page, first)));
+    const cls = await page.evaluate(() =>
+      PerformanceObserver.supportedEntryTypes.includes("layout-shift")
+        ? globalThis.lookCLS
+        : null,
+    );
+    if (cls !== null) assert.ok(cls < 0.02, `CLS ${cls} exceeds 0.02`);
+    const range = page.getByRole("slider", {
+      name: /compare rejected and accepted/iu,
+    });
+    await range.focus();
+    await range.press("ArrowRight");
+    assert.equal(await range.inputValue(), "51");
+    assert.equal(
+      await range.evaluate((e) =>
+        getComputedStyle(e.parentElement).getPropertyValue("--seam").trim(),
+      ),
+      "51%",
+    );
+    const box = await range.boundingBox();
+    await page.mouse.click(box.x + box.width * 0.7, box.y + box.height / 2);
+    assert.ok(
+      Number(await range.inputValue()) > 60,
+      "Pointer did not move the seam",
+    );
+    await page.goto(server.origin);
+    await page.getByRole("button", { name: "Change choice" }).waitFor();
+    await look.idle(page);
+    const returning = await look.stage(page);
+    assert.equal(
+      Math.round(returning.height),
+      Math.round(first.height),
+      "Returning stage height changed",
+    );
+    await page.getByRole("button", { name: "Start over" }).click();
+    await look.choice(page, false).waitFor();
+    network.files.length = 0;
+    await look.choice(page, false).click();
+    await page.getByText("You said no. Nothing was loaded.").waitFor();
+    await look.idle(page);
+    errors.push(...(await look.demo(page, network.files, false, "Reject all")));
+    network.report();
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function screenshot(browser, server, engine, width, mode, shots) {
+  // WebKit's screenshot helper temporarily injects a stylesheet. Keep it
+  // separate from the page that verifies the deployed security policy.
+  const context = await browser.newContext({
+    viewport: { width, height: width < 600 ? 844 : 960 },
+    colorScheme: mode,
+    reducedMotion: "reduce",
+    bypassCSP: engine === "webkit",
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(server.origin);
+    await look.choice(page, false).waitFor();
+    await look.idle(page);
+    await page.screenshot({
+      path: join(shots, `site-${engine}-${width}-${mode}.png`),
+      fullPage: true,
+    });
+  } finally {
+    await context.close();
+  }
+}
+
+async function extraBrowserChecks(browser, server) {
+  const noJs = await browser.newContext({
+    javaScriptEnabled: false,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    const page = await noJs.newPage();
+    const seen = [];
+    page.on("request", (request) => seen.push(request.url()));
+    await page.goto(server.origin);
+    const note = page.locator("noscript .demo-no-script");
+    await note.waitFor({ timeout: 5000 });
+    assert.equal(
+      await note.textContent(),
+      "Needs JavaScript. Nothing was loaded.",
+    );
+    for (const heading of await page.getByRole("heading", { level: 2 }).all()) {
+      assert.ok(
+        await heading.isVisible(),
+        "A section is hidden without JavaScript",
+      );
+    }
+    assert.equal(await page.getByRole("slider").count(), 0);
+    assert.equal(
+      await page
+        .locator("[data-comparison]")
+        .evaluate((e) => getComputedStyle(e).getPropertyValue("--seam").trim()),
+      "50%",
+    );
+    assert.ok(
+      seen.every(
+        (url) =>
+          new URL(url).origin === server.origin && !url.includes("/demo/"),
+      ),
+    );
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    assert.ok(
+      await page
+        .getByRole("dialog", { name: "Menu" })
+        .getByRole("link", { name: "Guides" })
+        .isVisible(),
+    );
+    const missing = await page.goto(server.origin + "/unknown/");
+    assert.equal(missing.status(), 404);
+    assert.ok(
+      await page.getByRole("heading", { name: "Page not found." }).isVisible(),
+    );
+  } finally {
+    await noJs.close();
+  }
+
+  const context = await browser.newContext({
+    colorScheme: "dark",
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(server.origin);
+    assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+    const [primary, closing] = await page.locator("[data-command-block]").all();
+    const expected = await primary
+      .locator("[data-install-command]")
+      .textContent();
+    for (const block of [primary, closing]) {
+      assert.equal(
+        await block.locator("[data-install-command]").textContent(),
+        expected,
+      );
+      const copy = block.getByRole("button", { name: "Copy" });
+      await copy.focus();
+      assert.ok(await look.outline(page), "Copy has no visible keyboard focus");
+      await copy.press("Enter");
+      await block.getByRole("button", { name: "Copied" }).waitFor();
+      assert.equal(
+        await block.getByRole("status").textContent(),
+        "Install command copied.",
+      );
+      assert.equal(
+        await page.evaluate(() => navigator.clipboard.readText()),
+        expected,
+      );
+    }
+    const mode = page.locator("header [data-theme-select]");
+    await mode.selectOption("light");
+    await page.reload();
+    assert.equal(
+      await page.locator("html").getAttribute("data-theme"),
+      "light",
+    );
+    assert.equal(await mode.inputValue(), "light");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const opener = page.getByRole("button", { name: "Menu", exact: true });
+    await opener.focus();
+    await opener.press("Enter");
+    const menu = page.getByRole("dialog", { name: "Menu" });
+    await menu.waitFor();
+    assert.equal(await menu.getByRole("link").count(), 4);
+    await page.keyboard.press("Tab");
+    assert.ok(
+      await menu.evaluate((panel) => panel.contains(document.activeElement)),
+    );
+    await page.keyboard.press("Escape");
+    assert.ok(
+      await opener.evaluate((button) => button === document.activeElement),
+    );
+  } finally {
+    await context.close();
+  }
+}
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      shots: { type: "string" },
+      browser: { type: "string" },
+    },
+  });
+  await stat(defaultDist);
+  await validateBuild(defaultDist, join(root, "apps/docs/dist"));
+  if (values.shots) await mkdir(values.shots, { recursive: true });
+  const server = await serve(defaultDist, await siteHeaders(defaultDist));
+  try {
+    const engines = Object.entries({ chromium, firefox, webkit });
+    if (values.browser)
+      assert.ok(engines.some(([name]) => name === values.browser));
+    for (const [engine, type] of engines) {
+      if (values.browser && values.browser !== engine) continue;
+      const browser = await type.launch();
+      try {
+        for (const width of widths) {
+          for (const mode of ["light", "dark"]) {
+            try {
+              await browserPage(browser, server, engine, width, mode);
+              if (values.shots && [390, 768, 1440, 1920].includes(width)) {
+                await screenshot(
+                  browser,
+                  server,
+                  engine,
+                  width,
+                  mode,
+                  values.shots,
+                );
+              }
+            } catch (error) {
+              throw new Error(
+                `${engine} ${width}px ${mode}: ${error.message}`,
+                { cause: error },
+              );
+            }
+          }
+        }
+        if (engine === "chromium") await extraBrowserChecks(browser, server);
+        console.log(`Site browser check passed in ${engine}.`);
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    server.close();
+  }
+}
+
+if (import.meta.main) await main();
