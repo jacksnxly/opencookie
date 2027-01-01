@@ -3,7 +3,7 @@
  *
  * Load it after OpenCookie. Rules stay inside .oc-root and tokens have zero
  * specificity. Set --oc-radius for the panels and --oc-accent for the choices
- * and switches. Keep --oc-paper legible against the accent, and --oc-ink and
+ * and switches. Older browsers use --oc-paper on the accent. Keep --oc-ink and
  * --oc-muted against the paper. Adjust --oc-border and --oc-shadow for depth.
  */
 :where(.oc-root) {
@@ -11,7 +11,7 @@
   --oc-paper: #fff;
   --oc-muted: #62625f;
   --oc-accent: var(--oc-ink);
-  --oc-action: var(--oc-accent);
+  --oc-on-accent: var(--oc-paper);
   --oc-radius: 2.4rem;
   --oc-border: color-mix(in srgb, var(--oc-ink) 18%, transparent);
   --oc-shadow: 0 12px 40px -12px rgb(0 0 0 / 24%);
@@ -25,12 +25,14 @@
     --oc-ink-pair: #101010, #f8f8f6;
     --oc-paper-pair: #fff, #191919;
     --oc-muted-pair: #62625f, #bdbdb9;
-    /* A site's single light-page accent can be too dim on dark paper. */
-    --oc-action-pair: var(--oc-accent), color-mix(in srgb, var(--oc-accent) 45%, var(--oc-ink));
-    --oc-action: light-dark(var(--oc-action-pair));
     --oc-ink: light-dark(var(--oc-ink-pair));
     --oc-paper: light-dark(var(--oc-paper-pair));
     --oc-muted: light-dark(var(--oc-muted-pair));
+  }
+}
+@supports (color: lab(from red l a b)) {
+  :where(.oc-root) {
+    --oc-on-accent: lab(from var(--oc-accent) clamp(0, (49.44 - l) * 1000, 100) 0 0);
   }
 }
 .oc-root {
@@ -110,7 +112,7 @@
   min-height: var(--oc-button-height);
   min-width: 44px;
   max-width: 100%;
-  border: 1px solid var(--oc-muted);
+  border: 1px solid transparent;
   border-radius: min(var(--oc-radius), var(--oc-button-height) * 0.4, 1.25rem);
   corner-shape: superellipse(1.5);
   background: var(--oc-soft);
@@ -123,9 +125,8 @@
 }
 .oc-root .oc-btn--choice,
 .oc-root .oc-btn--save {
-  background: var(--oc-action);
-  border-color: var(--oc-action);
-  color: var(--oc-paper);
+  background: var(--oc-accent);
+  color: var(--oc-on-accent);
 }
 .oc-root .oc-btn--quiet {
   background: var(--oc-soft);
@@ -186,10 +187,11 @@
 }
 /* A failed save leaves the launcher available below the notice. */
 .oc-root .oc-notice {
-  max-height: calc(100dvh - 6rem);
+  max-height: max(45dvh, 100dvh - 6rem);
   overflow: auto;
 }
 .oc-root .oc-alert::before {
+  color: var(--oc-on-accent);
   flex-basis: max(24px, 1.5rem);
   border-radius: calc(var(--oc-radius) / 5);
   corner-shape: superellipse(1.6);
@@ -220,7 +222,12 @@
   }
   .oc-root .oc-purpose input:indeterminate,
   .oc-root .oc-purpose input:checked {
-    background: var(--oc-action);
+    background: var(--oc-accent);
+    box-shadow: 0 0 0 1px var(--oc-muted);
+  }
+  .oc-root .oc-purpose input:indeterminate::before,
+  .oc-root .oc-purpose input:checked::before {
+    background: var(--oc-on-accent);
   }
   .oc-root .oc-purpose input:checked::before {
     left: 22px;
@@ -277,7 +284,7 @@
 .oc-root .oc-panel,
 .oc-root .oc-notice,
 .oc-root .oc-launcher {
-  border-color: var(--oc-muted);
+  border-color: var(--oc-border);
   scroll-padding: 8px;
   max-width: calc(100% - 1rem);
 }
