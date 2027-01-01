@@ -321,7 +321,7 @@ async function plainHtmlAssets(
   }
   if (options.loadVanillaBrowserAsset === undefined) {
     throw new Error(
-      "Self-hosted plain HTML initialization requires the installed vanilla browser asset.",
+      "Self-hosted plain HTML initialization requires the installed vanilla browser asset. Reinstall opencookie or run init without --self-host.",
     );
   }
   const asset = await options.loadVanillaBrowserAsset();
@@ -329,14 +329,16 @@ async function plainHtmlAssets(
     asset.content.length === 0 ||
     !/^sha384-[A-Za-z\d+/]{64}$/u.test(asset.integrity)
   ) {
-    throw new Error("The installed vanilla browser asset is invalid.");
+    throw new Error(
+      "The installed vanilla browser asset is invalid. Reinstall opencookie or run init without --self-host.",
+    );
   }
   const actualIntegrity = `sha384-${createHash("sha384")
     .update(asset.content, "utf8")
     .digest("base64")}`;
   if (asset.integrity !== actualIntegrity) {
     throw new Error(
-      "The installed vanilla browser asset integrity does not match its content.",
+      "The installed vanilla browser asset integrity does not match its content. Reinstall opencookie or run init without --self-host.",
     );
   }
   const bootstrap = `<script defer src="/vendor/opencookie/auto.iife.js" integrity="${asset.integrity}" crossorigin="anonymous" data-oc-policy-version="policy-1" data-oc-storage-key="opencookie.consent" data-oc-purpose-id="analytics" data-oc-purpose-label="Analytics" data-oc-purpose-description="Understand aggregate site usage."></script>`;
@@ -706,7 +708,9 @@ export default openCookie({ entrypoint: "/src/opencookie.client.ts" });
       ]);
     case "plain-html":
       if (plainAssets === undefined) {
-        throw new Error("Plain HTML assets were not prepared.");
+        throw new Error(
+          "Plain HTML assets were not prepared. Init cannot continue with this installation.",
+        );
       }
       return Promise.resolve([
         {
@@ -3069,7 +3073,7 @@ async function nextAppWiring(
   if (path === undefined)
     throw missingEntry(
       candidates,
-      "Create a root layout with <html><body>{children}</body></html>.",
+      "Create layout.jsx in the app folder with export default function Layout({ children }) { return <html><body>{children}</body></html> }.",
     );
   return wireEntry(path, await fileSystem.readFile(path), "next-app");
 }
@@ -3307,12 +3311,13 @@ function configListWiring(
 }
 
 async function nuxtWiring(fileSystem: FileSystemPort): Promise<WiringChanges> {
-  const path = await findExistingPath(fileSystem, [
-    "nuxt.config.ts",
-    "nuxt.config.js",
-    "nuxt.config.mjs",
-  ]);
-  if (path === undefined) throw new CliConflictError(["nuxt.config.ts"]);
+  const candidates = ["nuxt.config.ts", "nuxt.config.js", "nuxt.config.mjs"];
+  const path = await findExistingPath(fileSystem, candidates);
+  if (path === undefined)
+    throw missingEntry(
+      candidates,
+      "Create nuxt.config.ts with export default defineNuxtConfig({}).",
+    );
   const content = await fileSystem.readFile(path);
   return configListWiring(path, content, "nuxt");
 }
@@ -3470,12 +3475,13 @@ function migrateLegacyAstroWiring(
 }
 
 async function astroWiring(fileSystem: FileSystemPort): Promise<WiringChanges> {
-  const path = await findExistingPath(fileSystem, [
-    "astro.config.mjs",
-    "astro.config.ts",
-    "astro.config.js",
-  ]);
-  if (path === undefined) throw new CliConflictError(["astro.config.mjs"]);
+  const candidates = ["astro.config.mjs", "astro.config.ts", "astro.config.js"];
+  const path = await findExistingPath(fileSystem, candidates);
+  if (path === undefined)
+    throw missingEntry(
+      candidates,
+      'Create astro.config.mjs with import { defineConfig } from "astro/config"; export default defineConfig({}).',
+    );
   const content = await fileSystem.readFile(path);
   return configListWiring(path, content, "astro");
 }
@@ -3508,9 +3514,12 @@ async function plainHtmlWiring(
   const bodies = markupVisits(root).filter(
     ({ node }) => node.tagName === "body",
   );
-  if (bodies.length !== 1) throw new CliConflictError([path]);
   const endTag = bodies[0]?.node.sourceCodeLocation?.endTag;
-  if (endTag === undefined) throw new CliConflictError([path]);
+  if (bodies.length !== 1 || endTag === undefined)
+    throw new CliConflictError(
+      [path],
+      "Add an explicit <body>...</body> around the page content, then run init again.",
+    );
   const transformed = spliceNode(
     content,
     { end: endTag.startOffset, start: endTag.startOffset },
@@ -3540,7 +3549,9 @@ function wiringChanges(
       return astroWiring(fileSystem);
     case "plain-html":
       if (plainAssets === undefined) {
-        throw new Error("Plain HTML assets were not prepared.");
+        throw new Error(
+          "Plain HTML assets were not prepared. Init cannot continue with this installation.",
+        );
       }
       return plainHtmlWiring(fileSystem, plainAssets);
   }
@@ -3592,7 +3603,9 @@ export async function planInitialization(
     detectPackageManager(fileSystem, projectRoot),
   ]);
   if (options.selfHost === true && framework !== "plain-html") {
-    throw new Error("--self-host is supported only for plain HTML projects.");
+    throw new Error(
+      "--self-host is supported only for plain HTML projects. Run init again without --self-host.",
+    );
   }
   const resolvedPlainAssets =
     framework === "plain-html" ? await plainHtmlAssets(options) : undefined;

@@ -1123,3 +1123,28 @@ it("keeps a Vite app with a module script and app/root.tsx on its normal path", 
     initializeProject(project.ports, { projectRoot: "/app", yes: true }),
   ).resolves.toMatchObject({ framework: "react-vite" });
 });
+
+it.each([
+  ["nuxt", "nuxt.config.ts", "export default defineNuxtConfig({})"],
+  [
+    "astro",
+    "astro.config.mjs",
+    'import { defineConfig } from "astro/config"; export default defineConfig({})',
+  ],
+])(
+  "can retry after creating the suggested %s config",
+  async (framework, path, source) => {
+    const project = memoryPorts({
+      "package.json": packageJson({ [framework]: "^4.0.0" }),
+    });
+    const options = { projectRoot: "/app", yes: true };
+    await expect(initializeProject(project.ports, options)).rejects.toThrow(
+      source,
+    );
+    project.files.set(path, source);
+    await expect(
+      initializeProject(project.ports, options),
+    ).resolves.toMatchObject({ status: "initialized" });
+    expect(project.files.get(path)).toContain("opencookie:init");
+  },
+);

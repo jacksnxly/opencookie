@@ -33,7 +33,7 @@ function vanillaPackageEntrypointUrl(entrypoint: string): URL {
   const url = new URL(entrypoint);
   if (url.protocol !== "file:") {
     throw new Error(
-      "The installed vanilla package entrypoint must be an absolute path or file URL.",
+      "The installed vanilla package entrypoint must be an absolute path or file URL. Set vanillaPackageEntrypoint to the installed package entry and retry.",
     );
   }
   return url;
@@ -47,7 +47,9 @@ async function loadInstalledVanillaBrowserAsset(
   );
   const content = bytes.toString("utf8");
   if (!Buffer.from(content, "utf8").equals(bytes)) {
-    throw new Error("The installed vanilla browser asset is not valid UTF-8.");
+    throw new Error(
+      "The installed vanilla browser asset is not valid UTF-8. Reinstall opencookie or run init without --self-host.",
+    );
   }
   return Object.freeze({
     content,
@@ -220,7 +222,7 @@ async function confinedProjectPath(
         return findExistingAncestor(parent);
       }
       throw new Error(
-        `Refusing to access an unresolved symbolic link in the project: ${path}`,
+        `Refusing to access an unresolved symbolic link in the project: ${path}. Replace the link with a regular file or directory, then try again.`,
         { cause: error },
       );
     }
