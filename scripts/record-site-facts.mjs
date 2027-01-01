@@ -48,6 +48,23 @@ async function gh(...args) {
     .stdout;
 }
 
+export async function publicationDate(version, fetchMetadata = fetch) {
+  const metadata = await fetchMetadata(
+    "https://registry.npmjs.org/@opencookie-dev%2fvanilla",
+  );
+  assert.ok(
+    metadata.ok,
+    `Could not read the public npm registry (HTTP ${metadata.status})`,
+  );
+  const { time } = await metadata.json();
+  const published = time?.[version];
+  assert.ok(
+    typeof published === "string" && Number.isFinite(Date.parse(published)),
+    `Missing npm publication time for vanilla ${version}`,
+  );
+  return new Date(published).toISOString().slice(0, 10);
+}
+
 async function record([runId, option, version, ...extra]) {
   assert.ok(
     /^\d+$/u.test(runId ?? "") &&
@@ -58,8 +75,7 @@ async function record([runId, option, version, ...extra]) {
   );
   const tag = `refs/tags/@opencookie-dev/vanilla@${version}`;
   const commit = await git("rev-parse", "--verify", `${tag}^{commit}`);
-  const date = await git("for-each-ref", "--format=%(creatordate:short)", tag);
-  assert.match(date, /^\d{4}-\d{2}-\d{2}$/u, "Missing release date");
+  const date = await publicationDate(version);
   const cli = JSON.parse(
     await git("show", `${commit}:packages/cli/package.json`),
   );
